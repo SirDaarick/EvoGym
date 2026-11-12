@@ -1,6 +1,6 @@
 import { memberStatus, membershipRenewalStreak } from '@/domain/membership';
 import { openAttendance } from '@/domain/attendance';
-import { Fragment, memo, type RefObject, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, memo, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import {
   flexRender,
@@ -26,8 +26,10 @@ import { getMemberReload, type MemberReloadResponse } from '../../api/memberRead
 import type { MemberNoteDTO } from '../../api/membersApi';
 import { getReceptionConfig, readOperationalToken } from '../../api/receptionApi';
 import { LiveMembershipCheckout } from '../reception/LiveMembershipCheckout';
+import { CasillerosModal } from '../reception/CasillerosModal';
+import { GuantesModal } from '../reception/GuantesModal';
 import { MemberCreditPanel } from './MemberCreditPanel';
-import type { AuthenticatedRequest } from '../../api/membershipCheckoutApi';
+import { getRegisters, type AuthenticatedRequest, type CheckoutRegister } from '../../api/membershipCheckoutApi';
 import { listRentals, type RentalDTO } from '../../api/rentalsApi';
 import type { MemberSummary } from '../../api/memberReadsApi';
 
@@ -620,6 +622,32 @@ function LiveMemberDetail({
   const statusTone = currentPeriod?.access_status === 'eligible' || (!currentPeriod && status === 'active') ? 'success' : currentPeriod ? 'warning' : 'neutral';
 
   const [memberRentals, setMemberRentals] = useState<RentalDTO[]>([]);
+  const [lockerModalConfig, setLockerModalConfig] = useState<{
+    isOpen: boolean;
+    initialLockerId?: string | null;
+    initialAction?: 'assign' | 'renew' | null;
+  }>({ isOpen: false });
+
+  const [gloveModalConfig, setGloveModalConfig] = useState<{
+    isOpen: boolean;
+    initialGloveId?: string | null;
+    initialAction?: 'rent' | 'return' | null;
+  }>({ isOpen: false });
+
+  const [activeRegisters, setActiveRegisters] = useState<CheckoutRegister[]>([]);
+  useEffect(() => {
+    let active = true;
+    if (apiRequest) {
+      getRegisters(apiRequest)
+        .then(regs => {
+          if (active && Array.isArray(regs)) {
+            setActiveRegisters(regs);
+          }
+        })
+        .catch(() => {});
+    }
+    return () => { active = false; };
+  }, [apiRequest]);
 
   const branchId =
     reload.profile.home_branch_id ||
@@ -631,6 +659,43 @@ function LiveMemberDetail({
         return (import.meta.env.VITE_BRANCH_ID as string) || '';
       }
     })();
+
+  const openRegister = activeRegisters.find(r => r.has_open_shift) ?? activeRegisters[0];
+  const effectiveRegisterId = openRegister?.id;
+  const effectiveBranchId = (typeof openRegister?.branch_id === 'string' && openRegister.branch_id) ? openRegister.branch_id : branchId;
+  const hasOpenShift = Boolean(openRegister?.has_open_shift);
+
+  const fetchMemberRentals = useCallback(() => {
+    if (!apiRequest || !branchId || !member.id) return;
+    listRentals(apiRequest, branchId, { memberId: member.id })
+      .then(res => {
+        if (res && Array.isArray(res.items)) {
+          setMemberRentals(res.items);
+        }
+      })
+      .catch(() => {});
+  }, [apiRequest, branchId, member.id]);
+
+  const handleRentalSuccess = useCallback(() => {
+    fetchMemberRentals();
+    onRefresh?.();
+  }, [fetchMemberRentals, onRefresh]);
+
+  const handleOpenLockerModal = useCallback((options?: { action?: 'assign' | 'renew'; lockerId?: string }) => {
+    setLockerModalConfig({
+      isOpen: true,
+      initialLockerId: options?.lockerId ?? null,
+      initialAction: options?.action ?? null,
+    });
+  }, []);
+
+  const handleOpenGloveModal = useCallback((options?: { action?: 'rent' | 'return'; gloveId?: string }) => {
+    setGloveModalConfig({
+      isOpen: true,
+      initialGloveId: options?.gloveId ?? null,
+      initialAction: options?.action ?? null,
+    });
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -940,6 +1005,8 @@ function LiveMemberDetail({
           onAddLiveNote={onAddLiveNote}
           noteSubmitting={noteSubmitting}
           noteError={noteError}
+          onOpenLockerModal={handleOpenLockerModal}
+          onOpenGloveModal={handleOpenGloveModal}
         />
       </div>
     ) : (
@@ -965,8 +1032,44 @@ function LiveMemberDetail({
           noteError={noteError}
           liveApi
           apiRequest={apiRequest}
+          onOpenLockerModal={handleOpenLockerModal}
+          onOpenGloveModal={handleOpenGloveModal}
         />
       </div>
+    )}
+    {lockerModalConfig.isOpen && apiRequest && (
+      <CasillerosModal
+        isOpen={lockerModalConfig.isOpen}
+        onClose={() => setLockerModalConfig(prev => ({ ...prev, isOpen: false }))}
+        apiRequest={apiRequest}
+        branchId={effectiveBranchId}
+        registerId={effectiveRegisterId}
+        hasOpenShift={hasOpenShift}
+        isAdmin={isAdmin}
+        initialLockerId={lockerModalConfig.initialLockerId}
+        initialMemberId={member.id}
+        initialMemberName={member.name}
+        initialMemberPhone={member.phone}
+        initialAction={lockerModalConfig.initialAction}
+        onSuccess={handleRentalSuccess}
+      />
+    )}
+    {gloveModalConfig.isOpen && apiRequest && (
+      <GuantesModal
+        isOpen={gloveModalConfig.isOpen}
+        onClose={() => setGloveModalConfig(prev => ({ ...prev, isOpen: false }))}
+        apiRequest={apiRequest}
+        branchId={effectiveBranchId}
+        registerId={effectiveRegisterId}
+        hasOpenShift={hasOpenShift}
+        isAdmin={isAdmin}
+        initialGloveId={gloveModalConfig.initialGloveId}
+        initialMemberId={member.id}
+        initialMemberName={member.name}
+        initialMemberPhone={member.phone}
+        initialAction={gloveModalConfig.initialAction}
+        onSuccess={handleRentalSuccess}
+      />
     )}
     <div className="flow member-detail-back-flow"><Link to={rolePath(role, 'members')} className="member-back-link">Volver a socios</Link></div>
   </>;

@@ -229,7 +229,23 @@ function LiveAdminNotes({
   );
 }
 
-function RentalCard({ title, code, expiresAt, now, assigned }: { title: string; code?: string; expiresAt?: string | null; now: string; assigned: boolean | null }) {
+function RentalCard({
+  title,
+  code,
+  expiresAt,
+  now,
+  assigned,
+  onAction,
+  actionLabel,
+}: {
+  title: string;
+  code?: string;
+  expiresAt?: string | null;
+  now: string;
+  assigned: boolean | null;
+  onAction?: () => void;
+  actionLabel?: string;
+}) {
   const status = assigned === null ? 'unavailable' : assigned ? (title === 'Guantes' ? 'active' : rentalStatus(expiresAt, now)) : 'none';
   const labels = { unavailable: 'No disponible', none: 'Sin asignación', active: 'Renta activa', overdue: 'Vencida · días 1–14', 'eviction-status': 'Estado de desalojo · más de 14 días vencida' };
   return (
@@ -252,9 +268,16 @@ function RentalCard({ title, code, expiresAt, now, assigned }: { title: string; 
         </div>
         <div className="member-rental-title-group">
           <h3>{title}</h3>
-          <Badge tone={status === 'active' ? 'success' : status === 'overdue' ? 'warning' : status === 'eviction-status' ? 'error' : 'neutral'}>
-            {labels[status]}
-          </Badge>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <Badge tone={status === 'active' ? 'success' : status === 'overdue' ? 'warning' : status === 'eviction-status' ? 'error' : 'neutral'}>
+              {labels[status]}
+            </Badge>
+            {onAction && actionLabel && (
+              <Button variant="secondary" className="button-sm" onClick={onAction}>
+                {actionLabel}
+              </Button>
+            )}
+          </div>
         </div>
       </div>
       <div className="member-rental-body">
@@ -293,6 +316,8 @@ export function MemberDetailSections({
   noteError,
   liveApi = false,
   apiRequest,
+  onOpenLockerModal,
+  onOpenGloveModal,
 }: {
   member: Member;
   now: string;
@@ -314,6 +339,8 @@ export function MemberDetailSections({
   noteError?: string;
   liveApi?: boolean;
   apiRequest?: AuthenticatedRequest;
+  onOpenLockerModal?: (options?: { action?: 'assign' | 'renew'; lockerId?: string }) => void;
+  onOpenGloveModal?: (options?: { action?: 'rent' | 'return'; gloveId?: string }) => void;
 }) {
   const [purchasePage, setPurchasePage] = useState<MemberPurchasePage | null>(null);
   const [page, setPage] = useState(1);
@@ -516,8 +543,23 @@ export function MemberDetailSections({
           </Panel>
         </div>
         <div className="member-detail-rentals"><Panel><h2>{liveApi ? 'Rentas' : 'Rentas actuales'}</h2><div className="member-rental-grid">
-      <RentalCard title="Guantes" code={glove?.code} now={now} assigned={glove ? true : (liveApi ? null : false)} />
-      <RentalCard title="Casillero" code={locker?.code} expiresAt={locker?.expiresAt} now={now} assigned={locker ? true : (liveApi ? null : false)} />
+      <RentalCard
+        title="Guantes"
+        code={glove?.code}
+        now={now}
+        assigned={glove ? true : (liveApi ? null : false)}
+        onAction={onOpenGloveModal ? () => onOpenGloveModal({ action: glove ? 'return' : 'rent', gloveId: glove?.id }) : undefined}
+        actionLabel={glove ? 'Devolver' : 'Rentar'}
+      />
+      <RentalCard
+        title="Casillero"
+        code={locker?.code}
+        expiresAt={locker?.expiresAt}
+        now={now}
+        assigned={locker ? true : (liveApi ? null : false)}
+        onAction={onOpenLockerModal ? () => onOpenLockerModal({ action: locker ? 'renew' : 'assign', lockerId: locker?.id }) : undefined}
+        actionLabel={locker ? 'Renovar' : 'Rentar'}
+      />
       </div></Panel></div>
       </div>
       <div className="member-detail-right-column">
@@ -734,6 +776,8 @@ export function MemberCounterView({
   onAddLiveNote,
   noteSubmitting,
   noteError,
+  onOpenLockerModal,
+  onOpenGloveModal,
 }: {
   member: Member;
   now: string;
@@ -753,6 +797,8 @@ export function MemberCounterView({
   onAddLiveNote?: (body: string) => Promise<void>;
   noteSubmitting?: boolean;
   noteError?: string;
+  onOpenLockerModal?: (options?: { action?: 'assign' | 'renew'; lockerId?: string }) => void;
+  onOpenGloveModal?: (options?: { action?: 'rent' | 'return'; gloveId?: string }) => void;
 }) {
   const demo = useOptionalDemo();
   const selectedStaff = getSelectedStaff();
@@ -801,7 +847,7 @@ export function MemberCounterView({
 
   const activePeriod = reloadState?.active_periods?.[0];
   const isAdmin = role === 'OWNER' || role === 'ADMIN';
-  const effectiveHasPendingBalance = summary?.financial.has_pending_balance ?? (reloadState ? reloadState.financial.has_pending_balance : hasPendingBalance);
+  const effectiveHasPendingBalance = summary?.financial?.has_pending_balance ?? (reloadState ? reloadState.financial.has_pending_balance : hasPendingBalance);
 
   const reloadLastVisit = reloadState?.recent_visits?.[0];
 
@@ -956,7 +1002,7 @@ export function MemberCounterView({
                       type="button"
                       className="counter-card-link-btn"
                       style={{ marginLeft: '8px' }}
-                      onClick={() => onPayDebt(summary?.financial.unpaid_order_id ?? undefined)}
+                      onClick={() => onPayDebt(summary?.financial?.unpaid_order_id ?? undefined)}
                     >
                       Abonar en caja ›
                     </button>
@@ -1054,25 +1100,41 @@ export function MemberCounterView({
                     </span>
                   </div>
                 </div>
-                <Badge
-                  tone={
-                    effectiveLockerState === 'active'
-                      ? 'success'
+                <div className="counter-rental-actions">
+                  <Badge
+                    tone={
+                      effectiveLockerState === 'active'
+                        ? 'success'
+                        : effectiveLockerState === 'overdue'
+                          ? 'warning'
+                          : effectiveLockerState === 'eviction-status'
+                            ? 'error'
+                            : 'neutral'
+                    }
+                  >
+                    {effectiveLockerState === 'active'
+                      ? 'Activo'
                       : effectiveLockerState === 'overdue'
-                        ? 'warning'
+                        ? 'Vencido'
                         : effectiveLockerState === 'eviction-status'
-                          ? 'error'
-                          : 'neutral'
-                  }
-                >
-                  {effectiveLockerState === 'active'
-                    ? 'Activo'
-                    : effectiveLockerState === 'overdue'
-                      ? 'Vencido'
-                      : effectiveLockerState === 'eviction-status'
-                        ? 'Desalojo'
-                        : 'Sin renta'}
-                </Badge>
+                          ? 'Desalojo'
+                          : 'Sin renta'}
+                  </Badge>
+                  {onOpenLockerModal && (
+                    <Button
+                      variant="secondary"
+                      className="button-sm"
+                      onClick={() =>
+                        onOpenLockerModal({
+                          action: effectiveLockerState !== 'none' ? 'renew' : 'assign',
+                          lockerId: locker?.id ?? summary?.rentals?.active_locker?.asset_id,
+                        })
+                      }
+                    >
+                      {effectiveLockerState !== 'none' ? 'Renovar' : 'Rentar'}
+                    </Button>
+                  )}
+                </div>
               </div>
 
               <div className="counter-rental-row">
@@ -1085,9 +1147,25 @@ export function MemberCounterView({
                     </span>
                   </div>
                 </div>
-                <Badge tone={effectiveGloveActive ? 'success' : 'neutral'}>
-                  {effectiveGloveActive ? 'Activo' : 'Sin renta'}
-                </Badge>
+                <div className="counter-rental-actions">
+                  <Badge tone={effectiveGloveActive ? 'success' : 'neutral'}>
+                    {effectiveGloveActive ? 'Activo' : 'Sin renta'}
+                  </Badge>
+                  {onOpenGloveModal && (
+                    <Button
+                      variant="secondary"
+                      className="button-sm"
+                      onClick={() =>
+                        onOpenGloveModal({
+                          action: effectiveGloveActive ? 'return' : 'rent',
+                          gloveId: glove?.id ?? summary?.rentals?.active_gloves?.asset_id,
+                        })
+                      }
+                    >
+                      {effectiveGloveActive ? 'Devolver' : 'Rentar'}
+                    </Button>
+                  )}
+                </div>
               </div>
             </div>
 

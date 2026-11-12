@@ -313,8 +313,10 @@ def member_summary(factory, principal: Principal, member_id: UUID, branch_id, x_
             "financial": {"has_pending_balance": bool(debts) or rental_debt > 0, "pending_balance_minor": sum(x.remaining for x in debts) + rental_debt,
                           "unpaid_order_id": debts[0].order_id if debts else None},
             "rentals": {"active_locker": {"code": locker[1].code, "expires_at": locker[0].ends_on,
-                "status": "expired" if locker[0].ends_on and locker[0].ends_on <= today else "active"} if locker else None,
-                "active_gloves": {"code": gloves[1].code, "returned": False} if gloves else None},
+                "status": "expired" if locker[0].ends_on and locker[0].ends_on <= today else "active",
+                "rental_id": str(locker[0].id), "asset_id": str(locker[1].id)} if locker else None,
+                "active_gloves": {"code": gloves[1].code, "returned": False,
+                "rental_id": str(gloves[0].id), "asset_id": str(gloves[1].id)} if gloves else None},
             "habits": {"weekly_visits": weekly, "attendance_tier": "risk" if at_risk else "high" if weekly >= 3 else "normal",
                 "greeting_prompt": "Reincorporación: Preguntar cómo ha estado tras varios días sin entrenar." if at_risk else
                     "Socio habitual: Saludo ágil y desear excelente entrenamiento." if weekly >= 3 else "Saludar cordialmente al socio.",

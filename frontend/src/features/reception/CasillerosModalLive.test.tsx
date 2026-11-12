@@ -205,6 +205,10 @@ describe('CasillerosModal live API integration', () => {
     const renewBtn = screen.getByRole('button', { name: /renovar mensualidad/i });
     await userEvent.click(renewBtn);
 
+    await userEvent.click(screen.getByRole('button', { name: /revisar cobro|proceder al cobro/i }));
+    await userEvent.click(screen.getByRole('radio', { name: 'Efectivo' }));
+    await userEvent.click(screen.getByRole('button', { name: /confirmar cobro y renovar/i }));
+
     expect(apiRequest).toHaveBeenCalledWith(
       '/api/v1/rentals/rental-lock-1/renewals',
       expect.objectContaining({

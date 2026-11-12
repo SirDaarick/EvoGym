@@ -37,6 +37,12 @@ export interface GuantesModalProps {
   registerId?: string;
   isAdmin?: boolean;
   hasOpenShift?: boolean;
+  initialGloveId?: string | null;
+  initialMemberId?: string | null;
+  initialMemberName?: string | null;
+  initialMemberPhone?: string | null;
+  initialAction?: 'rent' | 'return' | null;
+  onSuccess?: () => void;
 }
 
 interface MemberSearchResult {
@@ -53,6 +59,12 @@ export function GuantesModal({
   branchId,
   isAdmin = false,
   hasOpenShift,
+  initialGloveId,
+  initialMemberId,
+  initialMemberName,
+  initialMemberPhone,
+  initialAction,
+  onSuccess,
 }: GuantesModalProps) {
 
   // Live state
@@ -77,8 +89,8 @@ export function GuantesModal({
   const [depositReason, setDepositReason] = useState('');
   const [depositErrors, setDepositErrors] = useState<DepositEndErrors>({});
 
-  const [selectedGloveId, setSelectedGloveId] = useState<string>('glove-01');
-  const [assignedMemberId, setAssignedMemberId] = useState<string | null>(null);
+  const [selectedGloveId, setSelectedGloveId] = useState<string>(initialGloveId || 'glove-01');
+  const [assignedMemberId, setAssignedMemberId] = useState<string | null>(initialMemberId ?? null);
 
   // Saldo a favor of the selected member; unknown balance simply hides the tick.
   const [memberCreditMinor, setMemberCreditMinor] = useState(0);
@@ -123,6 +135,9 @@ export function GuantesModal({
       setLiveRentals(rentalsPage.items);
       if (assetsPage.items.length > 0) {
         setSelectedGloveId(current => {
+          if (initialGloveId && assetsPage.items.some(a => a.id === initialGloveId)) {
+            return initialGloveId;
+          }
           if (assetsPage.items.some(a => a.id === current)) return current;
           return assetsPage.items[0].id;
         });
@@ -130,7 +145,7 @@ export function GuantesModal({
     } catch {
       // In live mode, error handling retained
     }
-  }, [apiRequest, branchId]);
+  }, [apiRequest, branchId, initialGloveId]);
 
   useEffect(() => {
     if (isOpen) {
@@ -208,12 +223,15 @@ export function GuantesModal({
   // Reset state when opening
   useEffect(() => {
     if (isOpen) {
-      setAssignedMemberId(null);
-      setSelectedLiveMember(null);
+      setAssignedMemberId(initialMemberId ?? null);
+      setSelectedLiveMember(initialMemberId ? { id: initialMemberId, name: initialMemberName || 'Socio', phone: initialMemberPhone || undefined } : null);
       setToast(null);
       setIsAdminMode(false);
+      if (initialGloveId) {
+        setSelectedGloveId(initialGloveId);
+      }
     }
-  }, [isOpen]);
+  }, [isOpen, initialMemberId, initialMemberName, initialMemberPhone, initialGloveId]);
 
   if (!isOpen) return null;
 
@@ -334,6 +352,7 @@ export function GuantesModal({
         }
       }
       await refreshLive();
+      onSuccess?.();
       const memberName = assignedMember?.name ?? 'socio';
       setAssignedMemberId(null);
       setSelectedLiveMember(null);
@@ -374,6 +393,7 @@ export function GuantesModal({
     try {
       await apiReturnGlove(apiRequest, selectedGlove.rentalId, crypto.randomUUID(), built.body);
       await refreshLive();
+      onSuccess?.();
       setDepositRefundPesos(null);
       setDepositReason('');
       setToast({

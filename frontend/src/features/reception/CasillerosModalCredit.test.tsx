@@ -62,8 +62,11 @@ describe('CasillerosModal saldo a favor', () => {
     const request = makeRequest(5000, [activeRental]);
     renderModal(request);
     await userEvent.click((await screen.findAllByText('#01'))[0]);
-    await userEvent.click(await screen.findByLabelText(/Usar saldo a favor/));
     await userEvent.click(screen.getByRole('button', { name: /Renovar mensualidad/ }));
+    await userEvent.click(screen.getByRole('button', { name: /revisar cobro|proceder al cobro/i }));
+    await userEvent.click(await screen.findByLabelText(/Usar saldo a favor/));
+    await userEvent.click(screen.getByRole('radio', { name: 'Efectivo' }));
+    await userEvent.click(screen.getByRole('button', { name: /Confirmar cobro y renovar/ }));
 
     await screen.findByText('Mensualidad renovada');
     expect(postBody(request, '/api/v1/rentals/r-1/renewals')).toMatchObject({
@@ -77,9 +80,12 @@ describe('CasillerosModal saldo a favor', () => {
     renderModal(request);
     await userEvent.click((await screen.findAllByText('#01'))[0]);
     await userEvent.click(await screen.findByRole('button', { name: /Renovar mensualidad/ }));
+    await userEvent.click(screen.getByRole('button', { name: /revisar cobro|proceder al cobro/i }));
+    expect(screen.queryByLabelText(/Usar saldo a favor/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('radio', { name: 'Efectivo' }));
+    await userEvent.click(screen.getByRole('button', { name: /Confirmar cobro y renovar/ }));
 
     await screen.findByText('Mensualidad renovada');
-    expect(screen.queryByLabelText(/Usar saldo a favor/)).not.toBeInTheDocument();
     const body = postBody(request, '/api/v1/rentals/r-1/renewals');
     expect(body.credit_minor).toBeUndefined();
     expect(body.components).toEqual([{ method: 'cash', amount_minor: 18000 }]);

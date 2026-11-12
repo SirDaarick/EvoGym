@@ -823,6 +823,13 @@
   gap: 10px;
 }
 
+.counter-rental-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
 .counter-rental-icon-mini {
   font-size: 18px;
   flex-shrink: 0;

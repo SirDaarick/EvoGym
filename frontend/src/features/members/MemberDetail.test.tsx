@@ -501,4 +501,61 @@ describe('member reload contract consumption (P2.4)', () => {
     expect(screen.getByText('Agua Bonafont 1L')).toBeVisible();
     expect(screen.getByText('Olvidó su toalla ayer, entregar en mostrador.')).toBeVisible();
   });
+
+  it('triggers locker and glove modal callbacks with preselected action and asset', async () => {
+    const onOpenLockerModal = vi.fn();
+    const onOpenGloveModal = vi.fn();
+
+    const summaryWithRentals = {
+      financial: { has_pending_balance: false, pending_balance_minor: 0, unpaid_order_id: null },
+      rentals: {
+        active_locker: {
+          code: '14',
+          expires_at: '2026-11-04T12:00:00Z',
+          status: 'active',
+          asset_id: 'asset-lock-14',
+          rental_id: 'rent-14',
+        },
+        active_gloves: {
+          code: 'G-08',
+          returned: false,
+          asset_id: 'asset-glove-08',
+          rental_id: 'rent-glove-08',
+        },
+      },
+      habits: {
+        weekly_visits: 3,
+        attendance_tier: 'medium',
+        greeting_prompt: 'Saludo',
+        favorite_product: 'Agua',
+      },
+    };
+
+    render(
+      <DemoProvider>
+        <MemberCounterView
+          member={dummyMember}
+          now="2026-10-23T12:00:00-06:00"
+          role="RECEPTION"
+          summary={summaryWithRentals}
+          onOpenLockerModal={onOpenLockerModal}
+          onOpenGloveModal={onOpenGloveModal}
+        />
+      </DemoProvider>
+    );
+
+    const renewLockerBtn = screen.getByRole('button', { name: 'Renovar' });
+    await userEvent.click(renewLockerBtn);
+    expect(onOpenLockerModal).toHaveBeenCalledWith({
+      action: 'renew',
+      lockerId: 'asset-lock-14',
+    });
+
+    const returnGlovesBtn = screen.getByRole('button', { name: 'Devolver' });
+    await userEvent.click(returnGlovesBtn);
+    expect(onOpenGloveModal).toHaveBeenCalledWith({
+      action: 'return',
+      gloveId: 'asset-glove-08',
+    });
+  });
 });

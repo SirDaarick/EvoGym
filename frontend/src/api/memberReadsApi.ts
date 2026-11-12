@@ -123,8 +123,8 @@ export interface MemberSummary {
     unpaid_order_id: string | null;
   };
   rentals?: {
-    active_locker: { code: string; expires_at: string | null; status: string } | null;
-    active_gloves: { code: string; returned: boolean } | null;
+    active_locker: { code: string; expires_at: string | null; status: string; rental_id?: string; asset_id?: string } | null;
+    active_gloves: { code: string; returned: boolean; rental_id?: string; asset_id?: string } | null;
   } | null;
   habits: {
     weekly_visits: number;

@@ -42,6 +42,12 @@ export interface CasillerosModalProps {
   branchId: string;
   isAdmin?: boolean;
   hasOpenShift?: boolean;
+  initialLockerId?: string | null;
+  initialMemberId?: string | null;
+  initialMemberName?: string | null;
+  initialMemberPhone?: string | null;
+  initialAction?: 'assign' | 'renew' | null;
+  onSuccess?: () => void;
 }
 
 export type EffectiveLockerStatus = 'available' | 'assigned' | 'expired' | 'evict' | 'employee' | 'out_of_service';
@@ -87,6 +93,12 @@ export function CasillerosModal({
   branchId,
   isAdmin = false,
   hasOpenShift,
+  initialLockerId,
+  initialMemberId,
+  initialMemberName,
+  initialMemberPhone,
+  initialAction,
+  onSuccess,
 }: CasillerosModalProps) {
 
   // Live state
@@ -94,6 +106,10 @@ export function CasillerosModal({
   const [liveRentals, setLiveRentals] = useState<RentalDTO[]>([]);
   const [liveMembers, setLiveMembers] = useState<MemberSearchResult[]>([]);
   const [selectedLiveMember, setSelectedLiveMember] = useState<{ id: string; name: string; phone?: string } | null>(null);
+
+  // Renewal mode state
+  const [isRenewing, setIsRenewing] = useState(false);
+  const [renewMemberDetail, setRenewMemberDetail] = useState<{ id: string; name: string; phone?: string } | null>(null);
 
   // Cancellation modal state
   const [isCancellationOpen, setIsCancellationOpen] = useState(false);
@@ -118,8 +134,8 @@ export function CasillerosModal({
   const [depositErrors, setDepositErrors] = useState<DepositEndErrors>({});
   const { errors: fieldErrors, setErrors: setFieldErrors, clear: clearFieldError } = useFieldErrors();
 
-  const [selectedLockerId, setSelectedLockerId] = useState<string>('locker-01');
-  const [assignedMemberId, setAssignedMemberId] = useState<string | null>(null);
+  const [selectedLockerId, setSelectedLockerId] = useState<string>(initialLockerId || 'locker-01');
+  const [assignedMemberId, setAssignedMemberId] = useState<string | null>(initialMemberId ?? null);
 
   // Saldo a favor of the selected member; unknown balance simply hides the tick.
   const [memberCreditMinor, setMemberCreditMinor] = useState(0);
@@ -142,9 +158,19 @@ export function CasillerosModal({
     let active = true;
     setRenewCreditMinor(0);
     setUseRenewCredit(false);
+    setRenewMemberDetail(null);
     if (renewMemberId) {
       getMember(apiRequest, renewMemberId)
-        .then(detail => { if (active && typeof detail?.credit_balance_minor === 'number') setRenewCreditMinor(detail.credit_balance_minor); })
+        .then(detail => {
+          if (active) {
+            if (typeof detail?.credit_balance_minor === 'number') setRenewCreditMinor(detail.credit_balance_minor);
+            setRenewMemberDetail({
+              id: detail.id,
+              name: detail.preferred_name || detail.full_name || 'Socio',
+              phone: detail.phone || undefined,
+            });
+          }
+        })
         .catch(() => { /* non-fatal: no saldo a favor offered */ });
     }
     return () => { active = false; };
@@ -179,6 +205,9 @@ export function CasillerosModal({
       setLiveRentals(rentalsPage.items);
       if (assetsPage.items.length > 0) {
         setSelectedLockerId(current => {
+          if (initialLockerId && assetsPage.items.some(a => a.id === initialLockerId)) {
+            return initialLockerId;
+          }
           if (assetsPage.items.some(a => a.id === current)) return current;
           return assetsPage.items[0].id;
         });
@@ -186,7 +215,7 @@ export function CasillerosModal({
     } catch {
       // In live mode, error handling retained
     }
-  }, [apiRequest, branchId]);
+  }, [apiRequest, branchId, initialLockerId]);
 
   useEffect(() => {
     if (isOpen) {
@@ -265,14 +294,20 @@ export function CasillerosModal({
 
   useEffect(() => {
     if (isOpen) {
-      setAssignedMemberId(null);
-      setSelectedLiveMember(null);
+      setAssignedMemberId(initialMemberId ?? null);
+      setSelectedLiveMember(initialMemberId ? { id: initialMemberId, name: initialMemberName || 'Socio', phone: initialMemberPhone || undefined } : null);
       setToast(null);
       setIsAdminMode(false);
       setIsCancellationOpen(false);
       setCancellationPreview(null);
+      setIsRenewing(initialAction === 'renew');
+      if (initialLockerId) {
+        setSelectedLockerId(initialLockerId);
+      }
+    } else {
+      setIsRenewing(false);
     }
-  }, [isOpen]);
+  }, [isOpen, initialMemberId, initialMemberName, initialMemberPhone, initialAction, initialLockerId]);
 
   if (!isOpen) return null;
 
@@ -368,6 +403,7 @@ export function CasillerosModal({
     setDepositRefundPesos(null);
     setDepositReason('');
     setDepositErrors({});
+    setIsRenewing(false);
   }
 
   async function handleConfirmAssignment(breakdown?: CheckoutPaymentBreakdown) {
@@ -419,6 +455,7 @@ export function CasillerosModal({
         }
       }
       await refreshLive();
+      onSuccess?.();
       const memberName = assignedMember?.name ?? 'socio';
       setAssignedMemberId(null);
       setSelectedLiveMember(null);
@@ -547,34 +584,79 @@ export function CasillerosModal({
     }
   }
 
-  async function handleRenewLocker() {
-    if (!selectedLocker || !registerId || !selectedLocker.rentalId) return;
+  async function handleConfirmRenewal(breakdown?: CheckoutPaymentBreakdown) {
+    if (!selectedLocker || !selectedLocker.rentalId) return;
+
+    if (!registerId) {
+      setToast({
+        open: true,
+        title: 'Caja no seleccionada',
+        description: 'Se requiere una caja con turno abierto para renovar el casillero.',
+        type: 'error',
+      });
+      return;
+    }
+
     const code = selectedLocker.code;
     const price = selectedLocker.monthlyPriceMinor;
-    const creditMinor = useRenewCredit ? Math.min(renewCreditMinor, price) : 0;
-    const cashMinor = price - creditMinor;
+    const tender = buildRentalTender(price, breakdown);
+
     try {
-      await apiRenewLocker(
+      const renewed = await apiRenewLocker(
         apiRequest,
         selectedLocker.rentalId,
         {
           register_id: registerId,
-          components: cashMinor > 0 ? [{ method: 'cash', amount_minor: cashMinor }] : [],
+          components: tender.components,
           expected_total_minor: price,
-          accepted_shortfall_minor: 0,
-          ...(creditMinor > 0 ? { credit_minor: creditMinor } : {}),
+          accepted_shortfall_minor: tender.shortfallMinor,
+          ...(tender.creditMinor > 0 ? { credit_minor: tender.creditMinor } : {}),
         },
         crypto.randomUUID()
       );
+
+      let cardWarning: string | null = null;
+      if (tender.cardMinor > 0) {
+        try {
+          const result = await collectRentalCard(apiRequest, renewed, registerId, tender.cardMinor);
+          if (!result.confirmed) cardWarning = cardPendingMessage(result.attempt, tender.cardMinor);
+        } catch (err: any) {
+          cardWarning = `${err.message || 'No se pudo iniciar el cobro con tarjeta.'} La renovación quedó con saldo pendiente.`;
+        }
+      }
+
+      const changeToCreditMinor = breakdown?.changeToCreditMinor ?? 0;
+      if (changeToCreditMinor > 0 && selectedLocker.assignedMemberId) {
+        try {
+          await depositMemberCredit(
+            apiRequest,
+            registerId,
+            { member_id: selectedLocker.assignedMemberId, amount_minor: changeToCreditMinor },
+            crypto.randomUUID()
+          );
+        } catch {
+          const msg = 'La renovación quedó registrada, pero no se pudo abonar el cambio como saldo a favor.';
+          cardWarning = cardWarning ? cardWarning + ' ' + msg : msg;
+        }
+      }
+
       setUseRenewCredit(false);
-      setRenewCreditMinor(current => current - creditMinor);
+      setRenewCreditMinor(current => Math.max(0, current - tender.creditMinor));
       await refreshLive();
-      setToast({
-        open: true,
-        title: 'Mensualidad renovada',
-        description: `Casillero ${code} extendido por 1 mes.`,
-        type: 'success',
-      });
+      setIsRenewing(false);
+      onSuccess?.();
+
+      const memberName = selectedLocker.assignedMemberName || 'socio';
+      setToast(
+        cardWarning
+          ? { open: true, title: 'Casillero renovado con saldo pendiente', description: cardWarning, type: 'warning' }
+          : {
+              open: true,
+              title: 'Mensualidad renovada',
+              description: `Casillero ${code} extendido por 1 mes para ${memberName}.`,
+              type: 'success',
+            }
+      );
     } catch (err: any) {
       setToast({
         open: true,
@@ -1085,6 +1167,86 @@ export function CasillerosModal({
                       </div>
                     </div>
                   </CurrentPurchaseCard>
+                ) : isRenewing ? (
+                  <CurrentPurchaseCard
+                    className="current-purchase-card--modal"
+                    title={`Renovación · Casillero ${selectedLocker.code}`}
+                    totalMinor={selectedLocker.monthlyPriceMinor}
+                    step1Title="Renovación"
+                    step2Title="Cobro"
+                    confirmActionLabel="Confirmar cobro y renovar"
+                    step1ActionLabel={`Proceder al cobro · ${formatMoney(selectedLocker.monthlyPriceMinor)} MXN →`}
+                    useLiveCardIntent
+                    hasOpenShift={hasOpenShift}
+                    allowCredit
+                    assignedMember={
+                      selectedLocker.assignedMemberId
+                        ? {
+                            id: selectedLocker.assignedMemberId,
+                            name: renewMemberDetail?.name || selectedLocker.assignedMemberName || 'Socio titular',
+                            phone: renewMemberDetail?.phone,
+                            creditMinor: renewCreditMinor,
+                          }
+                        : null
+                    }
+                    onConfirmPayment={handleConfirmRenewal}
+                  >
+                    <div className="modal-cart-section">
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                        <h3 className="modal-cart-section-title" style={{ margin: 0 }}>Detalles de renovación</h3>
+                        <Button variant="secondary" className="button-sm" onClick={() => setIsRenewing(false)}>
+                          ← Volver
+                        </Button>
+                      </div>
+
+                      <div className="assigned-member-card">
+                        <div className="assigned-member-info">
+                          <span className="assigned-member-tag">Socio titular:</span>
+                          <strong>{selectedLocker.assignedMemberName || 'Staff EvoGym'}</strong>
+                          {renewMemberDetail?.phone && <span className="muted">Tel: {renewMemberDetail.phone}</span>}
+                        </div>
+                      </div>
+
+                      <div className="guantes-spec-list" style={{ marginTop: '12px' }}>
+                        <div className="guantes-spec-row">
+                          <span className="muted">Casillero:</span>
+                          <strong>{selectedLocker.code}</strong>
+                        </div>
+                        <div className="guantes-spec-row">
+                          <span className="muted">Tarifa de renovación:</span>
+                          <strong>{formatMoney(selectedLocker.monthlyPriceMinor)} MXN</strong>
+                        </div>
+                        <div className="guantes-spec-row">
+                          <span className="muted">Periodo adicional:</span>
+                          <span>+1 mes calendario</span>
+                        </div>
+                        <div className="guantes-spec-row">
+                          <span className="muted">Vigencia actual:</span>
+                          <strong>
+                            {selectedLocker.expiresAt
+                              ? formatLocalDate(selectedLocker.expiresAt, {
+                                  year: 'numeric',
+                                  month: 'long',
+                                  day: 'numeric',
+                                })
+                              : 'Vencimiento no programado'}
+                          </strong>
+                        </div>
+                        <div className="guantes-spec-row">
+                          <span className="muted">Nueva vigencia proyectada:</span>
+                          <strong style={{ color: 'var(--brand-primary, #FC6C06)' }}>
+                            {selectedLocker.expiresAt
+                              ? formatLocalDate(calculateNextMonthExpiry(new Date(selectedLocker.expiresAt)), {
+                                  year: 'numeric',
+                                  month: 'long',
+                                  day: 'numeric',
+                                })
+                              : '1 mes calendario'}
+                          </strong>
+                        </div>
+                      </div>
+                    </div>
+                  </CurrentPurchaseCard>
                 ) : (
                   <>
                     <div className="guantes-bento-card">
@@ -1165,7 +1327,7 @@ export function CasillerosModal({
                             </div>
                             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                               {renewCreditControl}
-                              <Button variant="secondary" onClick={() => void handleRenewLocker()}>
+                              <Button variant="secondary" onClick={() => setIsRenewing(true)}>
                                 Renovar mensualidad (+1 mes)
                               </Button>
                               <Button variant="secondary" onClick={() => void handleOpenCancellation()}>
@@ -1181,7 +1343,7 @@ export function CasillerosModal({
                               Suscripción vencida hace {effSelected.overdueDays} día(s). En período de gracia (hasta 14 días para renovar antes de desalojo).
                             </Notice>
                             {renewCreditControl}
-                            <Button onClick={() => void handleRenewLocker()}>
+                            <Button onClick={() => setIsRenewing(true)}>
                               Renovar casillero (+1 mes)
                             </Button>
                             <Button variant="secondary" onClick={() => void handleEvictAndReleaseLocker()}>
