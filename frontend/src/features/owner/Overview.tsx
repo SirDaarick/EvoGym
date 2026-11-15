@@ -131,6 +131,8 @@ interface OverviewViewProps {
     daysUntilPayday: number; payrollMinor: number; onDuty: number; absent: number;
     updatedAt?: Date; operations?: { registers: number; openShifts: number; syncFlags: number } };
   onRefresh?: () => void;
+  /** Branch whose numbers are shown; the selector only appears with more than one option. */
+  branch?: { options: { id: string; name: string }[]; value: string; onChange: (id: string) => void };
   loading?: boolean;
   error?: string;
 }
@@ -151,7 +153,7 @@ function PulseTile({ to, icon, label, value, subtext, attention }: {
 }
 
 export function OverviewView({ period, setPeriod, summary, attendance, memberAnalytics, inventory,
-  alertsResult, gimiSummary, retailRevenueMinor, live, onRefresh, loading, error }: OverviewViewProps) {
+  alertsResult, gimiSummary, retailRevenueMinor, live, onRefresh, branch, loading, error }: OverviewViewProps) {
   const isValid = validPeriod(period);
   const topAlert = alertsResult.categoryCounts.reduce<{ label: string; count: number } | null>(
     (top, row) => (!top || row.count > top.count ? row : top), null);
@@ -165,6 +167,14 @@ export function OverviewView({ period, setPeriod, summary, attendance, memberAna
       />
 
       <Panel>
+        {branch && branch.options.length > 1 && (
+          <label>
+            Sucursal{' '}
+            <select value={branch.value} onChange={event => branch.onChange(event.target.value)}>
+              {branch.options.map(option => <option key={option.id} value={option.id}>{option.name}</option>)}
+            </select>
+          </label>
+        )}
         <PeriodFields period={period} onChange={setPeriod} source={live ? 'registros del negocio' : undefined} timezone={live?.timezone} />
       </Panel>
       {loading && <p role="status">Cargando resumen…</p>}

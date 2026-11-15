@@ -1,6 +1,7 @@
 import { validPeriod, type ReportingPeriod } from '@/domain/reporting';
 import { useEffect, useRef, useState } from 'react';
 import type { AuthenticatedRequest } from '../../api/membershipCheckoutApi';
+import { listBranches, type BranchItem } from '../../api/inventoryApi';
 import { getGimiOverview } from '../../api/ownerGimiApi';
 import { formatShiftWindow, getOwnerOverview, type OwnerOverviewResponse } from '../../api/ownerOverviewApi';
 import { Notice, PageHeader } from '../../shared/ui';
@@ -15,6 +16,13 @@ export function LiveOverview({ apiRequest }: { apiRequest: AuthenticatedRequest 
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
   const [reload, setReload] = useState(0);
   const background = useRef(false);
+  const [branches, setBranches] = useState<BranchItem[]>([]);
+  const [branchId, setBranchId] = useState('');
+  useEffect(() => {
+    let active = true;
+    void listBranches(apiRequest).then(list => { if (active && Array.isArray(list)) setBranches(list); }).catch(() => {});
+    return () => { active = false; };
+  }, [apiRequest]);
   useEffect(() => {
     const timer = setInterval(() => { background.current = true; setReload(value => value + 1); }, 60_000);
     return () => clearInterval(timer);
@@ -25,7 +33,7 @@ export function LiveOverview({ apiRequest }: { apiRequest: AuthenticatedRequest 
     const quiet = background.current;
     background.current = false;
     if (!quiet) { setLoading(true); setError(''); }
-    void getOwnerOverview(apiRequest, period ?? undefined).then(result => {
+    void getOwnerOverview(apiRequest, { ...period, branchId: branchId || undefined }).then(result => {
       if (!active) return;
       setData(result);
       setUpdatedAt(new Date());
@@ -37,7 +45,7 @@ export function LiveOverview({ apiRequest }: { apiRequest: AuthenticatedRequest 
       if (active) setGimiSummary(result.kpis ? { resolutionRate: result.kpis.autonomous_rate, totalConversations: result.kpis.total_conversations } : null);
     }).catch(() => { if (active) setGimiSummary(null); });
     return () => { active = false; };
-  }, [apiRequest, period?.from, period?.to, reload]);
+  }, [apiRequest, period?.from, period?.to, branchId, reload]);
 
   if (!period || !data) return <div className="overview-page">
     <PageHeader eyebrow="PROPIETARIO · VISIÓN DEL PERIODO" title="Resumen del negocio" description="Cobros confirmados y diferencias observadas para revisar; no es un estado de resultados." />
@@ -75,6 +83,7 @@ export function LiveOverview({ apiRequest }: { apiRequest: AuthenticatedRequest 
       category: row.category, label: row.category, color: 'var(--color-warning, #d68b19)', count: row.count,
     })) }} gimiSummary={gimiSummary} retailRevenueMinor={inventory.retail_revenue_minor}
     onRefresh={() => setReload(value => value + 1)}
+    branch={{ options: branches, value: branchId || data.period.branch_id, onChange: setBranchId }}
     live={{ updatedAt: updatedAt ?? undefined, operations: data.operations && { registers: data.operations.registers_count,
       openShifts: data.operations.open_shifts_count, syncFlags: data.operations.open_sync_flags_count },
       timezone: data.period.timezone, totalCheckIns: attendance.total_check_ins, sold: attendance.memberships_sold_count,

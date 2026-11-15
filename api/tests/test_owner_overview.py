@@ -590,6 +590,13 @@ def test_owner_overview_without_branch_id_uses_first_branch_by_name_and_reports_
             headers = approved_admin_headers(client, delivery)
             assert client.get("/api/v1/owner/overview", headers=headers).json()["period"]["branch_id"] == str(alpha)
             assert client.get(f"/api/v1/owner/overview?branch_id={beta}", headers=headers).json()["period"]["branch_id"] == str(beta)
+            # Every owner endpoint that picks a default branch picks the same one.
+            assert client.get("/api/v1/owner/attendance", headers=headers).json()["period"]["branch_id"] == str(alpha)
+        for name in ("Epsilon", "Delta", "Gamma"):
+            _seed_branch(factory, code=name.lower(), name=name)
+        with factory() as session:
+            names = [branch.name for branch in import_module("app.finance.queries").active_branches(session)]
+        assert names == sorted(names)
     finally:
         engine.dispose()
 

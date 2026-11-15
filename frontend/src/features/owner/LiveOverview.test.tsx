@@ -50,6 +50,27 @@ describe('live overview', () => {
   });
 });
 
+describe('live overview branch selector', () => {
+  it('shows the branch the API reported and reloads the overview for another branch', async () => {
+    const branches = [{ id: 'branch', name: 'Centro' }, { id: 'b2', name: 'Norte' }];
+    const request = vi.fn(async (path: string) =>
+      new Response(JSON.stringify(path.includes('/inventory/branches') ? branches : data), { status: 200 }));
+    render(<MemoryRouter><Overview apiRequest={request} /></MemoryRouter>);
+    const select = await screen.findByLabelText('Sucursal');
+    expect(select).toHaveValue('branch');
+    fireEvent.change(select, { target: { value: 'b2' } });
+    await waitFor(() => expect(request.mock.calls.some(call => String(call[0]).includes('/owner/overview?') && String(call[0]).includes('branch_id=b2'))).toBe(true));
+  });
+
+  it('hides the selector for a single branch', async () => {
+    const request = vi.fn(async (path: string) =>
+      new Response(JSON.stringify(path.includes('/inventory/branches') ? [{ id: 'branch', name: 'Centro' }] : data), { status: 200 }));
+    render(<MemoryRouter><Overview apiRequest={request} /></MemoryRouter>);
+    expect(await screen.findByRole('heading', { name: 'Equipo y nómina' })).toBeVisible();
+    expect(screen.queryByLabelText('Sucursal')).not.toBeInTheDocument();
+  });
+});
+
 describe('live overview 360 strip', () => {
   const gimi = { kpis: { total_conversations: 12, whatsapp_count: 12, web_count: 0, pending_alerts: 0, autonomous_rate: 80, knowledge_chunks_count: 3 } };
   const withOperations = { ...data, operations: { registers_count: 2, open_shifts_count: 1, open_sync_flags_count: 3 } };

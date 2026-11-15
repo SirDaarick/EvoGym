@@ -18,7 +18,7 @@ def get_branch(session, branch_id):
 
 
 def active_branches(session):
-    return session.scalars(select(Branch).where(Branch.is_active.is_(True)).order_by(Branch.id)).all()
+    return session.scalars(select(Branch).where(Branch.is_active.is_(True)).order_by(Branch.name, Branch.id)).all()
 
 
 def add(session, row):
