@@ -1,4 +1,5 @@
 import { formatMoney } from '@/shared/formatters/money';
+import { localDateKey } from '@/shared/formatters/date';
 import { ALERT_CATEGORY_CONFIG, type AlertCategory, type AlertPeriod } from '@/domain/alerts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
@@ -34,6 +35,8 @@ import {
 import {
   getOwnerOverview,
   getOwnerOverviewAlerts,
+  listOpenSyncFlags,
+  type SyncAuditFlag,
   type AttendanceCorrectionAlert,
   type DebtOverrideCheckInAlert,
   type InventoryWasteAlert,
@@ -107,6 +110,25 @@ const PERIOD_OPTIONS: { id: 'today' | 'week' | 'month' | 'all'; label: string }[
   { id: 'month', label: 'Mes' },
   { id: 'all', label: 'Todo' },
 ];
+
+/** Date window sent to the alerts endpoint; 'all' sends none. */
+function alertWindow(period: AlertPeriod): { from?: string; to?: string } {
+  if (period === 'all') return {};
+  if (typeof period === 'object') return period;
+  const now = new Date();
+  const days = period === 'today' ? 0 : period === 'week' ? 6 : 29;
+  return { from: localDateKey(new Date(now.getTime() - days * 86_400_000)), to: localDateKey(now) };
+}
+
+const SYNC_FLAG_LABELS: Record<string, string> = {
+  actor_not_authorized: 'Usuario sin autorización',
+  linked_check_in: 'Entrada vinculada',
+  entitlement_denied_on_sync: 'Acceso denegado al sincronizar',
+  orphan_shift_reference: 'Turno no encontrado',
+  inventory_variance: 'Diferencia de inventario',
+  price_drift: 'Precio distinto al vigente',
+  cash_discrepancy: 'Diferencia de efectivo',
+};
 
 const SALES_SUBTYPE_LABELS: Record<SalesAlertSubtype, string> = {
   pending_payment: 'Pago pendiente',
@@ -230,7 +252,7 @@ export function AlertCenter({ apiRequest: explicitRequest, branchId: explicitBra
     setOverviewLoading(true);
     setOverviewError('');
     try {
-      const page = await getOwnerOverviewAlerts(effectiveRequest, selectedBranchId || undefined);
+      const page = await getOwnerOverviewAlerts(effectiveRequest, selectedBranchId || undefined, alertWindow(period));
       setOverviewAlerts(Array.isArray(page?.alerts) ? page.alerts : []);
     } catch {
       setOverviewAlerts([]);
@@ -238,7 +260,7 @@ export function AlertCenter({ apiRequest: explicitRequest, branchId: explicitBra
     } finally {
       setOverviewLoading(false);
     }
-  }, [effectiveRequest, selectedBranchId]);
+  }, [effectiveRequest, selectedBranchId, period]);
 
   useEffect(() => {
     void refreshOverviewAlerts();
@@ -253,22 +275,18 @@ export function AlertCenter({ apiRequest: explicitRequest, branchId: explicitBra
     [overviewAlerts]
   );
 
-  // Flow B live debt alerts compatibility
-  const [debtAlerts, setDebtAlerts] = useState<{ id: string; member_name: string; member_number: string; occurred_at: string }[]>([]);
-  const [debtError, setDebtError] = useState(false);
+  // Open offline sync discrepancies
+  const [syncFlags, setSyncFlags] = useState<SyncAuditFlag[]>([]);
+  const [syncError, setSyncError] = useState(false);
 
   useEffect(() => {
     if (!effectiveRequest || !selectedBranchId) return;
     let active = true;
-    setDebtAlerts([]);
-    setDebtError(false);
-    void effectiveRequest(`/api/v1/member-check-ins/branches/${encodeURIComponent(selectedBranchId)}/debt-alerts`)
-      .then(response => {
-        if (!response.ok) throw new Error();
-        return response.json();
-      })
-      .then(data => { if (active && Array.isArray(data)) setDebtAlerts(data); })
-      .catch(() => { if (active) setDebtError(true); });
+    setSyncFlags([]);
+    setSyncError(false);
+    listOpenSyncFlags(effectiveRequest, selectedBranchId)
+      .then(flags => { if (active) setSyncFlags(flags); })
+      .catch(() => { if (active) setSyncError(true); });
     return () => { active = false; };
   }, [effectiveRequest, selectedBranchId, refreshTick]);
 
@@ -876,8 +894,8 @@ export function AlertCenter({ apiRequest: explicitRequest, branchId: explicitBra
             </Button>
           </div>
         </Panel>
-      ) : (
-        <Panel className="alert-period-bar">
+      ) : null}
+      <Panel className="alert-period-bar">
           <p className="alert-period-label">Periodo a consultar</p>
           <div
             className="alert-period-group"
@@ -899,8 +917,7 @@ export function AlertCenter({ apiRequest: explicitRequest, branchId: explicitBra
               </button>
             ))}
           </div>
-        </Panel>
-      )}
+      </Panel>
 
       {/* Top Bento Row: Primary KPIs + Donut Chart */}
       <div className="alert-top-bento">
@@ -1701,27 +1718,30 @@ export function AlertCenter({ apiRequest: explicitRequest, branchId: explicitBra
       </Panel>
 
       {/* Secondary Branch Audit Signals (Live Only) */}
-      {isLiveMode && (debtAlerts.length > 0 || debtError || selectedBranchId) && (
+      {isLiveMode && selectedBranchId && (
         <div className="alert-audit-grid">
-          {(debtAlerts.length > 0 || debtError) && (
-            <section className="panel alert-audit-card" aria-label="Entradas confirmadas con adeudo">
-              <h2>Entradas confirmadas con adeudo</h2>
-              {debtError && (
-                <p role="alert" className="alert-error-notice">
-                  No se pudieron cargar las entradas con adeudo.
-                </p>
-              )}
-              {debtAlerts.length > 0 && (
-                <ul className="alert-audit-list">
-                  {debtAlerts.map(alert => (
-                    <li key={alert.id} className="alert-audit-item">
-                      <span>{alert.member_name} · {alert.member_number} · {alert.occurred_at}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
-          )}
+          <Panel className="alert-audit-card">
+            <h2>Sincronización sin conexión</h2>
+            {syncError && (
+              <p role="alert" className="alert-error-notice">
+                No se pudieron cargar las incidencias de sincronización.
+              </p>
+            )}
+            {syncFlags.length > 0 ? (
+              <ul className="alert-audit-list">
+                {syncFlags.map(flag => (
+                  <li key={flag.id} className="alert-audit-item">
+                    <span>{SYNC_FLAG_LABELS[flag.kind] ?? flag.kind}</span>
+                    <time className="alert-audit-time" dateTime={flag.created_at}>
+                      ({formatDateTime(flag.created_at)})
+                    </time>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              !syncError && <p className="muted">No hay incidencias de sincronización abiertas.</p>
+            )}
+          </Panel>
 
           {selectedBranchId && (
             <Panel className="alert-audit-card">

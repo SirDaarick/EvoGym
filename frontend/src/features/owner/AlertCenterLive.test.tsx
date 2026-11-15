@@ -391,14 +391,49 @@ describe('AlertCenter live alerts integration', () => {
     });
   });
 
-  it('shows confirmed debt admissions to administrators', async () => {
+  it('lists debt admissions once, from the overview alerts only', async () => {
     const request = vi.fn().mockImplementation(async (path: string) => ({
-      ok: true, status: 200, json: async () => path.includes('/debt-alerts')
-        ? [{ id: 'entry-1', member_name: 'Ana López', member_number: '42', occurred_at: '2026-11-10T12:00:00Z' }]
+      ok: true, status: 200, json: async () => path.includes('/owner/overview/alerts')
+        ? { alerts: [mockDebtOverrideAlert], total: 1 }
         : path.includes('/rentals/alerts?') ? { items: [], total: 0 } : [],
     }));
     render(<MemoryRouter><AlertCenter apiRequest={request} branchId="branch-1" /></MemoryRouter>);
-    expect(await screen.findByText(/Ana López/)).toBeInTheDocument();
+    expect(await screen.findByText(/Rodrigo Mendez/)).toBeInTheDocument();
+    expect(request.mock.calls.some(([path]) => String(path).includes('/debt-alerts'))).toBe(false);
+    expect(screen.queryByText('Entradas confirmadas con adeudo')).not.toBeInTheDocument();
+  });
+
+  it('bounds overview alerts to the selected period and refetches when it changes', async () => {
+    const request = vi.fn().mockImplementation(async (path: string) => ({
+      ok: true, status: 200, json: async () => path.includes('/rentals/alerts?') ? { items: [], total: 0 } : [],
+    }));
+    render(<MemoryRouter><AlertCenter apiRequest={request} branchId="branch-1" /></MemoryRouter>);
+    const alertPaths = () => request.mock.calls.map(([path]) => String(path)).filter(path => path.includes('/owner/overview/alerts'));
+    await waitFor(() => expect(alertPaths().at(-1)).toMatch(/from=(\d{4}-\d{2}-\d{2})&to=\1/));
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Todo' }));
+    await waitFor(() => expect(alertPaths().at(-1)).not.toContain('from='));
+    expect(alertPaths().at(-1)).toContain('branch_id=branch-1');
+  });
+
+  it('shows open offline sync flags for the branch', async () => {
+    const request = vi.fn().mockImplementation(async (path: string) => ({
+      ok: true, status: 200, json: async () => path.includes('/sync/audit-flags')
+        ? [{ id: 'flag-1', event_row_id: 'row-1', branch_id: 'branch-1', kind: 'cash_discrepancy', details: {}, created_at: '2026-11-10T12:00:00Z' }]
+        : path.includes('/rentals/alerts?') ? { items: [], total: 0 } : [],
+    }));
+    render(<MemoryRouter><AlertCenter apiRequest={request} branchId="branch-1" /></MemoryRouter>);
+    expect(await screen.findByText('Diferencia de efectivo')).toBeInTheDocument();
+    expect(request.mock.calls.some(([path]) => String(path).includes('/sync/audit-flags?branch_id=branch-1'))).toBe(true);
+  });
+
+  it('reports a failed offline sync flag load', async () => {
+    const request = vi.fn().mockImplementation(async (path: string) => ({
+      ok: !path.includes('/sync/audit-flags'), status: 200,
+      json: async () => path.includes('/rentals/alerts?') ? { items: [], total: 0 } : [],
+    }));
+    render(<MemoryRouter><AlertCenter apiRequest={request} branchId="branch-1" /></MemoryRouter>);
+    expect(await screen.findByText('No se pudieron cargar las incidencias de sincronización.')).toBeInTheDocument();
   });
 
   it('shows purchase cost increases to the administrator', async () => {

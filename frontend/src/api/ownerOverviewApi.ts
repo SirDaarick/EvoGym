@@ -149,9 +149,14 @@ export interface OwnerOverviewAlertsResponse {
 
 export async function getOwnerOverviewAlerts(
   request: AuthenticatedRequest,
-  branchId?: string
+  branchId?: string,
+  window: { from?: string; to?: string } = {}
 ): Promise<OwnerOverviewAlertsResponse> {
-  const query = branchId ? `?branch_id=${encodeURIComponent(branchId)}` : '';
+  const params = new URLSearchParams();
+  if (branchId) params.set('branch_id', branchId);
+  if (window.from) params.set('from', window.from);
+  if (window.to) params.set('to', window.to);
+  const query = params.size ? `?${params}` : '';
   const response = await request(`/api/v1/owner/overview/alerts${query}`);
   if (!response.ok) throw new Error('No se pudieron cargar las alertas del negocio.');
   const data = await response.json() as unknown;
@@ -163,6 +168,16 @@ export async function getOwnerOverviewAlerts(
     alerts: Array.isArray(record.alerts) ? record.alerts : [],
     total: typeof record.total === 'number' ? record.total : (record.alerts?.length ?? 0),
   };
+}
+
+export interface SyncAuditFlag { id: string; branch_id: string; shift_id?: string | null; kind: string; created_at: string }
+
+/** Open (unresolved) discrepancies raised while reconciling offline work. */
+export async function listOpenSyncFlags(request: AuthenticatedRequest, branchId: string): Promise<SyncAuditFlag[]> {
+  const response = await request(`/api/v1/sync/audit-flags?branch_id=${encodeURIComponent(branchId)}`);
+  if (!response.ok) throw new Error('No se pudieron cargar las incidencias de sincronización.');
+  const data = await response.json() as unknown;
+  return Array.isArray(data) ? data as SyncAuditFlag[] : [];
 }
 
 /** Formats a shift window ("04 nov, 09:00 – 18:30") in the branch timezone; empty when the API sent no times. */

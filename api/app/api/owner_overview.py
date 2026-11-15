@@ -1,6 +1,7 @@
 """Owner overview HTTP transport: parse the request, call `app.finance.overview`."""
-from datetime import date, datetime, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.security import HTTPAuthorizationCredentials
@@ -228,10 +229,14 @@ def _build_sales_alerts(
 def list_owner_alerts(
     request: Request,
     branch_id: UUID | None = None,
+    from_date: date | None = Query(None, alias="from"),
+    to_date: date | None = Query(None, alias="to"),
     principal: FinancePrincipal = Depends(_overview_principal),
 ):
     if not principal.organization_admin:
         raise HTTPException(403, "Finance access denied.")
+    if from_date and to_date and to_date < from_date:
+        raise HTTPException(422, "Invalid date window.")
     factory = request.app.state.session_factory
     if factory is None:
         raise HTTPException(503, "Database unavailable.")
@@ -422,6 +427,25 @@ def list_owner_alerts(
             }
             for mov, product in waste_rows
         ]
+
+        if from_date or to_date:
+            # shortcut: the window is applied after loading every row; push it into the queries when alert volume makes this slow.
+            branch = session.get(Branch, branch_id) if branch_id else None
+            zone = ZoneInfo((branch.timezone if branch else None) or "America/Mexico_City")
+            start = datetime.combine(from_date, time.min, zone) if from_date else None
+            end = datetime.combine(to_date + timedelta(days=1), time.min, zone) if to_date else None
+
+            def in_window(alert: dict) -> bool:
+                # Money that is still owed stays visible whatever the window: it is a state, not a past event.
+                if alert.get("subtype") in ("pending_payment", "pending_transfer"):
+                    return True
+                at = _utc_dt(datetime.fromisoformat(alert["occurred_at"]))
+                return (start is None or at >= start) and (end is None or at < end)
+
+            debt_alerts, correction_alerts, waste_alerts, sales_alerts = (
+                [alert for alert in group if in_window(alert)]
+                for group in (debt_alerts, correction_alerts, waste_alerts, sales_alerts)
+            )
 
         all_alerts = sorted(
             debt_alerts + correction_alerts + waste_alerts + sales_alerts,

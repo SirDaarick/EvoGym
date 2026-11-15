@@ -756,5 +756,17 @@ def test_owner_alerts_include_sales_pending_payments_transfers_refunds_and_branc
                 a["category"] == "sales" and a["subtype"] == "sale_cancellation"
                 for a in all_body["alerts"]
             )
+
+            # Date window: past events fall out, still-open money stays visible.
+            def windowed(query):
+                return client.get(f"/api/v1/owner/overview/alerts?branch_id={branch}&{query}", headers=headers)
+
+            old = windowed("from=2020-01-01&to=2020-01-02")
+            assert old.status_code == 200, old.text
+            assert {a["subtype"] for a in old.json()["alerts"]} == {"pending_payment", "pending_transfer"}
+            assert old.json()["sales_count"] == 2
+            assert old.json()["total"] == 2
+            assert windowed("from=2000-01-01&to=2100-01-01").json()["sales_count"] == 3
+            assert windowed("from=2026-01-02&to=2026-01-01").status_code == 422
     finally:
         engine.dispose()
