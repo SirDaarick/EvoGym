@@ -1,6 +1,7 @@
 import type { DemoState, LedgerEvent, Money, PaymentMethod } from '../domain/models';
 import {
   getCurrentCalendarMonthRange, isValidFinanceRange, getPreviousComparableRange, getFinanceComparison, getFinanceTimeBins,
+  summarizeFinanceRows,
   type FinanceDateRange, type FinanceSourceFamily, type FinanceRowSubtype, type FinanceRow, type FinanceSourceTotal,
   type FinanceTotals, type FinanceProjection, type FinanceProjectionIssue, type FinanceTimeBin,
 } from '../domain/finance';
@@ -102,35 +103,6 @@ export function getFinanceProjection(state: DemoState, requestedRange: FinanceDa
     else if (rowInRange(row, range)) rows.push(row);
   }
 
-  rows.sort((a, b) => a.dateKey.localeCompare(b.dateKey) || a.recordedAt.localeCompare(b.recordedAt) || a.id.localeCompare(b.id));
-  const totals: FinanceTotals = { ...emptyTotals };
-  const acceptedRows: FinanceRow[] = [];
-  for (const row of rows) {
-    const next = { ...totals };
-    if (row.subtype === 'collection' && row.amountMinor > 0) next.grossMinor += row.amountMinor;
-    if (row.subtype === 'refund') next.refundsMinor += Math.abs(row.amountMinor);
-    if (row.subtype === 'extra') next.extrasMinor += row.amountMinor;
-    if (row.subtype === 'expense') next.expensesMinor += Math.abs(row.amountMinor);
-    if (row.subtype === 'pending') next.pendingMinor += row.amountMinor;
-    next.netMinor = next.grossMinor - next.refundsMinor;
-    next.balanceMinor = next.netMinor + next.extrasMinor - next.expensesMinor;
-    if (Object.values(next).some(value => !Number.isSafeInteger(value))) {
-      issues.push({ id: row.id, sourceFamily: row.sourceFamily, reason: 'total-overflow' });
-      continue;
-    }
-    Object.assign(totals, next);
-    acceptedRows.push(row);
-  }
-  rows.length = 0;
-  rows.push(...acceptedRows);
-  const bySource = new Map<FinanceSourceFamily, FinanceSourceTotal>();
-  for (const row of rows) {
-    if (row.subtype !== 'collection' && row.subtype !== 'refund') continue;
-    const total = bySource.get(row.sourceFamily) ?? { sourceFamily: row.sourceFamily, amountMinor: 0, count: 0 };
-    total.amountMinor += row.amountMinor;
-    total.count++;
-    bySource.set(row.sourceFamily, total);
-  }
-  return { range, rangeValid, rows, totals, bySource: [...bySource.values()].sort((a, b) => b.amountMinor - a.amountMinor), issues };
+  return summarizeFinanceRows(rows, range, issues);
 }
 

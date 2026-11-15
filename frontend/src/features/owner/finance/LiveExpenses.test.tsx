@@ -24,6 +24,33 @@ it('loads persisted expenses and excludes voided entries from totals', async () 
   await vi.waitFor(() => expect(request).toHaveBeenCalledWith(expect.stringContaining('branch_id=b'), undefined));
 });
 
+it('builds collections and balance from the stored finance ledger instead of an empty demo state', async () => {
+  const row = { method: 'cash', recorded_at: '2026-10-10T18:00:00Z' };
+  const request = vi.fn(async (path: string) => {
+    if (path.startsWith('/api/v1/owner/finance/ledger?from=2026-10-01')) return new Response(JSON.stringify({ rows: [
+      { ...row, id: 'payment:1', source_family: 'product', description: 'Water x2', status: 'confirmed', amount_minor: 100000, subtype: 'collection' },
+      { ...row, id: 'expense:1', source_family: 'expense', description: 'Nómina semanal · Ana', status: 'recorded', amount_minor: -30000, subtype: 'expense' },
+    ] }));
+    if (path.startsWith('/api/v1/owner/finance/ledger?')) return new Response(JSON.stringify({ rows: [] }));
+    if (path.startsWith('/api/v1/admin/pending-money')) return new Response(JSON.stringify({ items: [], total_items: 0, total_pending_minor: 0 }));
+    return new Response('[]');
+  });
+  const view = render(<MemoryRouter initialEntries={['/owner/expenses?tab=cobros&from=2026-10-01&to=2026-10-31']}><ExpenseReport apiRequest={request} /></MemoryRouter>);
+  expect((await screen.findAllByText('Water x2')).length).toBeGreaterThan(0);
+  expect(screen.getAllByText(/\$1,000\.00/).length).toBeGreaterThan(0);
+  view.unmount();
+  render(<MemoryRouter initialEntries={['/owner/expenses?tab=balance&from=2026-10-01&to=2026-10-31']}><ExpenseReport apiRequest={request} /></MemoryRouter>);
+  expect((await screen.findAllByText(/\$700\.00/)).length).toBeGreaterThan(0);
+});
+
+it('reports a ledger failure instead of showing zeros', async () => {
+  const request = vi.fn(async (path: string) => path.startsWith('/api/v1/owner/finance/ledger')
+    ? new Response(null, { status: 503 })
+    : new Response(JSON.stringify({ items: [], total_items: 0, total_pending_minor: 0 })));
+  render(<MemoryRouter initialEntries={['/owner/expenses?tab=balance&from=2026-10-01&to=2026-10-31']}><ExpenseReport apiRequest={request} /></MemoryRouter>);
+  expect(await screen.findByText('No se pudieron cargar los movimientos de finanzas.')).toBeInTheDocument();
+});
+
 it('shows real payroll history in the live report without demo or local stores', async () => {
   window.localStorage.clear();
   const item = { profile_id: 'p1', full_name: 'Emigdio', base_minor: 350000, advances_minor: 50000, net_minor: 300000, daily_minor: 70000, paid_minor: 300000, outflow_minor: 350000, paid: { payment_method: 'cash', paid_at: '2026-11-01T12:00:00Z' } };
@@ -67,6 +94,7 @@ it('displays review warning when voiding a purchase expense whose products were 
     if (path.startsWith('/api/v1/admin/pending-money')) {
       return new Response(JSON.stringify({ items: [], total_items: 0, total_pending_minor: 0 }));
     }
+    if (path.startsWith('/api/v1/owner/finance/ledger')) return new Response(JSON.stringify({ rows: [] }));
     if (path === '/api/v1/expenses/exp-purchase-1/void' && init?.method === 'POST') {
       return new Response(
         JSON.stringify({

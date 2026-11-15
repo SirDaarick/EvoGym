@@ -1,7 +1,8 @@
 import { formatMoney } from '@/shared/formatters/money';
 import { EXPENSE_CATEGORIES } from '@/domain/expenses';
 import { formatExpenseDate, formatExpenseTime, localDateKey } from '@/shared/formatters/date';
-import { getCurrentCalendarMonthRange, getPreviousComparableRange, isValidFinanceRange } from '@/domain/finance';
+import { getCurrentCalendarMonthRange, getPreviousComparableRange, isValidFinanceRange, summarizeFinanceRows, type FinanceRow } from '@/domain/finance';
+import { getFinanceLedger } from '../../api/ownerFinanceApi';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import type { PaginationState, SortingState, Updater } from '@tanstack/react-table';
@@ -187,9 +188,28 @@ function ExpenseReportContent({
     [apiRequest, recordBranchOptions, selectedBranchId],
   );
 
-  const projection = useMemo(() => getFinanceProjection(state, range), [state, range.from, range.to]);
   const previousRange = useMemo(() => getPreviousComparableRange(range), [range.from, range.to]);
-  const previousProjection = useMemo(() => getFinanceProjection(state, previousRange), [state, previousRange.from, previousRange.to]);
+  const [ledger, setLedger] = useState<{ current: FinanceRow[]; previous: FinanceRow[] }>({ current: [], previous: [] });
+  const [ledgerError, setLedgerError] = useState('');
+  useEffect(() => {
+    if (!apiRequest || !isValidFinanceRange(range)) return;
+    let activeRequest = true;
+    setLedgerError('');
+    const branchId = selectedBranchId === 'ALL' ? undefined : selectedBranchId;
+    Promise.all([getFinanceLedger(apiRequest, range, branchId), getFinanceLedger(apiRequest, previousRange, branchId)])
+      .then(([current, previous]) => { if (activeRequest) setLedger({ current, previous }); })
+      .catch(error => {
+        if (!activeRequest) return;
+        setLedger({ current: [], previous: [] });
+        setLedgerError(error instanceof Error ? error.message : 'No se pudieron cargar los movimientos de finanzas.');
+      });
+    return () => { activeRequest = false; };
+  }, [apiRequest, range.from, range.to, selectedBranchId]);
+  // Live reports read the stored ledger (sales, refunds, expenses, payroll); demo keeps its local selector.
+  const projection = useMemo(() => apiRequest ? summarizeFinanceRows(ledger.current, range) : getFinanceProjection(state, range),
+    [apiRequest, ledger.current, state, range.from, range.to]);
+  const previousProjection = useMemo(() => apiRequest ? summarizeFinanceRows(ledger.previous, previousRange) : getFinanceProjection(state, previousRange),
+    [apiRequest, ledger.previous, state, previousRange.from, previousRange.to]);
   const expenseReport = useMemo(() => getExpenseReport(state, range, `${range.to}T12:00:00-06:00`, { fixedCosts, staff }), [state, range.from, range.to, fixedCosts, staff]);
   const expenseItems = apiRequest ? liveExpenses.map(item => ({
     id: item.id, recordedAt: item.recorded_at, dateKey: localDateKey(item.recorded_at),
@@ -286,6 +306,7 @@ function ExpenseReportContent({
 
   return <main className="finance-page">
     <FinanceToolbar range={range} projection={projection} active={active} printDetail={printDetail} onRangeChange={updateQuery} />
+    {ledgerError && <p role="alert">{ledgerError}</p>}
     <nav className="finance-tabs" role="tablist" aria-label="Secciones de finanzas" aria-orientation="horizontal">
       {tabs.map(tab => <button key={tab} id={`finance-tab-${tab}`} type="button" role="tab" aria-selected={active === tab}
         aria-controls={`finance-panel-${tab}`} tabIndex={focusTab === tab ? 0 : -1}

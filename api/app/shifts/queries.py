@@ -702,7 +702,8 @@ def shift_financial_summary(session: Session, shift: Shift) -> dict[str, object]
         description = order_descriptions.get(order.id) or "Membresía"
         payments.append({"id": payment.id, "description": description, "method": payment.method,
                          "status": payment.status, "amount_minor": payment.amount_minor,
-                         "recorded_at": payment.received_at, "is_overtime": bool(order.is_overtime)})
+                         "recorded_at": payment.received_at, "is_overtime": bool(order.is_overtime),
+                         "family": "product" if order.order_kind == "product" else "membership"})
         if payment.status == "confirmed":
             confirmed_minor += payment.amount_minor
             family = "product" if order.order_kind == "product" else "membership"
@@ -726,7 +727,7 @@ def shift_financial_summary(session: Session, shift: Shift) -> dict[str, object]
         description = "Abono de producto" if is_product else "Abono de membresía"
         payments.append({"id": debt.id, "description": description, "method": "cash",
                          "status": "confirmed", "amount_minor": cash_part,
-                         "recorded_at": debt.created_at})
+                         "recorded_at": debt.created_at, "family": family})
         confirmed_minor += cash_part
         cash_minor += cash_part
         activity = families.setdefault(family, {"family": family, "count": 0, "amount_minor": 0})
@@ -740,7 +741,7 @@ def shift_financial_summary(session: Session, shift: Shift) -> dict[str, object]
         description = "Renta de guantes" if rental.kind == "glove" else "Renta de casillero"
         payments.append({"id": payment.id, "description": description, "method": payment.method,
                          "status": payment.status, "amount_minor": payment.amount_minor,
-                         "recorded_at": payment.received_at})
+                         "recorded_at": payment.received_at, "family": "glove" if rental.kind == "glove" else "locker"})
         if payment.status == "confirmed":
             confirmed_minor += payment.amount_minor
             activity = families.setdefault("rental", {"family": "rental", "count": 0, "amount_minor": 0})
@@ -822,7 +823,7 @@ def shift_financial_summary(session: Session, shift: Shift) -> dict[str, object]
             family, description = "rental", "Renta"
         payments.append({"id": movement.id, "description": f"{description} (saldo a favor)", "method": "credit",
                          "status": "confirmed", "amount_minor": movement.amount_minor,
-                         "recorded_at": movement.created_at, "is_overtime": movement_is_overtime})
+                         "recorded_at": movement.created_at, "is_overtime": movement_is_overtime, "family": family})
         confirmed_minor += movement.amount_minor
         activity = families.setdefault(family, {"family": family, "count": 0, "amount_minor": 0})
         activity["count"] = int(activity["count"]) + 1

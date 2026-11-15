@@ -302,8 +302,9 @@ def create_app(settings: Settings | None = None, *, recovery_delivery=None) -> F
     application.include_router(pending_money_router)
     from app.api.owner_overview import router as owner_overview_router
     application.include_router(owner_overview_router)
-    from app.api.owner_history import router as owner_history_router
+    from app.api.owner_history import finance_router as owner_finance_router, router as owner_history_router
     application.include_router(owner_history_router)
+    application.include_router(owner_finance_router)
     from app.api.owner_attendance import router as owner_attendance_router
     application.include_router(owner_attendance_router)
     application.include_router(membership_access_router)
