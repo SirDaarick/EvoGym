@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
 import { Overview } from './Overview';
@@ -47,6 +47,43 @@ describe('live overview', () => {
     expect(screen.queryByRole('heading', { name: 'Equipo y nómina' })).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Hasta'), { target: { value: '2026-10-03' } });
     expect(await screen.findByRole('heading', { name: 'Equipo y nómina' })).toBeVisible();
+  });
+});
+
+describe('live overview 360 strip', () => {
+  const gimi = { kpis: { total_conversations: 12, whatsapp_count: 12, web_count: 0, pending_alerts: 0, autonomous_rate: 80, knowledge_chunks_count: 3 } };
+  const withOperations = { ...data, operations: { registers_count: 2, open_shifts_count: 1, open_sync_flags_count: 3 } };
+  const respond = (path: string) => new Response(JSON.stringify(path.includes('/gimi/') ? gimi : withOperations), { status: 200 });
+
+  it('shows one status tile per section with real register, sync and Gimi data', async () => {
+    const request = vi.fn(async (path: string) => respond(path));
+    render(<MemoryRouter><Overview apiRequest={request} /></MemoryRouter>);
+    const strip = await screen.findByRole('region', { name: 'Vista 360 del negocio' });
+    const tile = (label: string) => within(strip).getByText(label).closest('.pulse-metric-card') as HTMLElement;
+    expect(tile('Caja y turnos')).toHaveTextContent('1 de 2 abiertas');
+    expect(tile('Caja y turnos')).toHaveAttribute('href', '/owner/shifts');
+    expect(tile('Sincronización offline')).toHaveTextContent('3 por revisar');
+    expect(tile('Sincronización offline')).toHaveTextContent('Revisar');
+    expect(tile('Equipo')).toHaveTextContent('1 en turno');
+    expect(tile('Equipo')).toHaveTextContent('En orden');
+    expect(tile('Inventario')).toHaveTextContent('1 con stock bajo');
+    expect(tile('Inventario')).toHaveAttribute('href', '/owner/inventory');
+    await waitFor(() => expect(tile('Gimi AI')).toHaveTextContent('80% resuelto'));
+    expect(tile('Gimi AI')).toHaveTextContent('12 conversaciones');
+    expect(within(strip).getByText(/^Actualizado \d/)).toBeVisible();
+  });
+
+  it('reloads on demand and omits register and sync tiles when an older API sends no operations', async () => {
+    const request = vi.fn(async (_path: string) => new Response(JSON.stringify(data), { status: 200 }));
+    render(<MemoryRouter><Overview apiRequest={request} /></MemoryRouter>);
+    const strip = await screen.findByRole('region', { name: 'Vista 360 del negocio' });
+    expect(within(strip).queryByText('Caja y turnos')).not.toBeInTheDocument();
+    expect(within(strip).queryByText('Sincronización offline')).not.toBeInTheDocument();
+    expect(within(strip).getByText('Gimi AI').closest('.pulse-metric-card')).toHaveTextContent('No disponible');
+    const overviewCalls = () => request.mock.calls.filter(call => !String(call[0]).includes('/gimi/')).length;
+    const before = overviewCalls();
+    fireEvent.click(screen.getByRole('button', { name: 'Actualizar' }));
+    await waitFor(() => expect(overviewCalls()).toBe(before + 1));
   });
 });
 

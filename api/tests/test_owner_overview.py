@@ -96,6 +96,29 @@ def test_owner_overview_reconciles_cash_sale_and_stock(tmp_path):
         engine.dispose()
 
 
+def test_owner_overview_operations_reports_registers_open_shifts_and_sync_flags(tmp_path):
+    url, engine, factory = _setup_db(tmp_path)
+    try:
+        branch = _seed_branch(factory)
+        actor, _ = _seed_receptionist(factory, branch)
+        seed_admin(factory)
+        with factory.begin() as session:
+            register = create_cash_register(session, branch, "ops-a", "Ops A")
+            create_cash_register(session, branch, "ops-b", "Ops B")
+            open_shift(session, register_id=register.id, opened_by=actor,
+                       denomination_counts=[{"denomination_minor": 100, "quantity": 0}])
+        delivery = FakeRecoveryDelivery()
+        with TestClient(create_app(configured_settings(url), recovery_delivery=delivery)) as client:
+            response = client.get(f"/api/v1/owner/overview?branch_id={branch}", headers=approved_admin_headers(client, delivery))
+            assert response.status_code == 200, response.text
+            operations = response.json()["operations"]
+            assert operations["registers_count"] == 2
+            assert operations["open_shifts_count"] == 1
+            assert operations["open_sync_flags_count"] == 0
+    finally:
+        engine.dispose()
+
+
 def test_owner_overview_counts_overtime_sale_before_next_shift(tmp_path):
     url, engine, factory = _setup_db(tmp_path)
     try:

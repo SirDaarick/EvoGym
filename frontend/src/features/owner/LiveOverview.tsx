@@ -1,6 +1,7 @@
 import { validPeriod, type ReportingPeriod } from '@/domain/reporting';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { AuthenticatedRequest } from '../../api/membershipCheckoutApi';
+import { getGimiOverview } from '../../api/ownerGimiApi';
 import { formatShiftWindow, getOwnerOverview, type OwnerOverviewResponse } from '../../api/ownerOverviewApi';
 import { Notice, PageHeader } from '../../shared/ui';
 import { OverviewView } from './Overview';
@@ -10,19 +11,33 @@ export function LiveOverview({ apiRequest }: { apiRequest: AuthenticatedRequest 
   const [data, setData] = useState<OwnerOverviewResponse | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
+  const [gimiSummary, setGimiSummary] = useState<{ resolutionRate: number; totalConversations: number } | null>(null);
+  const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
+  const [reload, setReload] = useState(0);
+  const background = useRef(false);
+  useEffect(() => {
+    const timer = setInterval(() => { background.current = true; setReload(value => value + 1); }, 60_000);
+    return () => clearInterval(timer);
+  }, []);
   useEffect(() => {
     if (period && !validPeriod(period)) { setLoading(false); return; }
     let active = true;
-    setLoading(true);
-    setError('');
+    const quiet = background.current;
+    background.current = false;
+    if (!quiet) { setLoading(true); setError(''); }
     void getOwnerOverview(apiRequest, period ?? undefined).then(result => {
       if (!active) return;
       setData(result);
+      setUpdatedAt(new Date());
       if (!period) setPeriod({ from: result.period.from, to: result.period.to });
-    }).catch(() => { if (active) setError('No se pudo cargar el resumen del negocio.'); })
+      // A failed background refresh keeps the last data on screen; the stale "Actualizado" time is the signal.
+    }).catch(() => { if (active && !quiet) setError('No se pudo cargar el resumen del negocio.'); })
       .finally(() => { if (active) setLoading(false); });
+    void getGimiOverview(apiRequest).then(result => {
+      if (active) setGimiSummary(result.kpis ? { resolutionRate: result.kpis.autonomous_rate, totalConversations: result.kpis.total_conversations } : null);
+    }).catch(() => { if (active) setGimiSummary(null); });
     return () => { active = false; };
-  }, [apiRequest, period?.from, period?.to]);
+  }, [apiRequest, period?.from, period?.to, reload]);
 
   if (!period || !data) return <div className="overview-page">
     <PageHeader eyebrow="PROPIETARIO · VISIÓN DEL PERIODO" title="Resumen del negocio" description="Cobros confirmados y diferencias observadas para revisar; no es un estado de resultados." />
@@ -58,8 +73,11 @@ export function LiveOverview({ apiRequest }: { apiRequest: AuthenticatedRequest 
       totalUnitsSold: inventory.retail_units_sold } }}
     alertsResult={{ totalCount: alerts.total_count, categoryCounts: alerts.category_counts.map(row => ({
       category: row.category, label: row.category, color: 'var(--color-warning, #d68b19)', count: row.count,
-    })) }} gimiSummary={null} retailRevenueMinor={inventory.retail_revenue_minor}
-    live={{ timezone: data.period.timezone, totalCheckIns: attendance.total_check_ins, sold: attendance.memberships_sold_count,
+    })) }} gimiSummary={gimiSummary} retailRevenueMinor={inventory.retail_revenue_minor}
+    onRefresh={() => setReload(value => value + 1)}
+    live={{ updatedAt: updatedAt ?? undefined, operations: data.operations && { registers: data.operations.registers_count,
+      openShifts: data.operations.open_shifts_count, syncFlags: data.operations.open_sync_flags_count },
+      timezone: data.period.timezone, totalCheckIns: attendance.total_check_ins, sold: attendance.memberships_sold_count,
       renewed: attendance.memberships_renewed_count, payday: staff.next_payday, daysUntilPayday: staff.days_until_payday,
       payrollMinor: staff.estimated_payroll_minor, onDuty: staff.staff_on_duty_count, absent: staff.staff_absent_count }} />;
 }

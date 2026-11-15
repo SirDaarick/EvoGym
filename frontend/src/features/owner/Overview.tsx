@@ -21,7 +21,7 @@ import { getOperationalAlerts } from '../../demo/alertCenterSelector';
 import { getStoredConversations } from '../gimi/gimiStore';
 import type { DemoState } from '../../domain/models';
 import type { GimiConversation } from '../../domain/gimi';
-import { Badge, EmptyState, Notice, PageHeader, Panel, TableRegion } from '../../shared/ui';
+import { Badge, Button, EmptyState, Notice, PageHeader, Panel, TableRegion } from '../../shared/ui';
 import { NotebookNotice } from '../../shared/operationPresentation';
 import { PeriodFields } from './PeriodFields';
 import { LiveOverview } from './LiveOverview';
@@ -128,14 +128,33 @@ interface OverviewViewProps {
   gimiSummary: { resolutionRate: number; totalConversations: number } | null;
   retailRevenueMinor: number;
   live?: { timezone: string; totalCheckIns: number; sold: number; renewed: number; payday: string;
-    daysUntilPayday: number; payrollMinor: number; onDuty: number; absent: number };
+    daysUntilPayday: number; payrollMinor: number; onDuty: number; absent: number;
+    updatedAt?: Date; operations?: { registers: number; openShifts: number; syncFlags: number } };
+  onRefresh?: () => void;
   loading?: boolean;
   error?: string;
 }
 
+/** One section of the 360 strip. `attention` undefined means the section has no data to judge. */
+function PulseTile({ to, icon, label, value, subtext, attention }: {
+  to?: string; icon: typeof Alert01Icon; label: string; value: string; subtext: string; attention?: boolean;
+}) {
+  const body = <>
+    <span className="pulse-metric-label"><HugeiconsIcon icon={icon} size={14} className="text-primary" />{label}</span>
+    <span className="pulse-metric-value">{value}</span>
+    <span className="pulse-metric-subtext">{subtext}</span>
+    <Badge tone={attention === undefined ? 'neutral' : attention ? 'warning' : 'success'}>
+      {attention === undefined ? 'Sin datos' : attention ? 'Revisar' : 'En orden'}
+    </Badge>
+  </>;
+  return to ? <Link to={to} className="pulse-metric-card">{body}</Link> : <div className="pulse-metric-card">{body}</div>;
+}
+
 export function OverviewView({ period, setPeriod, summary, attendance, memberAnalytics, inventory,
-  alertsResult, gimiSummary, retailRevenueMinor, live, loading, error }: OverviewViewProps) {
+  alertsResult, gimiSummary, retailRevenueMinor, live, onRefresh, loading, error }: OverviewViewProps) {
   const isValid = validPeriod(period);
+  const topAlert = alertsResult.categoryCounts.reduce<{ label: string; count: number } | null>(
+    (top, row) => (!top || row.count > top.count ? row : top), null);
 
   return (
     <div className="overview-page">
@@ -161,74 +180,60 @@ export function OverviewView({ period, setPeriod, summary, attendance, memberAna
         summary && (
           <OverviewGrid>
             {/* 1. Executive Pulse Strip (Full Width) */}
-            <div className="executive-pulse-bar clay-card" role="region" aria-label="Pulso ejecutivo en tiempo real">
+            <div className="executive-pulse-bar clay-card" role="region" aria-label="Vista 360 del negocio">
               <div className="pulse-header">
                 <div className="pulse-title-group">
                   <span className="pulse-indicator" aria-hidden="true">
                     <span className="pulse-dot" />
                     <span className="pulse-ring" />
                   </span>
-                  <span className="font-bold text-sm tracking-wide uppercase">Pulso ejecutivo en vivo</span>
+                  <span className="font-bold text-sm tracking-wide uppercase">Vista 360 del negocio</span>
                 </div>
-                <span className="pulse-badge">
-                  En vivo · Aforo {attendance.liveOccupancyPercent}%
-                </span>
+                <div className="pulse-title-group">
+                  {live?.updatedAt && <span className="pulse-badge">
+                    Actualizado {live.updatedAt.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })}
+                  </span>}
+                  {onRefresh && <Button variant="secondary" onClick={onRefresh}>Actualizar</Button>}
+                </div>
               </div>
 
               <div className="pulse-metrics-grid">
-                <div className="pulse-metric-card">
-                  <span className="pulse-metric-label">
-                    <HugeiconsIcon icon={Clock01Icon} size={14} className="text-primary" />
-                    Aforo en vivo
-                  </span>
-                  <span className="pulse-metric-value">
-                    {attendance.liveOccupancyCount} / {attendance.gymCapacity}
-                  </span>
-                  <span className="pulse-metric-subtext">
-                    {attendance.liveOccupancyPercent}% de capacidad
-                  </span>
-                </div>
-
-                <div className="pulse-metric-card">
-                  <span className="pulse-metric-label">
-                    <HugeiconsIcon icon={UserGroupIcon} size={14} className="text-primary" />
-                    Base de socios
-                  </span>
-                  <span className="pulse-metric-value">
-                    {memberAnalytics.activePercent}%
-                  </span>
-                  <span className="pulse-metric-subtext">
-                    {memberAnalytics.activeMembers} activos de {memberAnalytics.totalMembers}
-                  </span>
-                </div>
-
-                <div className="pulse-metric-card">
-                  <span className="pulse-metric-label">
-                    <HugeiconsIcon icon={Cash01Icon} size={14} className="text-primary" />
-                    Cobros confirmados
-                  </span>
-                  <span className="pulse-metric-value">
-                    {formatMoney(summary.confirmedMinor)} MXN
-                  </span>
-                  <span className="pulse-metric-subtext">
-                    {summary.confirmedCount} operaciones
-                  </span>
-                </div>
-
-                <div className="pulse-metric-card">
-                  <span className="pulse-metric-label">
-                    <HugeiconsIcon icon={Alert01Icon} size={14} className="text-primary" />
-                    Alertas operativas
-                  </span>
-                  <div className="mt-1">
-                    <Badge tone={alertsResult.totalCount > 0 ? 'warning' : 'success'}>
-                      {alertsResult.totalCount} {alertsResult.totalCount === 1 ? 'alerta abierta' : 'alertas abiertas'}
-                    </Badge>
-                  </div>
-                  <span className="pulse-metric-subtext mt-1">
-                    Gimi AI: {gimiSummary ? `${gimiSummary.resolutionRate}% resuelto` : 'No disponible'}
-                  </span>
-                </div>
+                {live?.operations && <PulseTile to="/owner/shifts" icon={Cash01Icon} label="Caja y turnos"
+                  value={`${live.operations.openShifts} de ${live.operations.registers} abiertas`}
+                  subtext={`${summary.shiftDiscrepancies.length} diferencias de efectivo en el periodo`}
+                  attention={summary.shiftDiscrepancies.length > 0} />}
+                <PulseTile to="/owner/expenses" icon={Cash01Icon} label="Cobros confirmados"
+                  value={`${formatMoney(summary.confirmedMinor)} MXN`}
+                  subtext={`${summary.confirmedCount} operaciones${summary.transferPendingMinor > 0 ? ` · ${formatMoney(summary.transferPendingMinor)} MXN en transferencias pendientes` : ''}`}
+                  attention={summary.transferPendingMinor > 0} />
+                <PulseTile to="/owner/members" icon={UserGroupIcon} label="Base de socios"
+                  value={`${memberAnalytics.activePercent}%`}
+                  subtext={`${memberAnalytics.activeMembers} activos de ${memberAnalytics.totalMembers} · ${memberAnalytics.expiringSoonCount} por vencer`}
+                  attention={memberAnalytics.expiringSoonCount > 0} />
+                <PulseTile to="/owner/attendance" icon={Clock01Icon} label="Aforo en vivo"
+                  value={`${attendance.liveOccupancyCount} / ${attendance.gymCapacity}`}
+                  subtext={`${attendance.liveOccupancyPercent}% de capacidad`}
+                  attention={attendance.liveOccupancyPercent >= 80} />
+                <PulseTile to="/owner/inventory" icon={Alert01Icon} label="Inventario"
+                  value={`${inventory.kpis.lowStockCount} con stock bajo`}
+                  subtext={`${inventory.kpis.totalUnitsSold} unidades vendidas · ${summary.countDiscrepancies.length} diferencias de conteo`}
+                  attention={inventory.kpis.lowStockCount > 0 || summary.countDiscrepancies.length > 0} />
+                {live && <PulseTile to="/owner/staff" icon={UserGroupIcon} label="Equipo"
+                  value={`${live.onDuty} en turno`}
+                  subtext={`${live.absent} ausencias hoy · pago en ${live.daysUntilPayday} días`}
+                  attention={live.absent > 0} />}
+                {live?.operations && <PulseTile icon={Alert01Icon} label="Sincronización offline"
+                  value={`${live.operations.syncFlags} por revisar`}
+                  subtext="Banderas de contingencia sin resolver"
+                  attention={live.operations.syncFlags > 0} />}
+                <PulseTile to="/owner/alerts" icon={Alert01Icon} label="Alertas operativas"
+                  value={String(alertsResult.totalCount)}
+                  subtext={topAlert ? `Mayor: ${topAlert.label} (${topAlert.count})` : 'Sin eventos en el periodo'}
+                  attention={alertsResult.totalCount > 0} />
+                <PulseTile to="/owner/gimi" icon={Clock01Icon} label="Gimi AI"
+                  value={gimiSummary ? `${gimiSummary.resolutionRate}% resuelto` : 'No disponible'}
+                  subtext={gimiSummary ? `${gimiSummary.totalConversations} conversaciones` : 'Sin datos del asistente'}
+                  attention={gimiSummary ? false : undefined} />
               </div>
             </div>
 

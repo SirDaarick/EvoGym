@@ -25,6 +25,7 @@ export interface OwnerOverviewResponse {
   inventory: { active_products_count: number; low_stock_count: number; retail_units_sold: number; retail_revenue_minor: number };
   staff: { next_payday: string; days_until_payday: number; estimated_payroll_minor: number; staff_on_duty_count: number; staff_absent_count: number };
   alerts: { total_count: number; category_counts: { category: string; count: number }[] };
+  operations?: { registers_count: number; open_shifts_count: number; open_sync_flags_count: number };
 }
 
 export async function getOwnerOverview(request: AuthenticatedRequest, period?: { from?: string; to?: string; branchId?: string }): Promise<OwnerOverviewResponse> {

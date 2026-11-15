@@ -22,11 +22,11 @@ describe('Overview Executive 360 Command Center', () => {
     mountOverview();
 
     // Pulse strip region
-    const pulseRegion = screen.getByRole('region', { name: 'Pulso ejecutivo en tiempo real' });
+    const pulseRegion = screen.getByRole('region', { name: 'Vista 360 del negocio' });
     expect(pulseRegion).toBeInTheDocument();
 
     // 1. Live occupancy with pulse indicator
-    expect(screen.getByText('Pulso ejecutivo en vivo')).toBeInTheDocument();
+    expect(screen.getByText('Vista 360 del negocio')).toBeInTheDocument();
     expect(screen.getByText('Aforo en vivo')).toBeInTheDocument();
     expect(screen.getByText(/de capacidad máxima|de capacidad/)).toBeInTheDocument();
 
@@ -39,7 +39,7 @@ describe('Overview Executive 360 Command Center', () => {
 
     // 4. Operational alerts badge
     expect(screen.getAllByText(/alertas? abiertas?/).length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText(/Gimi AI:/)).toBeInTheDocument();
+    expect(screen.getByText('Gimi AI')).toBeInTheDocument();
   });
 
   it('renders finances & cash pillar with mandatory tables, headings, and empty state copy', () => {

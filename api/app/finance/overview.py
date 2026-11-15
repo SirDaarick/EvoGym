@@ -204,4 +204,8 @@ def owner_overview(factory, principal, from_date, to_date, branch_id):
                 "estimated_payroll_minor": sum(weekly_base(p.monthly_salary_minor) for p in profiles),
                 "staff_on_duty_count": on_duty, "staff_absent_count": len(absent)},
             "alerts": {"total_count": sum(c["count"] for c in categories), "category_counts": categories},
+            # Current state, independent of the reporting window: is the branch operating right now?
+            "operations": {"registers_count": len(register_names),
+                "open_shifts_count": sum(1 for s in shifts if s.status == "open"),
+                "open_sync_flags_count": q.open_sync_flags_count(session, branch.id)},
         }

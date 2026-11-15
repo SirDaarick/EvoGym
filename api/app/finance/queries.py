@@ -8,6 +8,7 @@ from app.db.models import (
     ShiftInventoryObservation, ShiftInventoryReview, StaffAttendanceCheckout, StaffAttendanceCorrection, StaffAttendanceRecord,
     StaffRosterProfile, StaffScheduleSeries, StockInitialization, StockMovement,
 )
+from app.db.models.sync import SyncAuditFlag
 
 
 # --- shared ----------------------------------------------------------------------------------
@@ -198,6 +199,11 @@ def credit_deposit_ids(session, branch_id, start, end):
     return set(session.scalars(select(MemberCreditMovement.id).where(
         MemberCreditMovement.branch_id == branch_id, MemberCreditMovement.kind == "deposit",
         MemberCreditMovement.created_at >= start, MemberCreditMovement.created_at < end)))
+
+
+def open_sync_flags_count(session, branch_id):
+    return session.scalar(select(func.count()).select_from(SyncAuditFlag).where(
+        SyncAuditFlag.branch_id == branch_id, SyncAuditFlag.resolved_at.is_(None))) or 0
 
 
 def register_names(session, branch_id):
