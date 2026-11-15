@@ -19,6 +19,7 @@ import { shiftDashboard, type ShiftActivityRow, type ShiftInventoryRow } from '.
 import { Badge, Button, Field, Notice, PageHeader, Panel, TableRegion } from '../../shared/ui';
 import { ShiftCloseDialog } from './ShiftCloseDialog';
 import { ShiftOpenModal } from './ShiftOpenModal';
+import { OwnerRegistersOverview } from './OwnerRegistersOverview';
 import {
   ShiftApiError, getCurrentShift, getShift, getShiftHistory, getShiftSummary,
   getShiftSnapshot, listCashRegisters, openShift as openApiShift,
@@ -560,6 +561,11 @@ function ApiShifts({ role, apiRequest, actorId, actorName }: ApiShiftsProps) {
 
   if (loading && registers.length === 0) return <><PageHeader eyebrow="TURNO" title="Turno de trabajo" description="Resumen operativo del turno seleccionado." /><Panel><p role="status">Cargando cajas autorizadas…</p></Panel></>;
   if (registers.length === 0) return <><PageHeader eyebrow="TURNO" title="Turno de trabajo" description="Resumen operativo del turno seleccionado." /><Panel>{message ? <p role="alert">{message}</p> : <p>No hay cajas activas autorizadas para esta sesión.</p>}</Panel></>;
+  if (role === 'OWNER' && registers.length > 1 && !registerId) {
+    return <OwnerRegistersOverview registers={registers} apiRequest={apiRequest} onSelect={id => {
+      setRegisterId(id); setShifts([]); setSelectedId(''); setMessage(''); setError(false);
+    }} />;
+  }
   const dashboardRows: ShiftActivityViewRow[] | null = summary?.payments.map(item => ({
     id: item.id, family: 'Sin clasificar', description: item.description, method: item.method,
     status: item.status === 'confirmed' ? 'confirmed' : 'pending', amountMinor: item.amount_minor, recordedAt: item.recorded_at,
@@ -627,7 +633,12 @@ function ApiShifts({ role, apiRequest, actorId, actorName }: ApiShiftsProps) {
   const shiftName = viewShift ? (viewShift.window.startsWith('06:00') ? 'Matutino' : 'Vespertino') : '';
   return <ShiftDashboardView role={role} shift={viewShift} isCurrentOpenShift={current?.id === shift?.id && current?.status === 'open'} hasClosedCurrentShift={false} canOpen={Boolean(registerId)}
     emptyMessage={!current && shifts.length === 0 && !loading ? 'No hay turnos registrados para esta caja.' : undefined}
-    contextControls={registers.length > 1 && <div className="field"><label htmlFor="shift-register-selection">Caja</label><select id="shift-register-selection" value={registerId} onChange={event => { setRegisterId(event.target.value); setShifts([]); setSelectedId(''); }}><option value="">Selecciona una caja</option>{registers.map(item => <option key={item.id} value={item.id}>{item.name} ({item.code})</option>)}</select></div>}
+    contextControls={registers.length > 1 && <div className="field">
+      {role === 'OWNER' && <Button variant="secondary" onClick={() => {
+        sequence.current += 1;
+        setRegisterId(''); setShifts([]); setSelectedId(''); setMessage(''); setError(false); setLoading(false);
+      }}>Ver todas las cajas</Button>}
+      <label htmlFor="shift-register-selection">Caja</label><select id="shift-register-selection" value={registerId} onChange={event => { setRegisterId(event.target.value); setShifts([]); setSelectedId(''); }}><option value="">Selecciona una caja</option>{registers.map(item => <option key={item.id} value={item.id}>{item.name} ({item.code})</option>)}</select></div>}
     shiftOptions={role === 'OWNER' && shifts.length > 0 && <div className="field"><label htmlFor="shift-selection">Turno a consultar</label><select id="shift-selection" value={selectedId} onChange={event => setSelectedId(event.target.value)}>{shifts.map(item => <option key={item.id} value={item.id}>{windowFor(item.opened_at)} · {new Date(item.opened_at).toLocaleDateString('es-MX')} · {item.status === 'open' ? 'Turno en curso' : 'Turno cerrado'}</option>)}</select></div>}
     dashboard={dashboardViewData} message={!loading ? message : ''} error={error} onOpen={() => void startOpening()} onClose={openCloseDialog}
     onSellMembership={() => setMembershipModalOpen(true)}
