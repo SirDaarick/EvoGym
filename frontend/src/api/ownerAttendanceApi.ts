@@ -37,6 +37,15 @@ interface Raw {
   day_of_week_bins: { day_index: number; day_name: string; short_name: string; raw_visits: number; percent: number; is_busiest: boolean }[];
 }
 
+/** Stores how many people the branch holds at once; the occupancy percent is computed from it. */
+export async function setGymCapacity(request: AuthenticatedRequest, branchId: string, gymCapacity: number): Promise<void> {
+  const response = await request('/api/v1/owner/attendance/capacity', {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ branch_id: branchId, gym_capacity: gymCapacity }),
+  });
+  if (!response.ok) throw new Error('No se pudo guardar la capacidad. Usa un número entero mayor que cero.');
+}
+
 export async function getOwnerAttendance(request: AuthenticatedRequest, period?: { from: string; to: string; branchId?: string }): Promise<OwnerAttendance> {
   const params = new URLSearchParams();
   if (period) {

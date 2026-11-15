@@ -194,7 +194,7 @@ def owner_overview(factory, principal, from_date, to_date, branch_id):
                 "median_tenure_months": round(median(tenures), 1) if tenures else 0,
                 "expiring_soon_count": sum(today < end_date <= today + timedelta(days=7) for end_date in latest_end.values()),
                 "expired_count": sum(end_date <= today for end_date in latest_end.values())},
-            "attendance": {"live_occupancy_count": len(set(recent_members) | set(recent_samples)), "gym_capacity": 50,
+            "attendance": {"live_occupancy_count": len(set(recent_members) | set(recent_samples)), "gym_capacity": branch.gym_capacity,
                 "peak_hour": max(hours, key=hours.get) if hours else None,
                 "valley_hour": min(hours, key=hours.get) if hours else None, "total_check_ins": len(checkins) + len(samples),
                 "memberships_sold_count": sold, "memberships_renewed_count": renewed},

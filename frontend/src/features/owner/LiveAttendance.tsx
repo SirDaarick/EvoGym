@@ -1,10 +1,10 @@
 import type { AttendancePeriod } from '@/domain/attendance';
 import { useEffect, useState } from 'react';
 import type { AuthenticatedRequest } from '../../api/membershipCheckoutApi';
-import { getOwnerAttendance, type OwnerAttendance } from '../../api/ownerAttendanceApi';
+import { getOwnerAttendance, setGymCapacity, type OwnerAttendance } from '../../api/ownerAttendanceApi';
 import type { AttendanceAnalyticsSummary } from '@/domain/attendance';
 import { addDays, businessDate, DEFAULT_BUSINESS_TIME_ZONE } from '../../shared/formatters/date';
-import { Notice, PageHeader } from '../../shared/ui';
+import { Button, Notice, PageHeader, Panel } from '../../shared/ui';
 import { AttendanceAnalyticsView } from './AttendanceAnalytics';
 
 const FIRST_HOUR = 6;
@@ -54,6 +54,20 @@ export function LiveAttendance({ apiRequest }: { apiRequest: AuthenticatedReques
   const [data, setData] = useState<OwnerAttendance | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
+  const [reload, setReload] = useState(0);
+  const [capacity, setCapacity] = useState('');
+  const [saving, setSaving] = useState(false);
+  const nextCapacity = Number(capacity);
+  const validCapacity = Number.isInteger(nextCapacity) && nextCapacity >= 1 && nextCapacity <= 100_000;
+  const saveCapacity = () => {
+    if (!data || saving || loading || !validCapacity || nextCapacity === data.gymCapacity) return;
+    setSaving(true);
+    setError('');
+    void setGymCapacity(apiRequest, data.period.branchId, nextCapacity)
+      .then(() => setReload(value => value + 1))
+      .catch(err => setError(err instanceof Error ? err.message : 'No se pudo guardar la capacidad.'))
+      .finally(() => setSaving(false));
+  };
   useEffect(() => {
     let active = true;
     setLoading(true);
@@ -63,6 +77,7 @@ export function LiveAttendance({ apiRequest }: { apiRequest: AuthenticatedReques
       // The branch zone is only known from the response; refetch once if it differs from the assumed one.
       if (result.period.timezone && result.period.timezone !== timeZone) { setTimeZone(result.period.timezone); return; }
       setData(result);
+      setCapacity(String(result.gymCapacity));
       setLoading(false);
     }).catch(err => {
       if (!active) return;
@@ -70,7 +85,7 @@ export function LiveAttendance({ apiRequest }: { apiRequest: AuthenticatedReques
       setLoading(false);
     });
     return () => { active = false; };
-  }, [apiRequest, period, timeZone]);
+  }, [apiRequest, period, timeZone, reload]);
 
   if (!data) return <div className="attendance-analytics-page">
     <PageHeader eyebrow="PROPIETARIO · AFLUENCIA Y AFORO" title="Afluencia y capacidad del gimnasio"
@@ -82,5 +97,16 @@ export function LiveAttendance({ apiRequest }: { apiRequest: AuthenticatedReques
     {loading && <p role="status">Actualizando afluencia…</p>}
     {error && <div role="alert"><Notice tone="error">{error}</Notice></div>}
     <AttendanceAnalyticsView live analytics={toAttendanceSummary(data, period)} period={period} setPeriod={setPeriod} />
+    <Panel>
+      <label>
+        Capacidad del gimnasio (personas){' '}
+        <input type="number" min={1} max={100_000} step={1} disabled={saving || loading}
+          value={capacity} onChange={event => setCapacity(event.target.value)} />
+      </label>{' '}
+      <Button variant="secondary" disabled={saving || loading || !validCapacity || nextCapacity === data.gymCapacity} onClick={saveCapacity}>
+        {saving ? 'Guardando…' : 'Guardar capacidad'}
+      </Button>
+      <p className="muted">Se usa para calcular el porcentaje de ocupación de esta sucursal; no bloquea entradas.</p>
+    </Panel>
   </>;
 }

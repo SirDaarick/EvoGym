@@ -37,6 +37,51 @@ describe('live attendance', () => {
     await waitFor(() => expect(request.mock.calls.some(call => /from=(\d{4}-\d{2}-\d{2})&to=\1/.test(String(call[0])))).toBe(true));
   });
 
+  it('lets the admin save the branch capacity and reloads the occupancy', async () => {
+    let capacity = 50;
+    const request = vi.fn(async (path: string, init?: RequestInit) => {
+      if (init?.method === 'PUT') {
+        capacity = (JSON.parse(String(init.body)) as { gym_capacity: number }).gym_capacity;
+        return new Response(JSON.stringify({ branch_id: 'b', gym_capacity: capacity }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ ...data, gym_capacity: capacity, live_occupancy_percent: Math.round(500 / capacity) }), { status: 200 });
+    });
+    render(<MemoryRouter><AttendanceAnalytics apiRequest={request} /></MemoryRouter>);
+    const input = await screen.findByLabelText('Capacidad del gimnasio (personas)');
+    expect(input).toHaveValue(50);
+    fireEvent.change(input, { target: { value: '20' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar capacidad' }));
+    expect(await screen.findByText('25% aforo')).toBeVisible();
+    const put = request.mock.calls.find(call => call[1]?.method === 'PUT');
+    expect(put?.[0]).toBe('/api/v1/owner/attendance/capacity');
+    expect(JSON.parse(String(put?.[1]?.body))).toEqual({ branch_id: 'b', gym_capacity: 20 });
+  });
+
+  it('reports a failed capacity save and keeps the stored value', async () => {
+    const request = vi.fn(async (_path: string, init?: RequestInit) =>
+      init?.method === 'PUT' ? new Response(null, { status: 422 }) : new Response(JSON.stringify(data), { status: 200 }));
+    render(<MemoryRouter><AttendanceAnalytics apiRequest={request} /></MemoryRouter>);
+    fireEvent.change(await screen.findByLabelText('Capacidad del gimnasio (personas)'), { target: { value: '20' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar capacidad' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('No se pudo guardar la capacidad');
+    expect(screen.getByText('10% aforo')).toBeVisible();
+  });
+
+  it('does not send an invalid or unchanged capacity', async () => {
+    const request = vi.fn(async (_path: string, _init?: RequestInit) => new Response(JSON.stringify(data)));
+    render(<MemoryRouter><AttendanceAnalytics apiRequest={request} /></MemoryRouter>);
+    const input = await screen.findByLabelText('Capacidad del gimnasio (personas)');
+    const save = screen.getByRole('button', { name: 'Guardar capacidad' });
+    expect(save).toBeDisabled();
+    for (const value of ['', '0', '-1', '1.5', '100001']) {
+      fireEvent.change(input, { target: { value } });
+      expect(save).toBeDisabled();
+      fireEvent.click(save);
+    }
+    expect(request.mock.calls.every(call => call[1]?.method !== 'PUT')).toBe(true);
+    expect(screen.getByText('10% aforo')).toBeVisible();
+  });
+
   it('reports request failures', async () => {
     const request = vi.fn(async () => new Response(null, { status: 503 }));
     render(<MemoryRouter><AttendanceAnalytics apiRequest={request} /></MemoryRouter>);

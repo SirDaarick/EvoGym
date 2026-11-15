@@ -29,6 +29,12 @@ Authenticated member-service staff and administrators can read `GET /api/v1/memb
 - Cash membership sales use `POST /api/v1/registers/{register_id}/membership-sales`. After a cut, a sale may cite the latest closed `source_shift_id`; its seller and source shift remain historical attribution, while proceeds go to the successor open shift or remain pending until it opens. The register lock serializes posting, opening, and closing.
 - Example: if an opening count of 1,000 already includes 200 pending overtime cash, expected cash remains 1,000 with no later drawer movements, not 1,200. This API slice handles membership cash sales only; it is not a general financial-history/reporting or discrepancy-attribution system.
 
+### Owner occupancy capacity
+
+Administrators can edit each branch's capacity from the owner's Attendance screen. `PUT /api/v1/owner/attendance/capacity` accepts `{"branch_id": "<branch-uuid>", "gym_capacity": 50}`; capacity must be a JSON integer from 1 to 100,000. Success returns the saved branch ID and capacity. Invalid bodies return 422; unauthorized callers or unavailable branches return 403. Attendance and Overview read the same saved value. This setting only changes occupancy reporting; it never blocks check-ins.
+
+Apply migration `0068_branch_gym_capacity` before running this API version. Existing branches retain the previous default of 50 and their records are preserved. A downgrade drops the capacity setting, so save configured values before any explicitly authorized rollback; no production migration or rollback is performed automatically.
+
 Run the deterministic in-process suite from the repository root:
 
 ```powershell

@@ -2,7 +2,7 @@ from uuid import UUID, uuid4
 
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from sqlalchemy import Boolean, CheckConstraint, ForeignKey, Index, String, UniqueConstraint, Uuid, text
+from sqlalchemy import Boolean, CheckConstraint, ForeignKey, Index, Integer, String, UniqueConstraint, Uuid, text
 from sqlalchemy.orm import Mapped, mapped_column, validates
 
 from app.db.base import Base
@@ -23,6 +23,8 @@ class Branch(Base):
     timezone: Mapped[str] = mapped_column(
         String(64), nullable=False, default="America/Mexico_City", server_default="America/Mexico_City"
     )
+    # People the branch holds at once; only used to report occupancy, it never blocks a check-in.
+    gym_capacity: Mapped[int] = mapped_column(Integer, nullable=False, server_default="50")
 
     @validates("timezone")
     def validate_timezone(self, _key: str, value: str) -> str:
