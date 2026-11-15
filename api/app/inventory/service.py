@@ -56,11 +56,12 @@ def _require_own_branch(principal: Principal, branch_id: UUID) -> None:
         raise HttpStatusError(403)
 
 
-def _movement_dto(mov, on_hand) -> StockMovementDTO:
+def _movement_dto(mov, on_hand, amount_minor=None) -> StockMovementDTO:
     return StockMovementDTO(
         id=mov.id, branch_id=mov.branch_id, product_id=mov.product_id, kind=mov.kind,
         quantity=mov.quantity, reason=mov.reason, recorded_by=mov.recorded_by,
         idempotency_key=mov.idempotency_key, recorded_at=mov.recorded_at, on_hand_quantity=on_hand,
+        amount_minor=amount_minor,
     )
 
 
@@ -374,8 +375,15 @@ def list_movements(factory, principal: Principal, branch_id: UUID, offset: int, 
     _require_own_branch(principal, branch_id)
     with http_errors(_NOT_FOUND), factory() as session:
         rows, total = q.list_stock_movements(session, branch_id=branch_id, offset=offset, limit=limit)
+        sold = q.sale_line_totals(session, [m.order_item_id for m in rows if m.order_item_id is not None])
+
+        def amount(m):
+            line = sold.get(m.order_item_id)
+            # A line can be split across movements, so charge this movement its share of the line total.
+            return round(line[0] * m.quantity / line[1]) if line and line[1] else None
+
         items = [
-            _movement_dto(m, q.get_on_hand_stock(session, branch_id=m.branch_id, product_id=m.product_id))
+            _movement_dto(m, q.get_on_hand_stock(session, branch_id=m.branch_id, product_id=m.product_id), amount(m))
             for m in rows
         ]
         return StockMovementPageDTO(items=items, total=total)

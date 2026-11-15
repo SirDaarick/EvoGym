@@ -64,6 +64,8 @@ export interface StockMovementItem {
   idempotency_key: string;
   recorded_at: string;
   on_hand_quantity: number;
+  /** Sale rows only: amount charged for these units at sale time. */
+  amount_minor?: number | null;
 }
 
 export interface StockMovementPage {

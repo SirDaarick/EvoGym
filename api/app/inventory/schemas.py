@@ -199,6 +199,7 @@ class StockMovementDTO(BaseModel):
     idempotency_key: str
     recorded_at: datetime
     on_hand_quantity: int
+    amount_minor: int | None = None  # sale rows only: what was charged for these units at sale time
 
 
 class StockMovementPageDTO(BaseModel):

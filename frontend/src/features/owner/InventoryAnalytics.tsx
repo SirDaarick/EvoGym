@@ -44,7 +44,7 @@ import {
 } from '../../api/inventoryApi';
 import { createEmptyDemoState } from '../../demo/adapter';
 import type { DemoState } from '../../domain/models';
-import { Badge, Button, EmptyState, PageHeader, Panel, TableRegion } from '../../shared/ui';
+import { Badge, Button, EmptyState, Notice, PageHeader, Panel, TableRegion } from '../../shared/ui';
 import { GuantesModal } from '../reception/GuantesModal';
 import { CasillerosModal } from '../reception/CasillerosModal';
 import './InventoryAnalytics.css';
@@ -83,6 +83,7 @@ export function InventoryAnalytics({ apiRequest }: { apiRequest?: AuthenticatedR
   const [selectedBranchId, setSelectedBranchId] = useState<string>('');
   const [liveStock, setLiveStock] = useState<StockItem[]>([]);
   const [liveMovements, setLiveMovements] = useState<StockMovementItem[]>([]);
+  const [loadError, setLoadError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Modals state
@@ -124,15 +125,25 @@ export function InventoryAnalytics({ apiRequest }: { apiRequest?: AuthenticatedR
         setSelectedBranchId(branchId);
       }
       if (branchId) {
-        const [stockPage, movPage] = await Promise.all([
-          listBranchInventory(apiRequest, branchId),
-          listStockMovements(apiRequest, branchId),
+        // The API pages at 100 rows; reports need every product and movement, so read until the reported total.
+        const all = async <T,>(load: (offset: number) => Promise<{ items: T[]; total: number }>) => {
+          const items: T[] = [];
+          for (;;) {
+            const page = await load(items.length);
+            items.push(...page.items);
+            if (!page.items.length || items.length >= page.total) return items;
+          }
+        };
+        const [stock, movements] = await Promise.all([
+          all(offset => listBranchInventory(apiRequest, branchId, offset)),
+          all(offset => listStockMovements(apiRequest, branchId, offset)),
         ]);
-        setLiveStock(stockPage.items);
-        setLiveMovements(movPage.items);
+        setLiveStock(stock);
+        setLiveMovements(movements);
       }
+      setLoadError('');
     } catch {
-      // In live mode, error handling is retained on UI
+      setLoadError('No se pudo cargar el inventario.');
     }
   }, [apiRequest, selectedBranchId]);
 
@@ -147,34 +158,31 @@ export function InventoryAnalytics({ apiRequest }: { apiRequest?: AuthenticatedR
     if (!apiRequest) {
       return demoContext!.state;
     }
+    const priceOf = new Map(liveStock.map(item => [item.product_id, item.price_minor]));
     return {
       ...createEmptyDemoState(),
-      products: liveStock.map(item => {
-        const prodMovements = liveMovements.filter(m => m.product_id === item.product_id);
-        const restocked = prodMovements.filter(m => m.kind === 'restock').reduce((sum, m) => sum + m.quantity, 0);
-        const waste = prodMovements.filter(m => m.kind === 'waste').reduce((sum, m) => sum + m.quantity, 0);
-        const currentQty = item.quantity ?? 0;
-        const opening = currentQty - restocked + waste;
+      // The server already computed on-hand stock; carry it as the opening balance with no client-side movements.
+      products: liveStock.map(item => ({
+        id: item.product_id,
+        name: item.name,
+        category: item.category || 'General',
+        priceMinor: item.price_minor,
+        costMinor: item.cost_minor,
+        openingQuantity: item.quantity ?? 0,
+        active: item.is_active,
+        illustrative: true,
+      })),
+      stockMovements: [],
+      // Sales come from stored sale movements; returns carry no amount, so they use the current price.
+      sales: liveMovements.filter(m => m.kind === 'sale' || m.kind === 'return').map(m => {
+        const sign = m.kind === 'sale' ? 1 : -1;
+        const price = priceOf.get(m.product_id) ?? 0;
         return {
-          id: item.product_id,
-          name: item.name,
-          category: item.category || 'General',
-          priceMinor: item.price_minor,
-          costMinor: item.cost_minor,
-          openingQuantity: opening >= 0 ? opening : 0,
-          active: item.is_active,
-          illustrative: true,
+          id: m.id, kind: 'product' as const, productId: m.product_id, description: '', quantity: sign * m.quantity,
+          unitPriceMinor: price, amountMinor: sign * (m.amount_minor ?? m.quantity * price), method: 'cash' as const,
+          status: 'confirmed' as const, shiftId: '', recordedAt: m.recorded_at,
         };
       }),
-      stockMovements: liveMovements.filter(m => m.kind === 'restock' || m.kind === 'waste').map(m => ({
-        id: m.id,
-        productId: m.product_id,
-        shiftId: '',
-        kind: m.kind as 'restock' | 'waste',
-        quantity: m.quantity,
-        recordedAt: m.recorded_at,
-      })),
-      sales: [],
       shifts: [],
       counts: [],
       members: [],
@@ -628,6 +636,7 @@ export function InventoryAnalytics({ apiRequest }: { apiRequest?: AuthenticatedR
 
   return (
     <div className="inventory-analytics-root">
+      {loadError && <div role="alert"><Notice tone="error">{loadError}</Notice></div>}
       {/* Page Header */}
       <PageHeader
         eyebrow="PROPIETARIO · INVENTARIO Y CATÁLOGO"

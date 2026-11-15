@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.db.models import (
     Branch,
+    OrderItem,
     Product,
     RoleGrant,
     RegisterInventorySnapshotItem,
@@ -410,6 +411,15 @@ def list_stock_movements(
         .limit(limit)
     ).all()
     return list(rows), total
+
+
+def sale_line_totals(session: Session, order_item_ids) -> dict:
+    """Map order item id -> (line total, quantity) for the sale movements of a page."""
+    ids = list(order_item_ids)
+    if not ids:
+        return {}
+    return {row.id: (row.line_total_minor, row.quantity) for row in session.execute(
+        select(OrderItem.id, OrderItem.line_total_minor, OrderItem.quantity).where(OrderItem.id.in_(ids)))}
 
 
 def _read_current_inventory_rows(session: Session, branch_id: UUID):

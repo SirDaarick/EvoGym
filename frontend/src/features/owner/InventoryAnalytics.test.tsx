@@ -385,3 +385,34 @@ describe('InventoryAnalytics owner screen', () => {
     );
   });
 });
+
+describe('InventoryAnalytics live sales', () => {
+  const stock = { product_id: 'p-1', code: 'p1', name: 'Suero 500ml', category: 'Bebidas', price_minor: 3500, cost_minor: 1800,
+    is_active: true, unit: 'piece', initialized: true, opening_quantity: 20, restocked_quantity: 0, waste_quantity: 0, quantity: 18,
+    initialized_at: '2026-01-01T00:00:00Z' };
+  const sale = { id: 'm-1', branch_id: 'branch-1', product_id: 'p-1', kind: 'sale', quantity: 2, reason: null, recorded_by: 'u',
+    idempotency_key: 'k', recorded_at: new Date().toISOString(), on_hand_quantity: 18, amount_minor: 6000 };
+
+  it('reads sold units and revenue from stored sale movements and pages past the first 100', async () => {
+    const request = vi.fn(async (path: string) => {
+      if (path === '/api/v1/inventory/branches') return new Response(JSON.stringify([{ id: 'branch-1', code: 'central', name: 'Central' }]));
+      if (path.includes('/stock')) return new Response(JSON.stringify({ items: [stock], total: 1 }));
+      const firstPage = Array.from({ length: 100 }, (_, index) => ({ ...sale, id: `m-${index}`, quantity: 1, amount_minor: 100 }));
+      if (path.includes('/movements?offset=0')) return new Response(JSON.stringify({ items: firstPage, total: 101 }));
+      if (path.includes('/movements?offset=100')) return new Response(JSON.stringify({ items: [{ ...sale, id: 'm-last', quantity: 1, amount_minor: 3000 }], total: 101 }));
+      return new Response('{}');
+    });
+    render(<MemoryRouter initialEntries={['/owner/inventory']}><InventoryAnalytics apiRequest={request} /></MemoryRouter>);
+    // Stock value uses the server quantity: 18 * $35.00
+    expect(await screen.findByText('$630.00 MXN')).toBeInTheDocument();
+    expect(request.mock.calls.some(call => String(call[0]).includes('/movements?offset=100'))).toBe(true);
+    // 100 units at $1.00 + 1 unit at $30.00, as charged at sale time (not 101 * current price)
+    expect((await screen.findAllByText(/\$130\.00/)).length).toBeGreaterThan(0);
+  });
+
+  it('shows a load error instead of an empty catalog', async () => {
+    const request = vi.fn(async () => new Response(null, { status: 503 }));
+    render(<MemoryRouter initialEntries={['/owner/inventory']}><InventoryAnalytics apiRequest={request} /></MemoryRouter>);
+    expect(await screen.findByRole('alert')).toHaveTextContent('No se pudo cargar el inventario.');
+  });
+});

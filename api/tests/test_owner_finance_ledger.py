@@ -51,5 +51,10 @@ def test_owner_finance_ledger_lists_stored_sales_and_outflows(tmp_path):
             overview = client.get(f"/api/v1/owner/overview?branch_id={branch}", headers=headers).json()
             assert sum(row["amount_minor"] for row in rows if row["subtype"] in ("collection", "refund")) == overview["pulse"]["confirmed_minor"]
             assert client.get(f"{path}&from=2026-10-02&to=2026-10-01", headers=headers).status_code == 422
+            # Sale movements carry the amount charged at sale time, so inventory reports need no price guess.
+            movements = client.get(f"/api/v1/inventory/branches/{branch}/movements",
+                                   headers={"Authorization": f"Bearer {reception_token}"})
+            assert movements.status_code == 200, movements.text
+            assert [(m["kind"], m["quantity"], m["amount_minor"]) for m in movements.json()["items"]] == [("sale", 2, 1000)]
     finally:
         engine.dispose()
