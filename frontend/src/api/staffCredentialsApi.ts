@@ -118,6 +118,15 @@ export async function listAdminStaffAccounts(request: AdminRequest, branchId: st
   return parseAccounts(await readJson(await request(`/api/v1/admin/staff-accounts?branch_id=${encodeURIComponent(branchId)}`)));
 }
 
+/** Creates a roster profile only; salary, schedule and access accounts are managed separately. */
+export async function createStaffProfile(request: AdminRequest, branchId: string, profile: { full_name: string; position: string }): Promise<void> {
+  if (!validUuid(branchId)) throw new StaffCredentialsApiError();
+  const response = await request(`/api/v1/staff-roster/branches/${branchId}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(profile),
+  });
+  if (!response.ok) throw new StaffCredentialsApiError(response.status);
+}
+
 export async function updateStaffSalary(request: AdminRequest, profileId: string, monthlySalaryMinor: number): Promise<void> {
   const response = await request(`/api/v1/staff-roster/${profileId}`, {
     method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ monthly_salary_minor: monthlySalaryMinor }),

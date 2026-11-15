@@ -77,6 +77,8 @@ src/
 - **Análisis de Inventario:** Gráficas de rotación con `@tanstack/charts` y tabla dinámica con búsqueda en tiempo real.
 - **Gestión de Planes y Tarifas:** Catálogo completo para crear, editar y activar/desactivar membresías y pases por visita.
 - **Historial Global:** Registro centralizado de transacciones financieras y de inventario.
+- **Equipo conectado a la API:** selecciona una sucursal y usa «Nuevo recepcionista» para guardar nombre y puesto. Desde «Editar» puedes configurar sueldo, horario y vincular una cuenta existente. Crear el perfil no crea una cuenta de acceso ni un PIN; si el servidor rechaza el nombre duplicado, el formulario conserva los datos.
+- **Directorio real de socios:** muestra el estado de membresía y las fechas de vencimiento del servidor. No anuncia métricas de retención que la API no proporciona a esta vista; los análisis locales permanecen limitados al modo de demostración.
 
 ### 4. Menú Lateral Ergonómico
 - Barra lateral compacta por defecto (76px) para maximizar el área de trabajo.

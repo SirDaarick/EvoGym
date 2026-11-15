@@ -7,6 +7,7 @@ import { DeactivationDialog } from './DeactivationDialog';
 import { IssuedPinDialog } from './IssuedPinDialog';
 import { PayrollDialog } from './PayrollDialog';
 import { StaffEditModal } from './StaffEditModal';
+import { StaffCreateModal } from './StaffCreateModal';
 import { StaffFilters } from './StaffFilters';
 import { StaffRosterTable } from './StaffRosterTable';
 import { usePayroll, type PayrollDialogState } from './usePayroll';
@@ -22,6 +23,7 @@ export function ApiStaffManagement() {
   const [actionError, setActionError] = useState('');
   const [notice, setNotice] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
   const [payrollDialog, setPayrollDialog] = useState<PayrollDialogState | null>(null);
   const [deviceProfile, setDeviceProfile] = useState<AdminRosterProfileChoice | null>(null);
 
@@ -46,6 +48,7 @@ export function ApiStaffManagement() {
   function selectBranch(nextBranchId: string) {
     setBranchId(nextBranchId);
     setEditingId(null);
+    setCreating(false);
     setPayrollDialog(null);
     setDeviceProfile(null);
     setActionError('');
@@ -112,7 +115,9 @@ export function ApiStaffManagement() {
           <h1>Equipo de Recepción</h1>
           <p className="muted">{activeCount} activos · {profiles.length - activeCount} inactivos · {profiles.length} en total</p>
         </div>
-        <Button variant="primary" disabled title="La creación de perfiles aún no está disponible en la API.">
+        <Button variant="primary" disabled={!branchId || roster.loading}
+          title={!branchId ? 'Selecciona una sucursal para crear el perfil.' : undefined}
+          onClick={() => { setActionError(''); setNotice(''); setCreating(true); }}>
           <span>+</span> Nuevo recepcionista
         </Button>
       </header>
@@ -125,7 +130,7 @@ export function ApiStaffManagement() {
           leading={
             <div className="field staff-mgmt-search">
               <label htmlFor="api-staff-branch">Sucursal</label>
-              <select id="api-staff-branch" value={branchId} disabled={roster.loading || !branches.length}
+              <select id="api-staff-branch" value={branchId} disabled={creating || roster.loading || !branches.length}
                 onChange={event => selectBranch(event.target.value)}>
                 <option value="">Selecciona una sucursal</option>
                 {branches.map(branch => <option key={branch.id} value={branch.id}>{branch.name} ({branch.code})</option>)}
@@ -146,6 +151,13 @@ export function ApiStaffManagement() {
         />
       </Panel>
 
+      {creating && (
+        <StaffCreateModal branchId={branchId} onClose={() => setCreating(false)} onCreated={() => {
+          void roster.reload();
+          setCreating(false);
+          setNotice('Perfil creado correctamente. Configura sueldo, horario y cuenta desde Editar.');
+        }} />
+      )}
       {payrollDialog && payrollDate && (
         <PayrollDialog
           dialog={payrollDialog} currentWeekStart={payrollDate.weekStart}

@@ -369,11 +369,12 @@ function MemberDirectory({
   return (
     <>
       <PageHeader
-        eyebrow={role === 'OWNER' ? 'PROPIETARIO · INTELIGENCIA DE SOCIOS' : 'RECEPCIÓN · SOCIOS'}
-        title={role === 'OWNER' ? 'Directorio y análisis de socios' : 'Socios y membresías'}
+        eyebrow={role === 'OWNER' ? (demoClock ? 'PROPIETARIO · INTELIGENCIA DE SOCIOS' : 'PROPIETARIO · SOCIOS') : 'RECEPCIÓN · SOCIOS'}
+        title={role === 'OWNER' ? (demoClock ? 'Directorio y análisis de socios' : 'Directorio de socios') : 'Socios y membresías'}
         description={
           role === 'OWNER'
-            ? 'Métricas de retención, distribución de membresías y antigüedad de la base activa.'
+            ? (demoClock ? 'Métricas de retención, distribución de membresías y antigüedad de la base activa.'
+              : 'Consulta socios, estado de membresía y fechas de vencimiento registrados en el sistema.')
             : 'Encuentra a la persona antes de registrar una operación.'
         }
         action={
