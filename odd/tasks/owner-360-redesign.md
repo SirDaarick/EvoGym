@@ -9,7 +9,7 @@ Branch: feat/owner-360-overview (from dev) · Delivery: ask-on-risk · Runners: 
 - S4: "si, puedes modificar el backend"
 
 ## Tasks
-- [ ] T1 (S1, S3): Overview 360 strip — one linked status tile per section (registers/shifts, collections, members, occupancy, inventory, staff, offline sync, alerts, Gimi), real Gimi summary, last-updated time, refresh and auto-refresh; backend `operations` block | Route: direct inline | Commit: pending
+- [x] T1 (S1, S3): Overview 360 strip — one linked status tile per section (registers/shifts, collections, members, occupancy, inventory, staff, offline sync, alerts, Gimi), real Gimi summary, last-updated time, refresh and auto-refresh; backend `operations` block | Route: direct inline | Commit: 3c6f205
 - [ ] T2 (S2): Finanzas — Balance and Collections read real income instead of `createEmptyDemoState()` (needs a backend income source) | Route: direct inline | Commit: pending
 - [ ] T3 (S2): Inventario — real sales KPIs instead of `sales: []`, page past 100 rows, use server stock fields, surface load errors | Route: direct inline | Commit: pending
 - [ ] T4 (S2): Alertas — date window on `/owner/overview/alerts`, de-duplicate debt overrides, show offline sync flags | Route: direct inline | Commit: pending
@@ -22,4 +22,5 @@ Branch: feat/owner-360-overview (from dev) · Delivery: ask-on-risk · Runners: 
 - L2 (2026-11-14): scope question answered "Todas las pantallas OWNER".
 - L3 (2026-11-14): "es que en resumen lo que quiero es mostrar como lo mas relevante de cada seccion, para tener una vista 360 del estado del negocio, y si, puedes modificar el backend"
 - L4 (2026-11-14): read-only audit — all backend routes exist; defects are client-side computation over empty demo state (Finanzas, Inventario), unbounded alerts, hardcoded Gimi/capacity, unused endpoints (`/sync/audit-flags`, `/terminals`, staff-roster create). Evidence in Engram topic `frontend/owner-screens-wiring-audit`.
+- L6 (2026-11-14): T1 evidence — RED observed for the backend `operations` test and both strip tests; GREEN: `tests/test_owner_overview.py` 19 passed, `LiveOverview.test.tsx` + `Overview.test.tsx` 21 passed, `tsc --noEmit` clean. Full vitest run: 1204 passed, 12 failed. `App.test.tsx` and `LiveOverview.test.tsx` pass in isolation (load timeouts). Still failing in isolation and not touched by T1: architecture Rule B (`features/gimi/GimiChatWidget.tsx -> demo/adapter`, present at HEAD) and `ApiProductApp.test.tsx` "keeps the API opening draft open ... 422" (baseline not verified). Reception test failures not re-run in isolation.
 - L5 (2026-11-14): `dev` had 12 uncommitted files from an earlier usability pass; they ride along uncommitted on this branch and are not part of these commits.
