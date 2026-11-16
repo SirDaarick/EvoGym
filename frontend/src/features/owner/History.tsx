@@ -6,6 +6,7 @@ import type { AuthenticatedRequest } from '../../api/membershipCheckoutApi';
 import { useDemo } from '../../demo/DemoProvider';
 import { defaultPeriod, ownerHistory, type HistoryFilter } from '../../demo/ownerOperations';
 import { EmptyState, PageHeader, Panel } from '../../shared/ui';
+import { StatTile } from '../../shared/StatTile';
 import { NotebookNotice, paymentMethods } from '../../shared/operationPresentation';
 import { HistoryTable } from './HistoryTable';
 import { LiveHistory } from './LiveHistory';
@@ -75,6 +76,10 @@ function DemoHistory() {
         </p>
       </Panel>
 
+      {validPeriod(filter) && <div className="stat-grid">
+        <StatTile label="Movimientos del período" value={records.length}
+          detail="Registros que coinciden con los filtros seleccionados." />
+      </div>}
       {validPeriod(filter) && (
         <Panel className="mt-6">
           {records.length ? (

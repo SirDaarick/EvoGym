@@ -5,6 +5,7 @@ import type { AuthenticatedRequest } from '../../api/membershipCheckoutApi';
 import { getOwnerHistory, type OwnerHistoryRecord } from '../../api/ownerHistoryApi';
 import type { PaymentMethod } from '../../domain/models';
 import { Button, EmptyState, Notice, PageHeader, Panel } from '../../shared/ui';
+import { StatTile } from '../../shared/StatTile';
 import { paymentMethods } from '../../shared/operationPresentation';
 import { HistoryTable } from './HistoryTable';
 import { PeriodFields } from './PeriodFields';
@@ -97,6 +98,11 @@ export function LiveHistory({ apiRequest }: { apiRequest: AuthenticatedRequest }
         </p>
       </Panel>
 
+      {valid && !loading && !error && <div className="stat-grid">
+        <StatTile label="Movimientos cargados" value={records.length} detail={cursor
+          ? 'Hay más movimientos disponibles; carga la siguiente página para verlos.'
+          : 'Movimientos de la consulta actual.'} />
+      </div>}
       {valid && (
         <Panel className="mt-6">
           {loading && <p role="status">Cargando historial…</p>}

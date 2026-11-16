@@ -52,8 +52,8 @@ describe('PlanCatalog owner screen', () => {
     expect(document.body).not.toHaveTextContent(/demo|demostración|simulado/i);
   });
 
-  it('renders header, "Nuevo plan" button, and the 4 Bento KPI summary cards', () => {
-    const { container } = render(
+  it('renders header, "Nuevo plan" button, and the 4 shared KPI summary cards', () => {
+    render(
       <DemoProvider>
         <PlanCatalog />
       </DemoProvider>
@@ -62,11 +62,9 @@ describe('PlanCatalog owner screen', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Catálogo de planes' })).toBeVisible();
     expect(screen.getByRole('button', { name: /Nuevo plan/i })).toBeVisible();
 
-    const bento = container.querySelector('.plan-bento-grid') as HTMLElement;
-    expect(within(bento).getByText('Total planes')).toBeVisible();
-    expect(within(bento).getByText('Planes activos')).toBeVisible();
-    expect(within(bento).getAllByText('Membresías')[0]).toBeVisible();
-    expect(within(bento).getByText('Pases por visita')).toBeVisible();
+    for (const label of ['Total planes', 'Planes activos', 'Membresías', 'Pases por visita']) {
+      expect(within(screen.getByRole('article', { name: label })).getByRole('heading', { name: label })).toBeVisible();
+    }
   });
 
   it('renders catalog table with filter pills', () => {

@@ -13,6 +13,7 @@ import {
   type CreateRulePayload,
 } from '../../api/ownerGimiApi';
 import { Badge, Button, EmptyState, Notice, PageHeader, Panel } from '../../shared/ui';
+import { StatTile } from '../../shared/StatTile';
 import { Dialog } from '../../shared/components/ui/Dialog';
 import { LiveGimiChatPane } from './LiveGimiChatPane';
 import './GimiDashboard.css';
@@ -187,28 +188,12 @@ export function LiveGimiDashboard({ apiRequest }: { apiRequest: AuthenticatedReq
         <>
           {activeTab === 'monitor' && overview && (
             <div className="space-y-6">
-              {/* KPI Grid */}
-              <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-                <Panel className="kpi-card">
-                  <div className="text-sm font-medium text-muted">Total Conversaciones</div>
-                  <div className="text-3xl font-bold">{overview.kpis.total_conversations}</div>
-                  <div className="text-xs text-muted">Entrantes en WhatsApp</div>
-                </Panel>
-                <Panel className="kpi-card">
-                  <div className="text-sm font-medium text-muted">Autonomía</div>
-                  <div className="text-3xl font-bold text-success">{overview.kpis.autonomous_rate}%</div>
-                  <div className="text-xs text-muted">Respuestas sin escalación</div>
-                </Panel>
-                <Panel className="kpi-card">
-                  <div className="text-sm font-medium text-muted">Documentos RAG</div>
-                  <div className="text-3xl font-bold">{overview.kpis.knowledge_chunks_count}</div>
-                  <div className="text-xs text-muted">Indexados con embeddings</div>
-                </Panel>
-                <Panel className="kpi-card">
-                  <div className="text-sm font-medium text-muted">Cola de Notificaciones</div>
-                  <div className="text-3xl font-bold">{overview.outbox.total}</div>
-                  <div className="text-xs text-muted">Mensajes en outbox</div>
-                </Panel>
+              <div className="stat-grid">
+                <StatTile label="Total Conversaciones" value={overview.kpis.total_conversations} detail="Entrantes en WhatsApp" />
+                <StatTile label="Autonomía" value={<span className="text-success">{overview.kpis.autonomous_rate}%</span>}
+                  detail="Respuestas sin escalación" />
+                <StatTile label="Documentos RAG" value={overview.kpis.knowledge_chunks_count} detail="Indexados con embeddings" />
+                <StatTile label="Cola de Notificaciones" value={overview.outbox.total} detail="Mensajes en outbox" />
               </div>
 
               {/* Outcomes Breakdown */}

@@ -19,6 +19,7 @@ import {
 import { useDemo } from '../../demo/DemoProvider';
 import { savePlan, togglePlanActive, updatePlan, getPlanStorageIssue, usePlans } from '../../demo/plans';
 import { Badge, Button, EmptyState, Notice, PageHeader, Panel, TableRegion } from '../../shared/ui';
+import { StatTile } from '../../shared/StatTile';
 import './PlanCatalog.css';
 import { PlanEditor } from './PlanEditor';
 import { listCatalogPlans, listCatalogServices, saveCatalogPlan, toOwnerPlan, updateCatalogPlanStatus, type CatalogPlan, type CatalogRequest, type CatalogService } from '../../api/catalogApi';
@@ -293,51 +294,19 @@ function CatalogView({ plans, products, storageIssue, apiMode = false, loading =
       {loadError ? <p role="alert">{loadError}</p> : null}
       {refreshNotice ? <p role="status">{refreshNotice}</p> : null}
       {toggleError ? <p role="alert">{toggleError}</p> : null}
-      {/* Bento Summary KPIs (4 cards) */}
-      <div className="plan-bento-grid">
-        <div className="plan-kpi-card">
-          <div className="plan-kpi-header">
-            <span className="plan-kpi-title">Total planes</span>
-            <span className="plan-kpi-icon"><HugeiconsIcon icon={Cash01Icon} size={20} /></span>
-          </div>
-          <div>
-            <div className="plan-kpi-value">{counts.total}</div>
-            <div className="plan-kpi-subtitle">Planes registrados en catálogo</div>
-          </div>
-        </div>
-
-        <div className="plan-kpi-card">
-          <div className="plan-kpi-header">
-            <span className="plan-kpi-title">Planes activos</span>
-            <span className="plan-kpi-icon"><Badge tone="success">Activos</Badge></span>
-          </div>
-          <div>
-            <div className="plan-kpi-value">{counts.active}</div>
-            <div className="plan-kpi-subtitle">Disponibles para cobro en recepción</div>
-          </div>
-        </div>
-
-        <div className="plan-kpi-card">
-          <div className="plan-kpi-header">
-            <span className="plan-kpi-title">Membresías</span>
-            <span className="plan-kpi-icon"><Badge tone="neutral">Membresías</Badge></span>
-          </div>
-          <div>
-            <div className="plan-kpi-value">{counts.membership}</div>
-            <div className="plan-kpi-subtitle">Planes de acceso periódico</div>
-          </div>
-        </div>
-
-        <div className="plan-kpi-card">
-          <div className="plan-kpi-header">
-            <span className="plan-kpi-title">Pases por visita</span>
-            <span className="plan-kpi-icon"><Badge tone="neutral">Visitas</Badge></span>
-          </div>
-          <div>
-            <div className="plan-kpi-value">{counts.visit}</div>
-            <div className="plan-kpi-subtitle">Tarifas de acceso único</div>
-          </div>
-        </div>
+      <div className="stat-grid">
+        <StatTile label="Total planes" value={counts.total} detail="Planes registrados en catálogo">
+          <HugeiconsIcon icon={Cash01Icon} size={20} aria-hidden="true" />
+        </StatTile>
+        <StatTile label="Planes activos" value={counts.active} detail="Disponibles para cobro en recepción">
+          <Badge tone="success">Activos</Badge>
+        </StatTile>
+        <StatTile label="Membresías" value={counts.membership} detail="Planes de acceso periódico">
+          <Badge tone="neutral">Membresías</Badge>
+        </StatTile>
+        <StatTile label="Pases por visita" value={counts.visit} detail="Tarifas de acceso único">
+          <Badge tone="neutral">Visitas</Badge>
+        </StatTile>
       </div>
 
       {/* Interactive Management Panel */}

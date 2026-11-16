@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
 import { History } from './History';
@@ -21,10 +21,15 @@ describe('live history', () => {
     });
     render(<MemoryRouter><History apiRequest={request} /></MemoryRouter>);
     expect(await screen.findByText('Mov p1')).toBeVisible();
+    const count = screen.getByRole('article', { name: 'Movimientos cargados' });
+    expect(within(count).getByText('1')).toBeVisible();
+    expect(within(count).getByText(/Hay más movimientos disponibles/)).toBeVisible();
     expect(String(request.mock.calls[0][0])).not.toContain('from=');
     expect(screen.getByLabelText('Desde')).toHaveValue('2026-10-01');
     fireEvent.click(screen.getByRole('button', { name: 'Cargar más' }));
     expect(await screen.findByText('Mov p2')).toBeVisible();
+    expect(within(count).getByText('2')).toBeVisible();
+    expect(within(count).queryByText(/Hay más movimientos disponibles/)).not.toBeInTheDocument();
     expect(screen.getByText('Mov p1')).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Cargar más' })).not.toBeInTheDocument();
     const loadMoreCall = new URL(String(request.mock.calls[1][0]), 'http://x');
@@ -40,6 +45,7 @@ describe('live history', () => {
     const request = vi.fn(async () => new Response(null, { status: 503 }));
     render(<MemoryRouter><History apiRequest={request} /></MemoryRouter>);
     expect(await screen.findByRole('alert')).toHaveTextContent('No se pudo cargar el historial');
+    expect(screen.queryByRole('article', { name: 'Movimientos cargados' })).not.toBeInTheDocument();
   });
 
   it('does not query for an invalid period', async () => {

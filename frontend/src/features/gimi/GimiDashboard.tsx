@@ -19,6 +19,7 @@ import { useDemo } from '../../demo/DemoProvider';
 import type { AuthenticatedRequest } from '../../api/membershipCheckoutApi';
 import { LiveGimiDashboard } from './LiveGimiDashboard';
 import { Badge, Button, EmptyState, Field, PageHeader, Panel } from '../../shared/ui';
+import { StatTile } from '../../shared/StatTile';
 import './GimiDashboard.css';
 
 const CATEGORY_LABELS: Record<KnowledgeCategory, string> = {
@@ -180,45 +181,25 @@ function DemoGimiDashboard() {
       {/* TAB 1: MONITOR & ALERTAS */}
       {activeTab === 'monitor' && (
         <section className="gimi-tab-content">
-          {/* Bento KPI Grid */}
-          <div className="gimi-kpi-grid">
-            <div className="gimi-kpi-card">
-              <span className="gimi-kpi-label">Conversaciones Atendidas</span>
-              <div className="gimi-kpi-val-row">
-                <span className="gimi-kpi-val">{totalConversations}</span>
-                <Badge tone="neutral">{whatsappCount} WhatsApp · {webCount} Web</Badge>
-              </div>
-              <span className="gimi-kpi-desc">Total de clientes y personal orientados por Gimi.</span>
-            </div>
-
-            <div className="gimi-kpi-card">
-              <span className="gimi-kpi-label">Resolución Autónoma</span>
-              <div className="gimi-kpi-val-row">
-                <span className="gimi-kpi-val">{autonomousRate}%</span>
-                <Badge tone="success">Alta eficiencia</Badge>
-              </div>
-              <span className="gimi-kpi-desc">Dudas resueltas sin necesidad de intervención humana.</span>
-            </div>
-
-            <div className="gimi-kpi-card">
-              <span className="gimi-kpi-label">Alertas Pendientes</span>
-              <div className="gimi-kpi-val-row">
-                <span className="gimi-kpi-val">{pendingAlerts.length}</span>
-                <Badge tone={pendingAlerts.length > 0 ? 'warning' : 'neutral'}>
-                  {pendingAlerts.length > 0 ? 'Requieren acción' : 'Sin pendientes'}
-                </Badge>
-              </div>
-              <span className="gimi-kpi-desc">Casos escalados (ventas grupales, incidencias o quejas).</span>
-            </div>
-
-            <div className="gimi-kpi-card">
-              <span className="gimi-kpi-label">Consultas de Venta</span>
-              <div className="gimi-kpi-val-row">
-                <span className="gimi-kpi-val">{intentCounts.sales}</span>
-                <Badge tone="warning">Leads comerciales</Badge>
-              </div>
-              <span className="gimi-kpi-desc">Prospectos preguntando por planes y precios.</span>
-            </div>
+          <div className="stat-grid">
+            <StatTile label="Conversaciones Atendidas" value={totalConversations}
+              detail="Total de clientes y personal orientados por Gimi.">
+              <Badge tone="neutral">{whatsappCount} WhatsApp · {webCount} Web</Badge>
+            </StatTile>
+            <StatTile label="Resolución Autónoma" value={`${autonomousRate}%`}
+              detail="Dudas resueltas sin necesidad de intervención humana.">
+              <Badge tone="success">Alta eficiencia</Badge>
+            </StatTile>
+            <StatTile label="Alertas Pendientes" value={pendingAlerts.length}
+              detail="Casos escalados (ventas grupales, incidencias o quejas).">
+              <Badge tone={pendingAlerts.length > 0 ? 'warning' : 'neutral'}>
+                {pendingAlerts.length > 0 ? 'Requieren acción' : 'Sin pendientes'}
+              </Badge>
+            </StatTile>
+            <StatTile label="Consultas de Venta" value={intentCounts.sales}
+              detail="Prospectos preguntando por planes y precios.">
+              <Badge tone="warning">Leads comerciales</Badge>
+            </StatTile>
           </div>
 
           {/* Intenciones Bento & Live Alerts Grid */}
