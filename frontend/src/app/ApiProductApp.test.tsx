@@ -247,7 +247,7 @@ describe('API product routes', () => {
 
     resolveOpen(new Response(JSON.stringify({ detail: 'Revisa los datos enviados.' }), { status: 422 }));
     const dialog = screen.getByRole('dialog', { name: 'Iniciar Nuevo Turno de Trabajo' });
-    expect(await within(dialog).findByText('Revisa los datos enviados e intenta nuevamente.')).toBeInTheDocument();
+    expect(await within(dialog).findByText('Revisa los datos enviados.')).toBeInTheDocument();
     expect(dialog).toHaveAttribute('open');
     expect(screen.getByLabelText('Billete $100.00 · cantidad')).toHaveValue('3');
     expect(screen.getByLabelText('Billete $50.00 · cantidad')).toHaveValue('4');

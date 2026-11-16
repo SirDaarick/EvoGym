@@ -158,13 +158,14 @@ describe('ProductRoutes mode boundary', () => {
     });
 
     render(withQuery(<MemoryRouter initialEntries={['/owner/staff']}><ProductRoutes /></MemoryRouter>));
+    expect(await screen.findByRole('button', { name: /Nuevo recepcionista/ })).toBeDisabled();
     await selectBranchWhenLoaded(branchId);
     expect(await screen.findByText('Ana Pérez')).toBeInTheDocument();
     expect(screen.getAllByText('No disponible en API').length).toBeGreaterThan(0);
     const staffPage = screen.getByRole('heading', { name: 'Equipo de Recepción' }).closest('.staff-mgmt-page') as HTMLElement;
     expect(staffPage?.querySelector(':scope > header.page-header')).toBeInTheDocument();
     expect(within(staffPage!).getByRole('radiogroup', { name: 'Filtrar por estado' })).toBeInTheDocument();
-    expect(within(staffPage!).getByRole('button', { name: /Nuevo recepcionista/ })).toBeDisabled();
+    expect(within(staffPage!).getByRole('button', { name: /Nuevo recepcionista/ })).toBeEnabled();
     expect(within(staffPage!).getByRole('columnheader', { name: 'Turno' })).toBeInTheDocument();
     expect(within(staffPage!).getByRole('columnheader', { name: 'Sueldo mensual' })).toBeInTheDocument();
     expect(within(staffPage!).getByRole('columnheader', { name: 'Credencial' })).toBeInTheDocument();
