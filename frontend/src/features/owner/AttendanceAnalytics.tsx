@@ -61,10 +61,11 @@ function DemoAttendanceAnalytics() {
   return <AttendanceAnalyticsView analytics={analytics} period={period} setPeriod={setPeriod} />;
 }
 
-export function AttendanceAnalyticsView({ analytics, period, setPeriod, live = false }: {
+export function AttendanceAnalyticsView({ analytics, period, setPeriod, rangeLabel, live = false }: {
   analytics: AttendanceAnalyticsSummary;
   period: AttendancePeriod;
   setPeriod: (period: AttendancePeriod) => void;
+  rangeLabel?: string;
   /** Live mode hides sections the API cannot supply (slots, occupants, duration, recommendations). */
   live?: boolean;
 }) {
@@ -273,8 +274,8 @@ export function AttendanceAnalyticsView({ analytics, period, setPeriod, live = f
             <button
               key={opt.id}
               type="button"
-              className={`att-period-pill ${period === opt.id ? 'active' : ''}`}
-              aria-pressed={period === opt.id}
+              className={`att-period-pill ${!rangeLabel && period === opt.id ? 'active' : ''}`}
+              aria-pressed={!rangeLabel && period === opt.id}
               aria-label={opt.ariaLabel}
               onClick={() => setPeriod(opt.id)}
             >
@@ -332,7 +333,7 @@ export function AttendanceAnalyticsView({ analytics, period, setPeriod, live = f
             ? `${analytics.rawVisitsCount} registradas` : live ? 'Sin visitas registradas' : 'Distribución proyectada'}</p>
             <div className="att-kpi-footer"><HugeiconsIcon icon={BarChartIcon} size={16} aria-hidden="true" />
               <span>Volumen de accesos</span></div></>}>
-          <Badge tone="neutral">{period === 'today' ? 'Hoy' : period === 'week' ? 'Semana' : 'Mes'}</Badge>
+          <Badge tone="neutral">{rangeLabel ?? (period === 'today' ? 'Hoy' : period === 'week' ? 'Semana' : 'Mes')}</Badge>
         </StatTile>
       </section>
 

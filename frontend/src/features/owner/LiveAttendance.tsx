@@ -1,5 +1,7 @@
 import type { AttendancePeriod } from '@/domain/attendance';
 import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router';
+import { validPeriod, type ReportingPeriod } from '@/domain/reporting';
 import type { AuthenticatedRequest } from '../../api/membershipCheckoutApi';
 import { getOwnerAttendance, setGymCapacity, type OwnerAttendance } from '../../api/ownerAttendanceApi';
 import type { AttendanceAnalyticsSummary } from '@/domain/attendance';
@@ -49,6 +51,26 @@ export function toAttendanceSummary(data: OwnerAttendance, period: AttendancePer
 }
 
 export function LiveAttendance({ apiRequest }: { apiRequest: AuthenticatedRequest }) {
+  const [params, setParams] = useSearchParams();
+  const branchId = params.get('branch_id') || undefined;
+  const from = params.get('from') ?? '';
+  const to = params.get('to') ?? '';
+  const range = validPeriod({ from, to }) ? { from, to } : undefined;
+  return <BranchAttendance key={branchId} apiRequest={apiRequest} branchId={branchId} range={range}
+    clearRange={() => setParams(current => {
+      const next = new URLSearchParams(current);
+      next.delete('from');
+      next.delete('to');
+      return next;
+    }, { replace: true })} />;
+}
+
+function BranchAttendance({ apiRequest, branchId, range, clearRange }: {
+  apiRequest: AuthenticatedRequest;
+  branchId?: string;
+  range?: ReportingPeriod;
+  clearRange: () => void;
+}) {
   const [period, setPeriod] = useState<AttendancePeriod>('week');
   const [timeZone, setTimeZone] = useState(DEFAULT_BUSINESS_TIME_ZONE);
   const [data, setData] = useState<OwnerAttendance | null>(null);
@@ -57,6 +79,8 @@ export function LiveAttendance({ apiRequest }: { apiRequest: AuthenticatedReques
   const [reload, setReload] = useState(0);
   const [capacity, setCapacity] = useState('');
   const [saving, setSaving] = useState(false);
+  const from = range?.from;
+  const to = range?.to;
   const nextCapacity = Number(capacity);
   const validCapacity = Number.isInteger(nextCapacity) && nextCapacity >= 1 && nextCapacity <= 100_000;
   const saveCapacity = () => {
@@ -72,10 +96,17 @@ export function LiveAttendance({ apiRequest }: { apiRequest: AuthenticatedReques
     let active = true;
     setLoading(true);
     setError('');
-    void getOwnerAttendance(apiRequest, attendanceRange(period, timeZone)).then(result => {
+    const dates = from && to ? { from, to } : attendanceRange(period, timeZone);
+    void getOwnerAttendance(apiRequest, { ...dates, branchId }).then(result => {
       if (!active) return;
+      if (branchId && result.period.branchId !== branchId) {
+        throw new Error('La afluencia recibida no corresponde a la sucursal seleccionada.');
+      }
       // The branch zone is only known from the response; refetch once if it differs from the assumed one.
-      if (result.period.timezone && result.period.timezone !== timeZone) { setTimeZone(result.period.timezone); return; }
+      if (result.period.timezone && result.period.timezone !== timeZone) {
+        setTimeZone(result.period.timezone);
+        if (!from || !to) return;
+      }
       setData(result);
       setCapacity(String(result.gymCapacity));
       setLoading(false);
@@ -85,7 +116,7 @@ export function LiveAttendance({ apiRequest }: { apiRequest: AuthenticatedReques
       setLoading(false);
     });
     return () => { active = false; };
-  }, [apiRequest, period, timeZone, reload]);
+  }, [apiRequest, branchId, from, to, period, timeZone, reload]);
 
   if (!data) return <div className="attendance-analytics-page">
     <PageHeader eyebrow="PROPIETARIO · AFLUENCIA Y AFORO" title="Afluencia y capacidad del gimnasio"
@@ -96,7 +127,9 @@ export function LiveAttendance({ apiRequest }: { apiRequest: AuthenticatedReques
   return <>
     {loading && <p role="status">Actualizando afluencia…</p>}
     {error && <div role="alert"><Notice tone="error">{error}</Notice></div>}
-    <AttendanceAnalyticsView live analytics={toAttendanceSummary(data, period)} period={period} setPeriod={setPeriod} />
+    <AttendanceAnalyticsView live analytics={toAttendanceSummary(data, period)} period={period}
+      rangeLabel={range ? `${data.period.from} – ${data.period.to}` : undefined}
+      setPeriod={value => { if (range) clearRange(); setPeriod(value); }} />
     <Panel>
       <label>
         Capacidad del gimnasio (personas){' '}

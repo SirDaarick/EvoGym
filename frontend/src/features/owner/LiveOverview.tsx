@@ -1,5 +1,6 @@
 import { validPeriod, type ReportingPeriod } from '@/domain/reporting';
 import { useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router';
 import type { AuthenticatedRequest } from '../../api/membershipCheckoutApi';
 import { listBranches, type BranchItem } from '../../api/inventoryApi';
 import { getGimiOverview } from '../../api/ownerGimiApi';
@@ -8,7 +9,15 @@ import { Notice, PageHeader } from '../../shared/ui';
 import { OverviewView } from './Overview';
 
 export function LiveOverview({ apiRequest }: { apiRequest: AuthenticatedRequest }) {
-  const [period, setPeriod] = useState<ReportingPeriod | null>(null);
+  const [params, setParams] = useSearchParams();
+  const [defaultPeriod, setDefaultPeriod] = useState<ReportingPeriod | null>(null);
+  const from = params.get('from');
+  const to = params.get('to');
+  const period = defaultPeriod || from !== null || to !== null
+    ? { from: from ?? defaultPeriod?.from ?? '', to: to ?? defaultPeriod?.to ?? '' }
+    : null;
+  const updateParams = (values: Record<string, string>) =>
+    setParams(current => new URLSearchParams({ ...Object.fromEntries(current), ...values }), { replace: true });
   const [data, setData] = useState<OwnerOverviewResponse | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -17,7 +26,7 @@ export function LiveOverview({ apiRequest }: { apiRequest: AuthenticatedRequest 
   const [reload, setReload] = useState(0);
   const background = useRef(false);
   const [branches, setBranches] = useState<BranchItem[]>([]);
-  const [branchId, setBranchId] = useState('');
+  const branchId = params.get('branch_id') ?? '';
   useEffect(() => {
     let active = true;
     void listBranches(apiRequest).then(list => { if (active && Array.isArray(list)) setBranches(list); }).catch(() => {});
@@ -37,7 +46,7 @@ export function LiveOverview({ apiRequest }: { apiRequest: AuthenticatedRequest 
       if (!active) return;
       setData(result);
       setUpdatedAt(new Date());
-      if (!period) setPeriod({ from: result.period.from, to: result.period.to });
+      if (!period) setDefaultPeriod({ from: result.period.from, to: result.period.to });
       // A failed background refresh keeps the last data on screen; the stale "Actualizado" time is the signal.
     }).catch(() => { if (active && !quiet) setError('No se pudo cargar el resumen del negocio.'); })
       .finally(() => { if (active) setLoading(false); });
@@ -47,6 +56,17 @@ export function LiveOverview({ apiRequest }: { apiRequest: AuthenticatedRequest 
     return () => { active = false; };
   }, [apiRequest, period?.from, period?.to, branchId, reload]);
 
+  if (!data && period && !validPeriod(period)) return <div className="overview-page">
+    <PageHeader eyebrow="PROPIETARIO · VISIÓN DEL PERIODO" title="Resumen del negocio"
+      description="Restablece las fechas para consultar el resumen." />
+    <div role="alert"><Notice tone="error">El periodo seleccionado no es válido.</Notice></div>
+    <button type="button" onClick={() => setParams(current => {
+      const next = new URLSearchParams(current);
+      next.delete('from');
+      next.delete('to');
+      return next;
+    }, { replace: true })}>Restablecer periodo</button>
+  </div>;
   if (!period || !data) return <div className="overview-page">
     <PageHeader eyebrow="PROPIETARIO · VISIÓN DEL PERIODO" title="Resumen del negocio" description="Cobros confirmados y diferencias observadas para revisar; no es un estado de resultados." />
     {loading && <p role="status">Cargando resumen…</p>}
@@ -55,7 +75,9 @@ export function LiveOverview({ apiRequest }: { apiRequest: AuthenticatedRequest 
 
   const { finances, members, attendance, inventory, alerts, staff } = data;
   const hour = (value: number | null) => value === null ? 'Sin datos' : `${String(value).padStart(2, '0')}:00`;
-  return <OverviewView period={period} setPeriod={setPeriod} loading={loading} error={error} summary={validPeriod(period) && !loading && !error ? {
+  return <OverviewView period={period} setPeriod={value => updateParams({ from: value.from, to: value.to })}
+    attendanceLink={`/owner/attendance?${new URLSearchParams({ branch_id: data.period.branch_id, from: data.period.from, to: data.period.to })}`}
+    loading={loading} error={error} summary={validPeriod(period) && !loading && !error ? {
     confirmedMinor: data.pulse.confirmed_minor, confirmedCount: finances.confirmed_count,
     cashMinor: finances.cash_minor, cardMinor: finances.card_minor, transferPendingMinor: finances.pending_transfer_minor,
     shiftDiscrepancies: finances.shift_discrepancies.map(row => ({ id: row.shift_id, registerName: row.register_name ?? undefined,
@@ -83,7 +105,7 @@ export function LiveOverview({ apiRequest }: { apiRequest: AuthenticatedRequest 
       category: row.category, label: row.category, color: 'var(--color-warning, #d68b19)', count: row.count,
     })) }} gimiSummary={gimiSummary} retailRevenueMinor={inventory.retail_revenue_minor}
     onRefresh={() => setReload(value => value + 1)}
-    branch={{ options: branches, value: branchId || data.period.branch_id, onChange: setBranchId }}
+    branch={{ options: branches, value: branchId || data.period.branch_id, onChange: id => updateParams({ branch_id: id }) }}
     live={{ updatedAt: updatedAt ?? undefined, operations: data.operations && { registers: data.operations.registers_count,
       openShifts: data.operations.open_shifts_count, syncFlags: data.operations.open_sync_flags_count },
       timezone: data.period.timezone, totalCheckIns: attendance.total_check_ins, sold: attendance.memberships_sold_count,

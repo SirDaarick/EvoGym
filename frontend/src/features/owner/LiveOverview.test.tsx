@@ -1,8 +1,9 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
 import { Overview } from './Overview';
 import { formatShiftWindow } from '../../api/ownerOverviewApi';
+import { AttendanceAnalytics } from './AttendanceAnalytics';
 
 const data = {
   period: { from: '2026-10-01', to: '2026-10-01', branch_id: 'branch', timezone: 'America/Mexico_City' },
@@ -51,6 +52,56 @@ describe('live overview', () => {
 });
 
 describe('live overview branch selector', () => {
+  it('keeps the selected branch and dates through attendance, saves only that branch, and restores the overview', async () => {
+    const capacity = { branch: 50, b2: 25 };
+    const request = vi.fn(async (path: string, init?: RequestInit) => {
+      const url = new URL(path, 'http://test');
+      const id = url.searchParams.get('branch_id') === 'b2' ? 'b2' : 'branch';
+      const period = { ...data.period, branch_id: id, to: url.searchParams.get('to') ?? data.period.to };
+      if (url.pathname.endsWith('/inventory/branches')) {
+        return Response.json([{ id: 'branch', name: 'Centro' }, { id: 'b2', name: 'Norte' }]);
+      }
+      if (init?.method === 'PUT') {
+        const body = JSON.parse(String(init.body)) as { branch_id: keyof typeof capacity; gym_capacity: number };
+        capacity[body.branch_id] = body.gym_capacity;
+        return Response.json(body);
+      }
+      if (url.pathname.endsWith('/owner/attendance')) {
+        return Response.json({ period, gym_capacity: capacity[id], live_occupancy_count: 1,
+          live_occupancy_percent: Math.round(100 / capacity[id]), total_check_ins: 4,
+          hourly_bins: [], day_of_week_bins: [] });
+      }
+      return Response.json({ ...data, period, attendance: { ...data.attendance, gym_capacity: capacity[id] } });
+    });
+    function AttendanceRoute() {
+      const navigate = useNavigate();
+      return <><button onClick={() => navigate(-1)}>Volver</button><AttendanceAnalytics apiRequest={request} /></>;
+    }
+    render(<MemoryRouter initialEntries={['/owner/overview']}><Routes>
+      <Route path="/owner/overview" element={<Overview apiRequest={request} />} />
+      <Route path="/owner/attendance" element={<AttendanceRoute />} />
+    </Routes></MemoryRouter>);
+    fireEvent.change(await screen.findByLabelText('Sucursal'), { target: { value: 'b2' } });
+    fireEvent.change(screen.getByLabelText('Hasta'), { target: { value: '2026-10-03' } });
+    const link = await screen.findByRole('link', { name: /Aforo en vivo.*1 \/ 25/ });
+    fireEvent.click(link);
+    const input = await screen.findByLabelText('Capacidad del gimnasio (personas)');
+    expect(input).toHaveValue(25);
+    expect(request.mock.calls.map(([path]) => path)).toContain('/api/v1/owner/attendance?from=2026-10-01&to=2026-10-03&branch_id=b2');
+    fireEvent.change(input, { target: { value: '20' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar capacidad' }));
+    expect(await screen.findByText('5% aforo')).toBeVisible();
+    expect(capacity).toEqual({ branch: 50, b2: 20 });
+    expect(screen.getByText('2026-10-01 – 2026-10-03')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Filtrar hoy' }));
+    await waitFor(() => expect(request.mock.calls.some(([path]) =>
+      /\/owner\/attendance\?from=(\d{4}-\d{2}-\d{2})&to=\1&branch_id=b2$/.test(path))).toBe(true));
+    fireEvent.click(screen.getByRole('button', { name: 'Volver' }));
+    expect(await screen.findByRole('link', { name: /Aforo en vivo.*1 \/ 20/ })).toBeVisible();
+    expect(screen.getByLabelText('Sucursal')).toHaveValue('b2');
+    expect(screen.getByLabelText('Hasta')).toHaveValue('2026-10-03');
+  });
+
   it('shows the branch the API reported and reloads the overview for another branch', async () => {
     const branches = [{ id: 'branch', name: 'Centro' }, { id: 'b2', name: 'Norte' }];
     const request = vi.fn(async (path: string) =>

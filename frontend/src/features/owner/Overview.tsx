@@ -131,6 +131,7 @@ interface OverviewViewProps {
     daysUntilPayday: number; payrollMinor: number; onDuty: number; absent: number;
     updatedAt?: Date; operations?: { registers: number; openShifts: number; syncFlags: number } };
   onRefresh?: () => void;
+  attendanceLink?: string;
   /** Branch whose numbers are shown; the selector only appears with more than one option. */
   branch?: { options: { id: string; name: string }[]; value: string; onChange: (id: string) => void };
   loading?: boolean;
@@ -153,7 +154,8 @@ function PulseTile({ to, icon, label, value, subtext, attention }: {
 }
 
 export function OverviewView({ period, setPeriod, summary, attendance, memberAnalytics, inventory,
-  alertsResult, gimiSummary, retailRevenueMinor, live, onRefresh, branch, loading, error }: OverviewViewProps) {
+  alertsResult, gimiSummary, retailRevenueMinor, live, onRefresh, branch, loading, error,
+  attendanceLink = '/owner/attendance' }: OverviewViewProps) {
   const isValid = validPeriod(period);
   const topAlert = alertsResult.categoryCounts.reduce<{ label: string; count: number } | null>(
     (top, row) => (!top || row.count > top.count ? row : top), null);
@@ -220,7 +222,7 @@ export function OverviewView({ period, setPeriod, summary, attendance, memberAna
                   value={`${memberAnalytics.activePercent}%`}
                   subtext={`${memberAnalytics.activeMembers} activos de ${memberAnalytics.totalMembers} · ${memberAnalytics.expiringSoonCount} por vencer`}
                   attention={memberAnalytics.expiringSoonCount > 0} />
-                <PulseTile to="/owner/attendance" icon={Clock01Icon} label="Aforo en vivo"
+                <PulseTile to={attendanceLink} icon={Clock01Icon} label="Aforo en vivo"
                   value={`${attendance.liveOccupancyCount} / ${attendance.gymCapacity}`}
                   subtext={`${attendance.liveOccupancyPercent}% de capacidad`}
                   attention={attendance.liveOccupancyPercent >= 80} />
@@ -460,7 +462,7 @@ export function OverviewView({ period, setPeriod, summary, attendance, memberAna
                 </div>
               </div>
               <div className="overview-card-actions">
-                <Link to="/owner/attendance">Ver análisis de afluencia completo →</Link>
+                <Link to={attendanceLink}>Ver análisis de afluencia completo →</Link>
               </div>
             </Panel>
 

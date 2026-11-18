@@ -1,5 +1,5 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { Link, MemoryRouter } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
 import { AttendanceAnalytics } from './AttendanceAnalytics';
 import { attendanceRange } from './LiveAttendance';
@@ -86,6 +86,47 @@ describe('live attendance', () => {
     const request = vi.fn(async () => new Response(null, { status: 503 }));
     render(<MemoryRouter><AttendanceAnalytics apiRequest={request} /></MemoryRouter>);
     expect(await screen.findByRole('alert')).toHaveTextContent('No se pudo cargar la afluencia');
+  });
+
+  it('does not show a capacity editor if the response belongs to a different branch', async () => {
+    const request = vi.fn(async (_path: string) => Response.json(data));
+    render(<MemoryRouter initialEntries={['/owner/attendance?branch_id=norte']}><AttendanceAnalytics apiRequest={request} /></MemoryRouter>);
+    expect(await screen.findByRole('alert')).toHaveTextContent('no corresponde a la sucursal seleccionada');
+    expect(screen.queryByRole('button', { name: 'Guardar capacidad' })).not.toBeInTheDocument();
+    expect(request.mock.calls.every(([path]) => path.includes('branch_id=norte'))).toBe(true);
+  });
+
+  it('ignores a late response from the previous branch when choosing the capacity save target', async () => {
+    let resolvePrevious!: (response: Response) => void;
+    const previous = new Promise<Response>(resolve => { resolvePrevious = resolve; });
+    const capacity = { b: 50, norte: 25 };
+    const request = vi.fn(async (path: string, init?: RequestInit) => {
+      if (init?.method === 'PUT') {
+        const body = JSON.parse(String(init.body)) as { branch_id: keyof typeof capacity; gym_capacity: number };
+        capacity[body.branch_id] = body.gym_capacity;
+        return Response.json(body);
+      }
+      if (!path.includes('branch_id=norte')) return previous;
+      return Response.json({ ...data, period: { ...data.period, branch_id: 'norte' }, gym_capacity: capacity.norte,
+        live_occupancy_percent: Math.round(500 / capacity.norte) });
+    });
+    render(<MemoryRouter initialEntries={['/owner/attendance?branch_id=b']}>
+      <Link to="/owner/attendance?branch_id=norte">Sucursal Norte</Link>
+      <AttendanceAnalytics apiRequest={request} />
+    </MemoryRouter>);
+    await waitFor(() => expect(request.mock.calls[0]?.[0]).toContain('branch_id=b'));
+    expect(screen.queryByRole('button', { name: 'Guardar capacidad' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('link', { name: 'Sucursal Norte' }));
+    expect(await screen.findByLabelText('Capacidad del gimnasio (personas)')).toHaveValue(25);
+    await act(async () => { resolvePrevious(Response.json(data)); });
+    const input = screen.getByLabelText('Capacidad del gimnasio (personas)');
+    expect(input).toHaveValue(25);
+    fireEvent.change(input, { target: { value: '20' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar capacidad' }));
+    expect(await screen.findByText('25% aforo')).toBeVisible();
+    expect(request.mock.calls.filter(([, init]) => init?.method === 'PUT').map(([, init]) =>
+      JSON.parse(String(init?.body)))).toEqual([{ branch_id: 'norte', gym_capacity: 20 }]);
+    expect(capacity).toEqual({ b: 50, norte: 20 });
   });
 
   it('computes the range from the branch business date, not UTC', () => {
