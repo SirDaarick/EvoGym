@@ -129,6 +129,17 @@ def test_product_return_happy_path_restock_and_replay(tmp_path):
             )
             assert get_res2.status_code == 200
             assert get_res2.json() == []
+
+            with factory.begin() as session:
+                session.get(Product, UUID(p1_id)).price_minor = 9000
+            history = client.get(
+                f"/api/v1/inventory/branches/{branch_id}/movements",
+                headers={"Authorization": f"Bearer {token}"},
+            )
+            assert history.status_code == 200
+            assert {row["kind"]: (row["amount_minor"], row["on_hand_quantity"]) for row in history.json()["items"]} == {
+                "sale": (2400, 5), "return": (2400, 5)
+            }
     finally:
         engine.dispose()
 
@@ -200,6 +211,36 @@ def test_product_return_happy_path_waste_and_card_payout(tmp_path):
                 assert mov.kind == "waste"
                 assert mov.quantity == 1
                 assert mov.reason == "Return waste: Empaque roto y producto contaminado"
+
+            with factory.begin() as session:
+                session.get(Product, UUID(p1_id)).price_minor = 9000
+            history = client.get(
+                f"/api/v1/inventory/branches/{branch_id}/movements",
+                headers={"Authorization": f"Bearer {token}"},
+            )
+            assert history.status_code == 200
+            assert {row["kind"]: (row["amount_minor"], row["on_hand_quantity"]) for row in history.json()["items"]} == {
+                "sale": (1200, 3), "waste": (1200, 3)
+            }
+
+            other_branch = _seed_branch(factory, code="north", name="North")
+            other_actor, other_token = _seed_receptionist(factory, other_branch, login="north@example.com")
+            with factory.begin() as session:
+                session.add(StockInitialization(branch_id=other_branch, product_id=UUID(p1_id),
+                                                quantity=5, initialized_by=other_actor))
+                for key in (f"return:{refund_dto['id']}", "ordinary-waste"):
+                    session.add(StockMovement(
+                        branch_id=other_branch, product_id=UUID(p1_id), kind="waste",
+                        quantity=1, reason="Damaged", recorded_by=other_actor, idempotency_key=key,
+                    ))
+            other_history = client.get(
+                f"/api/v1/inventory/branches/{other_branch}/movements",
+                headers={"Authorization": f"Bearer {other_token}"},
+            )
+            assert other_history.status_code == 200
+            assert [(row["kind"], row["amount_minor"], row["on_hand_quantity"]) for row in other_history.json()["items"]] == [
+                ("waste", None, 3), ("waste", None, 3),
+            ]
     finally:
         engine.dispose()
 

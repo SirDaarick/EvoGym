@@ -64,7 +64,7 @@ export interface StockMovementItem {
   idempotency_key: string;
   recorded_at: string;
   on_hand_quantity: number;
-  /** Sale rows only: amount charged for these units at sale time. */
+  /** Recorded charge or refund in minor units; null for non-financial or unlinked rows. */
   amount_minor?: number | null;
 }
 

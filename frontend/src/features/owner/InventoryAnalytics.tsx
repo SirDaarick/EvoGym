@@ -58,6 +58,12 @@ const PERIOD_OPTIONS: { id: InventoryPeriod; label: string }[] = [
   { id: 'all', label: 'Todo' },
 ];
 
+function isFinancialMovement(movement: StockMovementItem) {
+  // Discarded returns keep their canonical refund key even when the amount is unavailable.
+  return movement.kind === 'sale' || movement.kind === 'return' || (movement.kind === 'waste'
+    && (movement.amount_minor != null || /^return:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(movement.idempotency_key)));
+}
+
 export function InventoryAnalytics({ apiRequest }: { apiRequest?: AuthenticatedRequest } = {}) {
   let demoContext: ReturnType<typeof useDemo> | null = null;
   try {
@@ -158,7 +164,7 @@ export function InventoryAnalytics({ apiRequest }: { apiRequest?: AuthenticatedR
     if (!apiRequest) {
       return demoContext!.state;
     }
-    const priceOf = new Map(liveStock.map(item => [item.product_id, item.price_minor]));
+    const salesMovements = liveMovements.filter(isFinancialMovement);
     return {
       ...createEmptyDemoState(),
       // The server already computed on-hand stock; carry it as the opening balance with no client-side movements.
@@ -173,13 +179,13 @@ export function InventoryAnalytics({ apiRequest }: { apiRequest?: AuthenticatedR
         illustrative: true,
       })),
       stockMovements: [],
-      // Sales come from stored sale movements; returns carry no amount, so they use the current price.
-      sales: liveMovements.filter(m => m.kind === 'sale' || m.kind === 'return').map(m => {
+      // A returned item may be discarded rather than restocked; only linked refunds count as a sale reversal.
+      sales: salesMovements.map(m => {
         const sign = m.kind === 'sale' ? 1 : -1;
-        const price = priceOf.get(m.product_id) ?? 0;
+        const amount = m.amount_minor ?? 0;
         return {
           id: m.id, kind: 'product' as const, productId: m.product_id, description: '', quantity: sign * m.quantity,
-          unitPriceMinor: price, amountMinor: sign * (m.amount_minor ?? m.quantity * price), method: 'cash' as const,
+          unitPriceMinor: m.quantity ? Math.round(amount / m.quantity) : 0, amountMinor: sign * amount, method: 'cash' as const,
           status: 'confirmed' as const, shiftId: '', recordedAt: m.recorded_at,
         };
       }),
@@ -191,6 +197,8 @@ export function InventoryAnalytics({ apiRequest }: { apiRequest?: AuthenticatedR
       demoClock: new Date().toISOString(),
     };
   }, [apiRequest, demoContext, liveStock, liveMovements]);
+  const hasIncompleteHistory = Boolean(apiRequest) && liveMovements.some(m =>
+    isFinancialMovement(m) && m.amount_minor == null);
 
   // Compute analytics via pure selector
   const analytics = useMemo(() => {
@@ -715,6 +723,9 @@ export function InventoryAnalytics({ apiRequest }: { apiRequest?: AuthenticatedR
             </div>
           </div>
           <p className="inventory-kpi-value">{analytics.kpis.totalRevenueFormatted} MXN</p>
+          {hasIncompleteHistory && <p className="muted">
+            Importes históricos incompletos. Las cifras de ventas solo incluyen importes registrados.
+          </p>}
           <div className="inventory-kpi-footer">
             <span>{analytics.kpis.totalUnitsSold} unidades vendidas</span>
             <span aria-hidden="true">·</span>

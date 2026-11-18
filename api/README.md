@@ -35,6 +35,8 @@ Administrators can edit each branch's capacity from the owner's Attendance scree
 
 Overview also carries `branch_id`, `from`, and `to` into Finance collections and the alerts center. An inherited range scopes dated overview alerts and discrepancy reports. Pending collections, rental cancellations, purchase-cost alerts, and unresolved sync flags are not date-limited by this navigation; security alerts do not inherit the branch or date filter.
 
+`GET /api/v1/inventory/branches/{branch_id}/movements` returns the recorded `amount_minor` for sales and refund-linked movements, including refunds whose items were discarded. These amounts are unsigned; the Owner Inventory report subtracts refunds. An ordinary waste or unlinked movement has a null amount. The report flags missing historical amounts instead of estimating them from current catalog prices.
+
 Apply migration `0068_branch_gym_capacity` before running this API version. Existing branches retain the previous default of 50 and their records are preserved. A downgrade drops the capacity setting, so save configured values before any explicitly authorized rollback; no production migration or rollback is performed automatically.
 
 Run the deterministic in-process suite from the repository root:

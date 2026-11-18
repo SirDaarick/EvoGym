@@ -11,6 +11,7 @@ from app.db.models import (
     Branch,
     OrderItem,
     Product,
+    ProductRefund,
     RoleGrant,
     RegisterInventorySnapshotItem,
     RegisterInventorySnapshot,
@@ -420,6 +421,36 @@ def sale_line_totals(session: Session, order_item_ids) -> dict:
         return {}
     return {row.id: (row.line_total_minor, row.quantity) for row in session.execute(
         select(OrderItem.id, OrderItem.line_total_minor, OrderItem.quantity).where(OrderItem.id.in_(ids)))}
+
+
+def refund_movement_amounts(session: Session, branch_id: UUID, movements: list[StockMovement]) -> dict[UUID, int]:
+    """Look up recorded refund amounts for the page's refund movements only."""
+    refund_movements = {}
+    for movement in movements:
+        prefix, _, suffix = movement.idempotency_key.partition(":")
+        if prefix != "return" or movement.kind not in ("return", "waste"):
+            continue
+        try:
+            refund_id = UUID(suffix)
+        except ValueError:
+            continue
+        if suffix == str(refund_id):
+            refund_movements[refund_id] = movement
+    if not refund_movements:
+        return {}
+    rows = session.execute(
+        select(ProductRefund.id, ProductRefund.amount_minor, ProductRefund.quantity, ProductRefund.disposition,
+               OrderItem.product_id)
+        .join(OrderItem, OrderItem.id == ProductRefund.order_item_id)
+        .where(ProductRefund.branch_id == branch_id, ProductRefund.id.in_(refund_movements))
+    )
+    amounts = {}
+    for refund_id, amount, quantity, disposition, product_id in rows:
+        movement = refund_movements[refund_id]
+        expected_kind = "return" if disposition == "restock" else "waste"
+        if (movement.kind, movement.quantity, movement.product_id) == (expected_kind, quantity, product_id):
+            amounts[movement.id] = amount
+    return amounts
 
 
 def _read_current_inventory_rows(session: Session, branch_id: UUID):

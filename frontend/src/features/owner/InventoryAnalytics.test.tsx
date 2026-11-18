@@ -51,6 +51,32 @@ async function renderInventoryOwner() {
 }
 
 describe('InventoryAnalytics owner screen', () => {
+  it.each([
+    { kind: 'return', amount: 2000, expected: '$40.00 MXN', incomplete: false },
+    { kind: 'waste', amount: 2000, expected: '$40.00 MXN', incomplete: false },
+    { kind: 'return', amount: null, expected: '$60.00 MXN', incomplete: true },
+    { kind: 'waste', amount: null, expected: '$60.00 MXN', incomplete: true },
+  ] as const)('uses recorded $kind amounts without repricing the history ($amount)', async ({ kind, amount, expected, incomplete }) => {
+    const stock = { product_id: 'water', name: 'Water', category: 'Drinks', price_minor: 9000, cost_minor: 600,
+      is_active: true, quantity: 18 };
+    const base = { product_id: 'water', quantity: 1, recorded_at: new Date().toISOString() };
+    const movements = [
+      { ...base, id: 'sale', kind: 'sale', quantity: 3, amount_minor: 6000 },
+      { ...base, id: 'returned', kind, amount_minor: amount, idempotency_key: 'return:ff317401-451b-4e43-b1b0-39c4f228ad53' },
+      { ...base, id: 'wasted', kind: 'waste', amount_minor: null },
+    ];
+    const request = vi.fn(async (path: string) => {
+      if (path.endsWith('/inventory/branches')) return Response.json([{ id: 'b', name: 'Main' }]);
+      if (path.includes('/stock?')) return Response.json({ items: [stock], total: 1 });
+      return Response.json({ items: movements, total: movements.length });
+    });
+    render(<MemoryRouter><InventoryAnalytics apiRequest={request} /></MemoryRouter>);
+    expect((await screen.findAllByText(expected))[0]).toBeVisible();
+    expect(screen.getByText('2 unidades vendidas')).toBeVisible();
+    if (incomplete) expect(screen.getByText(/Importes históricos incompletos/)).toBeVisible();
+    else expect(screen.queryByText(/Importes históricos incompletos/)).not.toBeInTheDocument();
+  });
+
   beforeEach(() => {
     enableWriterLock();
     if (typeof window !== 'undefined') {

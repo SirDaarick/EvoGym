@@ -376,8 +376,11 @@ def list_movements(factory, principal: Principal, branch_id: UUID, offset: int, 
     with http_errors(_NOT_FOUND), factory() as session:
         rows, total = q.list_stock_movements(session, branch_id=branch_id, offset=offset, limit=limit)
         sold = q.sale_line_totals(session, [m.order_item_id for m in rows if m.order_item_id is not None])
+        refunds = q.refund_movement_amounts(session, branch_id, rows)
 
         def amount(m):
+            if m.kind != "sale":
+                return refunds.get(m.id)
             line = sold.get(m.order_item_id)
             # A line can be split across movements, so charge this movement its share of the line total.
             return round(line[0] * m.quantity / line[1]) if line and line[1] else None
