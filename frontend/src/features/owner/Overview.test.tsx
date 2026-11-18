@@ -40,6 +40,9 @@ describe('Overview Executive 360 Command Center', () => {
     // 4. Operational alerts badge
     expect(screen.getAllByText(/alertas? abiertas?/).length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('Gimi AI')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /^Cobros confirmados/ })).toHaveAttribute('href', '/owner/expenses');
+    expect(screen.getByRole('link', { name: /^Alertas operativas/ })).toHaveAttribute('href', '/owner/alerts');
+    expect(screen.getByRole('link', { name: /^Aforo en vivo/ })).toHaveAttribute('href', '/owner/attendance');
   });
 
   it('renders finances & cash pillar with mandatory tables, headings, and empty state copy', () => {

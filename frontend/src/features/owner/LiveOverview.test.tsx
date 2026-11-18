@@ -4,6 +4,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { Overview } from './Overview';
 import { formatShiftWindow } from '../../api/ownerOverviewApi';
 import { AttendanceAnalytics } from './AttendanceAnalytics';
+import { AlertCenter } from './AlertCenter';
+import { ExpenseReport } from './ExpenseReport';
 
 const data = {
   period: { from: '2026-10-01', to: '2026-10-01', branch_id: 'branch', timezone: 'America/Mexico_City' },
@@ -52,6 +54,49 @@ describe('live overview', () => {
 });
 
 describe('live overview branch selector', () => {
+  it.each([
+    ['Cobros confirmados', '/owner/expenses', '/api/v1/owner/finance/ledger'],
+    ['Alertas operativas', '/owner/alerts', '/api/v1/owner/overview/alerts'],
+  ])('drills into %s with the displayed branch and dates', async (label, target, endpoint) => {
+    const request = vi.fn(async (path: string) => {
+      const url = new URL(path, 'http://test');
+      if (url.pathname.endsWith('/inventory/branches')) {
+        return Response.json([{ id: 'branch', name: 'Centro' }, { id: 'b2', name: 'Norte' }]);
+      }
+      if (url.pathname.endsWith('/owner/overview')) {
+        return Response.json({ ...data, period: { ...data.period, branch_id: 'b2', to: '2026-10-03' } });
+      }
+      return Response.json({ rows: [], items: [], alerts: [], total_items: 0, total_pending_minor: 0 });
+    });
+    render(<MemoryRouter initialEntries={['/owner/overview?branch_id=b2&from=2026-10-01&to=2026-10-03']}><Routes>
+      <Route path="/owner/overview" element={<Overview apiRequest={request} />} />
+      <Route path="/owner/expenses" element={<ExpenseReport apiRequest={request} />} />
+      <Route path="/owner/alerts" element={<AlertCenter apiRequest={request} />} />
+    </Routes></MemoryRouter>);
+    const link = await screen.findByRole('link', { name: new RegExp(`^${label}`) });
+    expect(link).toHaveAttribute('href', `${target}?branch_id=b2&from=2026-10-01&to=2026-10-03`);
+    fireEvent.click(link);
+    await waitFor(() => {
+      const calls = request.mock.calls.map(([path]) => new URL(path, 'http://test')).filter(url => url.pathname === endpoint);
+      expect(calls.some(url => url.searchParams.get('from') === '2026-10-01' && url.searchParams.get('to') === '2026-10-03')).toBe(true);
+      expect(calls.every(url => url.searchParams.get('branch_id') === 'b2')).toBe(true);
+    });
+    if (target === '/owner/expenses') {
+      expect(await screen.findByRole('option', { name: 'Norte' })).toBeInTheDocument();
+      expect(screen.getByRole('combobox', { name: 'Sucursal' })).toHaveValue('b2');
+    } else {
+      expect(screen.getByText('2026-10-01 – 2026-10-03')).toBeVisible();
+      expect(screen.getByText(/Seguridad se consulta sin los filtros de sucursal y fecha/)).toBeVisible();
+      await waitFor(() => expect(request.mock.calls.map(([path]) => new URL(path, 'http://test')).filter(url =>
+        url.pathname === '/api/v1/owner/overview' && url.searchParams.get('from') === '2026-10-01'
+        && url.searchParams.get('to') === '2026-10-03' && url.searchParams.get('branch_id') === 'b2')).toHaveLength(2));
+      fireEvent.click(screen.getByRole('button', { name: 'Todo' }));
+      await waitFor(() => expect(request.mock.calls.some(([path]) =>
+        path.startsWith(`${endpoint}?`) && path.includes('branch_id=b2') && !path.includes('from='))).toBe(true));
+      expect(screen.getByText(/diferencias de caja e inventario usan el periodo predeterminado/)).toBeVisible();
+    }
+  });
+
   it('keeps the selected branch and dates through attendance, saves only that branch, and restores the overview', async () => {
     const capacity = { branch: 50, b2: 25 };
     const request = vi.fn(async (path: string, init?: RequestInit) => {
@@ -152,7 +197,8 @@ describe('live overview 360 strip', () => {
     expect(within(strip).queryByText('Caja y turnos')).not.toBeInTheDocument();
     expect(within(strip).queryByText('Sincronización offline')).not.toBeInTheDocument();
     expect(within(strip).getByText('Gimi AI').closest('.pulse-metric-card')).toHaveTextContent('No disponible');
-    const overviewCalls = () => request.mock.calls.filter(call => !String(call[0]).includes('/gimi/')).length;
+    const overviewCalls = () => request.mock.calls.filter(([path]) => path.startsWith('/api/v1/owner/overview')).length;
+    await waitFor(() => expect(overviewCalls()).toBe(2)); // Defaults, then the server-selected dates.
     const before = overviewCalls();
     fireEvent.click(screen.getByRole('button', { name: 'Actualizar' }));
     await waitFor(() => expect(overviewCalls()).toBe(before + 1));

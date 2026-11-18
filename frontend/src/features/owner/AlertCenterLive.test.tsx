@@ -416,6 +416,31 @@ describe('AlertCenter live alerts integration', () => {
     expect(alertPaths().at(-1)).toContain('branch_id=branch-1');
   });
 
+  it('shows older rental cancellations alongside alerts in the linked date range', async () => {
+    const request = vi.fn(async (path: string) => {
+      const url = new URL(path, 'http://test');
+      if (url.pathname.endsWith('/owner/overview/alerts')) {
+        return Response.json({ alerts: [mockDebtOverrideAlert], total: 1 });
+      }
+      if (url.pathname.endsWith('/rentals/alerts')) {
+        return Response.json({ items: [mockCancellationAlert], total: 1 });
+      }
+      return Response.json([]);
+    });
+    render(<MemoryRouter initialEntries={['/owner/alerts?branch_id=branch-1&from=2026-11-10&to=2026-11-12']}>
+      <AlertCenter apiRequest={request} />
+    </MemoryRouter>);
+    expect(await screen.findByText(/Rodrigo Mendez/)).toBeVisible();
+    expect((await screen.findAllByText(/Mudanza de ciudad antes de tiempo/))[0]).toBeVisible();
+    expect(screen.getByText('2026-11-10 – 2026-11-12')).toBeVisible();
+    expect(screen.getByText(/las cancelaciones de casilleros.*no se limitan a estas fechas/)).toBeVisible();
+    const urls = request.mock.calls.map(([path]) => new URL(path, 'http://test'));
+    const rentals = urls.find(url => url.pathname.endsWith('/rentals/alerts'));
+    expect(rentals?.searchParams.get('branch_id')).toBe('branch-1');
+    expect(rentals?.searchParams.has('from')).toBe(false);
+    expect(rentals?.searchParams.has('to')).toBe(false);
+  });
+
   it('shows open offline sync flags for the branch', async () => {
     const request = vi.fn().mockImplementation(async (path: string) => ({
       ok: true, status: 200, json: async () => path.includes('/sync/audit-flags')

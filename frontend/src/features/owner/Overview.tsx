@@ -131,7 +131,7 @@ interface OverviewViewProps {
     daysUntilPayday: number; payrollMinor: number; onDuty: number; absent: number;
     updatedAt?: Date; operations?: { registers: number; openShifts: number; syncFlags: number } };
   onRefresh?: () => void;
-  attendanceLink?: string;
+  reportSearch?: string;
   /** Branch whose numbers are shown; the selector only appears with more than one option. */
   branch?: { options: { id: string; name: string }[]; value: string; onChange: (id: string) => void };
   loading?: boolean;
@@ -155,7 +155,9 @@ function PulseTile({ to, icon, label, value, subtext, attention }: {
 
 export function OverviewView({ period, setPeriod, summary, attendance, memberAnalytics, inventory,
   alertsResult, gimiSummary, retailRevenueMinor, live, onRefresh, branch, loading, error,
-  attendanceLink = '/owner/attendance' }: OverviewViewProps) {
+  reportSearch = '' }: OverviewViewProps) {
+  const attendanceLink = `/owner/attendance${reportSearch}`;
+  const alertsLink = `/owner/alerts${reportSearch}`;
   const isValid = validPeriod(period);
   const topAlert = alertsResult.categoryCounts.reduce<{ label: string; count: number } | null>(
     (top, row) => (!top || row.count > top.count ? row : top), null);
@@ -214,7 +216,7 @@ export function OverviewView({ period, setPeriod, summary, attendance, memberAna
                   value={`${live.operations.openShifts} de ${live.operations.registers} abiertas`}
                   subtext={`${summary.shiftDiscrepancies.length} diferencias de efectivo en el periodo`}
                   attention={summary.shiftDiscrepancies.length > 0} />}
-                <PulseTile to="/owner/expenses" icon={Cash01Icon} label="Cobros confirmados"
+                <PulseTile to={`/owner/expenses${reportSearch}`} icon={Cash01Icon} label="Cobros confirmados"
                   value={`${formatMoney(summary.confirmedMinor)} MXN`}
                   subtext={`${summary.confirmedCount} operaciones${summary.transferPendingMinor > 0 ? ` · ${formatMoney(summary.transferPendingMinor)} MXN en transferencias pendientes` : ''}`}
                   attention={summary.transferPendingMinor > 0} />
@@ -238,7 +240,7 @@ export function OverviewView({ period, setPeriod, summary, attendance, memberAna
                   value={`${live.operations.syncFlags} por revisar`}
                   subtext="Banderas de contingencia sin resolver"
                   attention={live.operations.syncFlags > 0} />}
-                <PulseTile to="/owner/alerts" icon={Alert01Icon} label="Alertas operativas"
+                <PulseTile to={alertsLink} icon={Alert01Icon} label="Alertas operativas"
                   value={String(alertsResult.totalCount)}
                   subtext={topAlert ? `Mayor: ${topAlert.label} (${topAlert.count})` : 'Sin eventos en el periodo'}
                   attention={alertsResult.totalCount > 0} />
@@ -547,7 +549,7 @@ export function OverviewView({ period, setPeriod, summary, attendance, memberAna
                 </div>
               </div>
               <div className="overview-card-actions">
-                <Link to="/owner/alerts">Ver centro de alertas →</Link>
+                <Link to={alertsLink}>Ver centro de alertas →</Link>
                 <Link to="/owner/gimi">Ver monitor de Gimi AI →</Link>
               </div>
             </Panel>

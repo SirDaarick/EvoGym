@@ -2,7 +2,8 @@ import { formatMoney } from '@/shared/formatters/money';
 import { localDateKey } from '@/shared/formatters/date';
 import { ALERT_CATEGORY_CONFIG, type AlertCategory, type AlertPeriod } from '@/domain/alerts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
+import { validPeriod } from '@/domain/reporting';
 import { Chart } from '@tanstack/charts/react';
 import { defineChart } from '@tanstack/charts';
 import { pie, polar, radialArc } from '@tanstack/charts/polar';
@@ -219,12 +220,16 @@ export interface AlertCenterProps {
 }
 
 export function AlertCenter({ apiRequest: explicitRequest, branchId: explicitBranchId }: AlertCenterProps = {}) {
+  const [params] = useSearchParams();
   const demoContext = useOptionalDemo();
   const adminSession = useOptionalAdminSession();
   const effectiveRequest = explicitRequest || (adminSession?.status === 'authenticated' ? adminSession.request : undefined);
 
   const isLiveMode = Boolean(effectiveRequest) && !demoContext;
-  const [period, setPeriod] = useState<AlertPeriod>('today');
+  const [period, setPeriod] = useState<AlertPeriod>(() => {
+    const range = { from: params.get('from') ?? '', to: params.get('to') ?? '' };
+    return !demoContext && validPeriod(range) ? range : 'today';
+  });
   const [selectedCategory, setSelectedCategory] = useState<AlertFilterCategory>('all');
   const [activeLegendCategory, setActiveLegendCategory] = useState<UnifiedCategory | null>(null);
   const [sorting, setSorting] = useState<SortingState>([{ id: 'timestamp', desc: true }]);
@@ -232,7 +237,8 @@ export function AlertCenter({ apiRequest: explicitRequest, branchId: explicitBra
 
   // Live branch and rental alerts
   const [branches, setBranches] = useState<BranchItem[]>([]);
-  const [selectedBranchId, setSelectedBranchId] = useState<string>(explicitBranchId ?? '');
+  const [selectedBranchId, setSelectedBranchId] = useState<string>(() =>
+    explicitBranchId ?? (!demoContext ? params.get('branch_id') ?? '' : ''));
   const [rentalAlerts, setRentalAlerts] = useState<RentalCancellationDTO[]>([]);
   const [rentalLoading, setRentalLoading] = useState(false);
   const [rentalMutatingId, setRentalMutatingId] = useState<string | null>(null);
@@ -315,6 +321,8 @@ export function AlertCenter({ apiRequest: explicitRequest, branchId: explicitBra
   const [countDiscrepancies, setCountDiscrepancies] = useState<{ shift_id: string; product: string; expected_quantity: number | null; physical_quantity: number }[]>([]);
   const [pendingTransferMinor, setPendingTransferMinor] = useState(0);
   const [overviewDiscrepanciesError, setOverviewDiscrepanciesError] = useState('');
+  const linkedFrom = typeof period === 'object' ? period.from : undefined;
+  const linkedTo = typeof period === 'object' ? period.to : undefined;
 
   useEffect(() => {
     if (!effectiveRequest || !selectedBranchId) return;
@@ -329,7 +337,7 @@ export function AlertCenter({ apiRequest: explicitRequest, branchId: explicitBra
     setCountDiscrepancies([]);
     setPendingTransferMinor(0);
     setOverviewDiscrepanciesError('');
-    getOwnerOverview(effectiveRequest, { branchId: selectedBranchId }).then(overview => {
+    getOwnerOverview(effectiveRequest, { branchId: selectedBranchId, from: linkedFrom, to: linkedTo }).then(overview => {
       if (active) {
         setShiftDiscrepancies(Array.isArray(overview?.finances?.shift_discrepancies) ? overview.finances.shift_discrepancies : []);
         setCountDiscrepancies(Array.isArray(overview?.finances?.count_discrepancies) ? overview.finances.count_discrepancies : []);
@@ -339,7 +347,7 @@ export function AlertCenter({ apiRequest: explicitRequest, branchId: explicitBra
       if (active) setOverviewDiscrepanciesError('No se pudieron cargar las discrepancias operativas.');
     });
     return () => { active = false; };
-  }, [effectiveRequest, selectedBranchId, refreshTick]);
+  }, [effectiveRequest, selectedBranchId, refreshTick, linkedFrom, linkedTo]);
 
   useEffect(() => {
     if (!effectiveRequest) return;
@@ -897,6 +905,7 @@ export function AlertCenter({ apiRequest: explicitRequest, branchId: explicitBra
       ) : null}
       <Panel className="alert-period-bar">
           <p className="alert-period-label">Periodo a consultar</p>
+          {typeof period === 'object' && <p>{period.from} – {period.to}</p>}
           <div
             className="alert-period-group"
             role="group"
@@ -917,6 +926,10 @@ export function AlertCenter({ apiRequest: explicitRequest, branchId: explicitBra
               </button>
             ))}
           </div>
+          {isLiveMode && <p className="muted">
+            Los cobros pendientes, las cancelaciones de casilleros, las alertas de costos y la sincronización no se limitan a estas fechas. Seguridad se consulta sin los filtros de sucursal y fecha.
+            {typeof period !== 'object' && ' Las diferencias de caja e inventario usan el periodo predeterminado del Resumen.'}
+          </p>}
       </Panel>
 
       {/* Top Bento Row: Primary KPIs + Donut Chart */}

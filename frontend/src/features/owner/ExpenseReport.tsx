@@ -8,6 +8,7 @@ import { useSearchParams } from 'react-router';
 import type { PaginationState, SortingState, Updater } from '@tanstack/react-table';
 import type { AuthenticatedRequest } from '../../api/membershipCheckoutApi';
 import { listAdminExpenses, voidExpense, type ExpenseDTO } from '../../api/expensesApi';
+import { listBranches } from '../../api/inventoryApi';
 import {
   createTransferReviewIdempotencyKey,
   getPendingMoney,
@@ -84,7 +85,8 @@ function ExpenseReportContent({
   const [expenseTable, setExpenseTable] = useState<TableState>(defaultExpenseTable);
   const [granularity, setGranularity] = useState<FlowGranularity>('day');
 
-  const [selectedBranchId, setSelectedBranchId] = useState<string>('ALL');
+  const [linkedBranchId] = useState(() => apiRequest ? params.get('branch_id') || 'ALL' : 'ALL');
+  const [selectedBranchId, setSelectedBranchId] = useState(linkedBranchId);
   const [branchOptions, setBranchOptions] = useState<PendingMoneyBranchOption[]>([]);
   const [pendingMoneyResponse, setPendingMoneyResponse] = useState<PendingMoneyResponse | null>(null);
   const [pendingMoneyLoading, setPendingMoneyLoading] = useState<boolean>(Boolean(apiRequest));
@@ -121,6 +123,20 @@ function ExpenseReportContent({
       return [...byId.values()];
     });
   }, []);
+
+  useEffect(() => {
+    if (!apiRequest || linkedBranchId === 'ALL') return;
+    let active = true;
+    void listBranches(apiRequest).then(branches => {
+      if (!active || !Array.isArray(branches)) return;
+      setBranchOptions(current => {
+        const options = new Map(current.map(branch => [branch.id, branch]));
+        for (const branch of branches) options.set(branch.id, { id: branch.id, name: branch.name });
+        return [...options.values()];
+      });
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [apiRequest, linkedBranchId]);
 
   useEffect(() => {
     if (!apiRequest) return;
@@ -281,7 +297,8 @@ function ExpenseReportContent({
             loading: pendingMoneyLoading,
             error: pendingMoneyError,
             selectedBranchId,
-            branchOptions,
+            branchOptions: selectedBranchId !== 'ALL' && !branchOptions.some(branch => branch.id === selectedBranchId)
+              ? [{ id: selectedBranchId, name: selectedBranchId }, ...branchOptions] : branchOptions,
             onBranchChange: branchId => {
               setReviewError(null);
               setSelectedBranchId(branchId);

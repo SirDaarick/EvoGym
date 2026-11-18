@@ -33,6 +33,8 @@ Authenticated member-service staff and administrators can read `GET /api/v1/memb
 
 Administrators can edit each branch's capacity from the owner's Attendance screen. `PUT /api/v1/owner/attendance/capacity` accepts `{"branch_id": "<branch-uuid>", "gym_capacity": 50}`; capacity must be a JSON integer from 1 to 100,000. Success returns the saved branch ID and capacity. Invalid bodies return 422; unauthorized callers or unavailable branches return 403. Attendance and Overview read the same saved value. Opening Attendance from Overview carries the displayed branch and date range; choosing an Attendance date preset changes the dates but keeps that branch. This setting only changes occupancy reporting; it never blocks check-ins.
 
+Overview also carries `branch_id`, `from`, and `to` into Finance collections and the alerts center. An inherited range scopes dated overview alerts and discrepancy reports. Pending collections, rental cancellations, purchase-cost alerts, and unresolved sync flags are not date-limited by this navigation; security alerts do not inherit the branch or date filter.
+
 Apply migration `0068_branch_gym_capacity` before running this API version. Existing branches retain the previous default of 50 and their records are preserved. A downgrade drops the capacity setting, so save configured values before any explicitly authorized rollback; no production migration or rollback is performed automatically.
 
 Run the deterministic in-process suite from the repository root:
