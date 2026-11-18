@@ -129,7 +129,7 @@ interface OverviewViewProps {
   retailRevenueMinor: number;
   live?: { timezone: string; totalCheckIns: number; sold: number; renewed: number; payday: string;
     daysUntilPayday: number; payrollMinor: number; onDuty: number; absent: number;
-    updatedAt?: Date; operations?: { registers: number; openShifts: number; syncFlags: number } };
+    updatedAt?: Date; stale?: boolean; operations?: { registers: number; openShifts: number; syncFlags: number } };
   onRefresh?: () => void;
   reportSearch?: string;
   /** Branch whose numbers are shown; the selector only appears with more than one option. */
@@ -140,14 +140,14 @@ interface OverviewViewProps {
 
 /** One section of the 360 strip. `attention` undefined means the section has no data to judge. */
 function PulseTile({ to, icon, label, value, subtext, attention }: {
-  to?: string; icon: typeof Alert01Icon; label: string; value: string; subtext: string; attention?: boolean;
+  to?: string; icon: typeof Alert01Icon; label: string; value: string; subtext: string; attention?: boolean | 'stale';
 }) {
   const body = <>
     <span className="pulse-metric-label"><HugeiconsIcon icon={icon} size={14} className="text-primary" />{label}</span>
     <span className="pulse-metric-value">{value}</span>
     <span className="pulse-metric-subtext">{subtext}</span>
-    <Badge tone={attention === undefined ? 'neutral' : attention ? 'warning' : 'success'}>
-      {attention === undefined ? 'Sin datos' : attention ? 'Revisar' : 'En orden'}
+    <Badge tone={attention === undefined || attention === 'stale' ? 'neutral' : attention ? 'warning' : 'success'}>
+      {attention === 'stale' ? 'Sin actualizar' : attention === undefined ? 'Sin datos' : attention ? 'Revisar' : 'En orden'}
     </Badge>
   </>;
   return to ? <Link to={to} className="pulse-metric-card">{body}</Link> : <div className="pulse-metric-card">{body}</div>;
@@ -158,6 +158,11 @@ export function OverviewView({ period, setPeriod, summary, attendance, memberAna
   reportSearch = '' }: OverviewViewProps) {
   const attendanceLink = `/owner/attendance${reportSearch}`;
   const alertsLink = `/owner/alerts${reportSearch}`;
+  const financeLink = `/owner/expenses${reportSearch}`;
+  const cashDifferences = summary?.shiftDiscrepancies.length ?? 0;
+  const pendingTransfers = summary?.transferPendingMinor ?? 0;
+  const syncFlags = live?.operations?.syncFlags ?? 0;
+  const tileAttention = (attention?: boolean) => live?.stale ? 'stale' as const : attention;
   const isValid = validPeriod(period);
   const topAlert = alertsResult.categoryCounts.reduce<{ label: string; count: number } | null>(
     (top, row) => (!top || row.count > top.count ? row : top), null);
@@ -183,6 +188,7 @@ export function OverviewView({ period, setPeriod, summary, attendance, memberAna
       </Panel>
       {loading && <p role="status">Cargando resumen…</p>}
       {error && <div role="alert"><Notice tone="error">{error}</Notice></div>}
+      {error && onRefresh && <Button variant="secondary" onClick={onRefresh}>Actualizar</Button>}
 
       {!isValid ? (
         <div role="alert" className="overview-invalid-alert">
@@ -211,43 +217,56 @@ export function OverviewView({ period, setPeriod, summary, attendance, memberAna
                 </div>
               </div>
 
+              {live?.stale && <div role="alert">
+                <Notice tone="warning">No se pudo actualizar el resumen. Se muestran los últimos datos disponibles para esta sucursal y periodo.</Notice>
+              </div>}
+              {live && (cashDifferences > 0 || pendingTransfers > 0 || syncFlags > 0) && (
+                <section className="pulse-priorities" aria-label="Requiere atención">
+                  <strong>Requiere atención</strong>
+                  <ul>
+                    {cashDifferences > 0 && <li><Link to={alertsLink}>Diferencias de caja: {cashDifferences}</Link></li>}
+                    {pendingTransfers > 0 && <li><Link to={financeLink}>Transferencias pendientes: {formatMoney(pendingTransfers)} MXN</Link></li>}
+                    {syncFlags > 0 && <li><Link to={alertsLink}>Incidencias de sincronización: {syncFlags}</Link></li>}
+                  </ul>
+                </section>
+              )}
               <div className="pulse-metrics-grid">
                 {live?.operations && <PulseTile to="/owner/shifts" icon={Cash01Icon} label="Caja y turnos"
                   value={`${live.operations.openShifts} de ${live.operations.registers} abiertas`}
                   subtext={`${summary.shiftDiscrepancies.length} diferencias de efectivo en el periodo`}
-                  attention={summary.shiftDiscrepancies.length > 0} />}
-                <PulseTile to={`/owner/expenses${reportSearch}`} icon={Cash01Icon} label="Cobros confirmados"
+                  attention={tileAttention(cashDifferences > 0)} />}
+                <PulseTile to={financeLink} icon={Cash01Icon} label="Cobros confirmados"
                   value={`${formatMoney(summary.confirmedMinor)} MXN`}
                   subtext={`${summary.confirmedCount} operaciones${summary.transferPendingMinor > 0 ? ` · ${formatMoney(summary.transferPendingMinor)} MXN en transferencias pendientes` : ''}`}
-                  attention={summary.transferPendingMinor > 0} />
+                  attention={tileAttention(pendingTransfers > 0)} />
                 <PulseTile to="/owner/members" icon={UserGroupIcon} label="Base de socios"
                   value={`${memberAnalytics.activePercent}%`}
                   subtext={`${memberAnalytics.activeMembers} activos de ${memberAnalytics.totalMembers} · ${memberAnalytics.expiringSoonCount} por vencer`}
-                  attention={memberAnalytics.expiringSoonCount > 0} />
+                  attention={tileAttention(memberAnalytics.expiringSoonCount > 0)} />
                 <PulseTile to={attendanceLink} icon={Clock01Icon} label="Aforo en vivo"
                   value={`${attendance.liveOccupancyCount} / ${attendance.gymCapacity}`}
                   subtext={`${attendance.liveOccupancyPercent}% de capacidad`}
-                  attention={attendance.liveOccupancyPercent >= 80} />
+                  attention={tileAttention(attendance.liveOccupancyPercent >= 80)} />
                 <PulseTile to="/owner/inventory" icon={Alert01Icon} label="Inventario"
                   value={`${inventory.kpis.lowStockCount} con stock bajo`}
                   subtext={`${inventory.kpis.totalUnitsSold} unidades vendidas · ${summary.countDiscrepancies.length} diferencias de conteo`}
-                  attention={inventory.kpis.lowStockCount > 0 || summary.countDiscrepancies.length > 0} />
+                  attention={tileAttention(inventory.kpis.lowStockCount > 0 || summary.countDiscrepancies.length > 0)} />
                 {live && <PulseTile to="/owner/staff" icon={UserGroupIcon} label="Equipo"
                   value={`${live.onDuty} en turno`}
                   subtext={`${live.absent} ausencias hoy · pago en ${live.daysUntilPayday} días`}
-                  attention={live.absent > 0} />}
-                {live?.operations && <PulseTile icon={Alert01Icon} label="Sincronización offline"
+                  attention={tileAttention(live.absent > 0)} />}
+                {live?.operations && <PulseTile to={alertsLink} icon={Alert01Icon} label="Sincronización offline"
                   value={`${live.operations.syncFlags} por revisar`}
                   subtext="Banderas de contingencia sin resolver"
-                  attention={live.operations.syncFlags > 0} />}
+                  attention={tileAttention(syncFlags > 0)} />}
                 <PulseTile to={alertsLink} icon={Alert01Icon} label="Alertas operativas"
                   value={String(alertsResult.totalCount)}
                   subtext={topAlert ? `Mayor: ${topAlert.label} (${topAlert.count})` : 'Sin eventos en el periodo'}
-                  attention={alertsResult.totalCount > 0} />
+                  attention={tileAttention(alertsResult.totalCount > 0)} />
                 <PulseTile to="/owner/gimi" icon={Clock01Icon} label="Gimi AI"
                   value={gimiSummary ? `${gimiSummary.resolutionRate}% resuelto` : 'No disponible'}
                   subtext={gimiSummary ? `${gimiSummary.totalConversations} conversaciones` : 'Sin datos del asistente'}
-                  attention={gimiSummary ? false : undefined} />
+                  attention={tileAttention(gimiSummary ? false : undefined)} />
               </div>
             </div>
 

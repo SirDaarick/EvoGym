@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
 import { Overview } from './Overview';
@@ -171,6 +171,82 @@ describe('live overview 360 strip', () => {
   const gimi = { kpis: { total_conversations: 12, whatsapp_count: 12, web_count: 0, pending_alerts: 0, autonomous_rate: 80, knowledge_chunks_count: 3 } };
   const withOperations = { ...data, operations: { registers_count: 2, open_shifts_count: 1, open_sync_flags_count: 3 } };
   const respond = (path: string) => new Response(JSON.stringify(path.includes('/gimi/') ? gimi : withOperations), { status: 200 });
+
+  it('groups cash differences, pending transfers and offline flags into scoped links', async () => {
+    const request = vi.fn(async (path: string) => {
+      if (path.includes('/gimi/')) return Response.json(gimi);
+      return Response.json({ ...withOperations, finances: { ...rich.finances, pending_transfer_minor: 12500 } });
+    });
+    render(<MemoryRouter><Overview apiRequest={request} /></MemoryRouter>);
+    const priorities = await screen.findByRole('region', { name: 'Requiere atención' });
+    const filters = '?branch_id=branch&from=2026-10-01&to=2026-10-01';
+    expect(within(priorities).getByRole('link', { name: 'Diferencias de caja: 1' })).toHaveAttribute('href', `/owner/alerts${filters}`);
+    expect(within(priorities).getByRole('link', { name: /Transferencias pendientes:.*125/ })).toHaveAttribute('href', `/owner/expenses${filters}`);
+    expect(within(priorities).getByRole('link', { name: 'Incidencias de sincronización: 3' })).toHaveAttribute('href', `/owner/alerts${filters}`);
+  });
+
+  it('keeps the same snapshot on automatic failure, marks stale statuses, and clears the warning on refresh', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-10-01T18:00:00Z'));
+      let fail = false;
+      const request = vi.fn(async (path: string) => path.includes('/gimi/') ? Response.json(gimi) : fail
+        ? new Response(null, { status: 503 })
+        : Response.json(withOperations));
+      await act(async () => {
+        render(<MemoryRouter initialEntries={['/owner/overview?from=2026-10-01&to=2026-10-01']}><Overview apiRequest={request} /></MemoryRouter>);
+      });
+      const strip = screen.getByRole('region', { name: 'Vista 360 del negocio' });
+      const stamp = within(strip).getByText(/^Actualizado \d/).textContent;
+      expect(within(strip).getAllByText('En orden').length).toBeGreaterThan(0);
+      fail = true;
+      await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+      expect(screen.getByRole('alert')).toHaveTextContent('Se muestran los últimos datos disponibles');
+      expect(within(strip).getByText(/^Actualizado \d/)).toHaveTextContent(stamp!);
+      expect(within(strip).getByText('1 de 2 abiertas')).toBeVisible();
+      expect(within(strip).queryByText('En orden')).not.toBeInTheDocument();
+      fail = false;
+      await act(async () => { fireEvent.click(within(strip).getByRole('button', { name: 'Actualizar' })); });
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(within(strip).getByText(/^Actualizado \d/).textContent).not.toBe(stamp);
+      expect(within(strip).getAllByText('En orden').length).toBeGreaterThan(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('never displays a late response from the previous branch under the new selection', async () => {
+    let releaseOld!: (response: Response) => void;
+    const late = new Promise<Response>(resolve => { releaseOld = resolve; });
+    let requestsForOriginal = 0;
+    let northAvailable = false;
+    const request = vi.fn(async (path: string) => {
+      const url = new URL(path, 'http://test');
+      if (url.pathname.endsWith('/inventory/branches')) {
+        return Response.json([{ id: 'branch', name: 'Centro' }, { id: 'b2', name: 'Norte' }]);
+      }
+      if (path.includes('/gimi/')) return Response.json(gimi);
+      if (url.searchParams.get('branch_id') === 'b2') {
+        return northAvailable ? Response.json({ ...withOperations, period: { ...data.period, branch_id: 'b2' },
+          operations: { ...withOperations.operations, registers_count: 4 } }) : new Response(null, { status: 503 });
+      }
+      return ++requestsForOriginal === 1 ? Response.json(withOperations) : late;
+    });
+    render(<MemoryRouter initialEntries={['/owner/overview?branch_id=branch&from=2026-10-01&to=2026-10-01']}><Overview apiRequest={request} /></MemoryRouter>);
+    const strip = await screen.findByRole('region', { name: 'Vista 360 del negocio' });
+    fireEvent.click(within(strip).getByRole('button', { name: 'Actualizar' }));
+    await waitFor(() => expect(requestsForOriginal).toBe(2));
+    fireEvent.change(screen.getByLabelText('Sucursal'), { target: { value: 'b2' } });
+    expect(await screen.findByRole('alert')).toHaveTextContent('No se pudo cargar el resumen');
+    await act(async () => { releaseOld(Response.json(withOperations)); });
+    expect(screen.queryByRole('region', { name: 'Vista 360 del negocio' })).not.toBeInTheDocument();
+    expect(screen.getByRole('alert')).not.toHaveTextContent('Se muestran los últimos datos disponibles');
+    northAvailable = true;
+    fireEvent.click(screen.getByRole('button', { name: 'Actualizar' }));
+    expect(await screen.findByText('1 de 4 abiertas')).toBeVisible();
+    expect(screen.getByLabelText('Sucursal')).toHaveValue('b2');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
 
   it('shows one status tile per section with real register, sync and Gimi data', async () => {
     const request = vi.fn(async (path: string) => respond(path));

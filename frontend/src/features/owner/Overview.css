@@ -102,6 +102,26 @@
   }
 }
 
+.pulse-priorities {
+  margin: 12px 0 16px;
+  padding: 12px 14px;
+  border-inline-start: 3px solid var(--color-warning, #d68b19);
+}
+
+.pulse-priorities ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  padding: 0;
+  margin: 6px 0 0;
+  list-style: none;
+}
+
+.pulse-priorities a {
+  color: inherit;
+  text-decoration: underline;
+}
+
 /* Executive Pulse Metrics Grid */
 .pulse-metrics-grid {
   display: grid;

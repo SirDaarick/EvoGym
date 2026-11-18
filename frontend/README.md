@@ -4,6 +4,10 @@ Sistema frontend de alto rendimiento para la gestión operativa y administrativa
 
 ---
 
+## Resumen del propietario
+
+La sección **Requiere atención** enlaza diferencias de caja, transferencias pendientes e incidencias de sincronización al detalle de la sucursal consultada. Si falla una actualización, el Resumen conserva el último dato válido solo para esa misma sucursal y periodo, y marca las tarjetas como **Sin actualizar** hasta recibir una respuesta nueva.
+
 ## 🚀 Tecnologías y Stack
 
 - **Framework:** [React 19](https://react.dev/) + [TypeScript](https://www.typescriptlang.org/)
