@@ -555,7 +555,7 @@ describe('AlertCenter live alerts integration', () => {
               total_price_minor: 3000,
               reason: 'Botella rota en almacén',
               recorded_by_id: 'staff-1',
-              recorded_by_name: 'Recepción Demo',
+              recorded_by_name: 'Recepción Norte',
               occurred_at: '2026-10-31T14:30:00Z',
             },
             {
@@ -615,7 +615,7 @@ describe('AlertCenter live alerts integration', () => {
     expect(wasteHeading).toBeVisible();
     expect(await screen.findByText(/Agua mineral/)).toBeVisible();
     expect(screen.getByText(/Botella rota en almacén/)).toBeVisible();
-    expect(screen.getByText(/Recepción Demo/)).toBeVisible();
+    expect(screen.getByText(/Recepción Norte/)).toBeVisible();
     expect(screen.getByText(/Costo:\s*\$20\.00/)).toBeVisible();
     expect(screen.getByText(/Valor ref\.:\s*\$150\.00/)).toBeVisible();
 

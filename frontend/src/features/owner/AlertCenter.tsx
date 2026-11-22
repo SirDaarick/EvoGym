@@ -1,6 +1,6 @@
 import { formatMoney } from '@/shared/formatters/money';
 import { formatDateKey, localDateKey } from '@/shared/formatters/date';
-import { ALERT_CATEGORY_CONFIG, type AlertCategory, type AlertPeriod } from '@/domain/alerts';
+import type { AlertCategory, AlertPeriod } from '@/domain/alerts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { validPeriod } from '@/domain/reporting';
@@ -18,8 +18,6 @@ import { HugeiconsIcon } from '@hugeicons/react';
 import { Alert01Icon, Cash01Icon, CreditCardIcon } from '@hugeicons/core-free-icons';
 
 import { Badge, Button, EmptyState, PageHeader, Panel, TableRegion } from '../../shared/ui';
-import { useOptionalDemo } from '../../demo/DemoProvider';
-import { getOperationalAlerts, type OperationalAlert } from '../../demo/alertCenterSelector';
 import {
   acknowledgeAdminSecurityAlert,
   AdminSecurityAlertsApiError,
@@ -96,13 +94,6 @@ const LIVE_CATEGORY_META: Record<
   debt_override_checkin: { label: 'Entradas con adeudo', shortLabel: 'Adeudos', color: '#D97706', severity: 'warning' },
   attendance_correction: { label: 'Correcciones de asistencia', shortLabel: 'Asistencia', color: '#2455A4', severity: 'info' },
   security: { label: 'Seguridad / Bloqueos', shortLabel: 'Seguridad', color: '#A32222', severity: 'critical' },
-};
-
-const EMPTY_DEMO_RESULT = {
-  totalCount: 0,
-  alerts: [] as OperationalAlert[],
-  categoryCounts: [],
-  kpis: { cashImpactMinor: 0, pendingTransfersMinor: 0 },
 };
 
 const PERIOD_OPTIONS: { id: 'today' | 'week' | 'month' | 'all'; label: string }[] = [
@@ -221,14 +212,13 @@ export interface AlertCenterProps {
 
 export function AlertCenter({ apiRequest: explicitRequest, branchId: explicitBranchId }: AlertCenterProps = {}) {
   const [params] = useSearchParams();
-  const demoContext = useOptionalDemo();
   const adminSession = useOptionalAdminSession();
   const effectiveRequest = explicitRequest || (adminSession?.status === 'authenticated' ? adminSession.request : undefined);
 
-  const isLiveMode = Boolean(effectiveRequest) && !demoContext;
+  const isLiveMode = Boolean(effectiveRequest);
   const [period, setPeriod] = useState<AlertPeriod>(() => {
     const range = { from: params.get('from') ?? '', to: params.get('to') ?? '' };
-    return !demoContext && validPeriod(range) ? range : 'today';
+    return validPeriod(range) ? range : 'today';
   });
   const [selectedCategory, setSelectedCategory] = useState<AlertFilterCategory>('all');
   const [activeLegendCategory, setActiveLegendCategory] = useState<UnifiedCategory | null>(null);
@@ -238,7 +228,7 @@ export function AlertCenter({ apiRequest: explicitRequest, branchId: explicitBra
   // Live branch and rental alerts
   const [branches, setBranches] = useState<BranchItem[]>([]);
   const [selectedBranchId, setSelectedBranchId] = useState<string>(() =>
-    explicitBranchId ?? (!demoContext ? params.get('branch_id') ?? '' : ''));
+    explicitBranchId ?? params.get('branch_id') ?? '');
   const [rentalAlerts, setRentalAlerts] = useState<RentalCancellationDTO[]>([]);
   const [rentalLoading, setRentalLoading] = useState(false);
   const [rentalMutatingId, setRentalMutatingId] = useState<string | null>(null);
@@ -462,11 +452,6 @@ export function AlertCenter({ apiRequest: explicitRequest, branchId: explicitBra
     }
   };
 
-  const demoResult = useMemo(
-    () => (demoContext && !isLiveMode ? getOperationalAlerts(demoContext.state, period) : EMPTY_DEMO_RESULT),
-    [demoContext, isLiveMode, period]
-  );
-
   const liveUnifiedRows = useMemo<UnifiedAlertRow[]>(() => {
     if (!isLiveMode) return [];
     const rows: UnifiedAlertRow[] = [];
@@ -585,13 +570,6 @@ export function AlertCenter({ apiRequest: explicitRequest, branchId: explicitBra
   }, [isLiveMode, salesAlerts, wasteAlerts, debtOverrideAlerts, attendanceCorrectionAlerts, rentalAlerts, securityAlerts]);
 
   const summary = useMemo(() => {
-    if (!isLiveMode) {
-      return {
-        totalCount: demoResult.totalCount,
-        cashImpactMinor: demoResult.kpis.cashImpactMinor,
-        pendingTransfersMinor: demoResult.kpis.pendingTransfersMinor,
-      };
-    }
     const wasteImpactMinor = wasteAlerts.reduce(
       (sum, alert) => sum + ((alert.total_cost_minor ?? 0) > 0 ? alert.total_cost_minor : (alert.total_price_minor ?? 0)),
       0
@@ -605,30 +583,14 @@ export function AlertCenter({ apiRequest: explicitRequest, branchId: explicitBra
       cashImpactMinor: wasteImpactMinor + shiftImpactMinor,
       pendingTransfersMinor: pendingTransferMinor,
     };
-  }, [isLiveMode, demoResult, wasteAlerts, shiftDiscrepancies, pendingTransferMinor, liveUnifiedRows.length]);
+  }, [wasteAlerts, shiftDiscrepancies, pendingTransferMinor, liveUnifiedRows.length]);
 
-  const tableData = useMemo<UnifiedAlertRow[]>(() => {
-    if (isLiveMode) {
-      if (selectedCategory === 'all') return liveUnifiedRows;
-      return [];
-    }
-    if (selectedCategory === 'all') {
-      return demoResult.alerts;
-    }
-    return demoResult.alerts.filter(alert => alert.category === selectedCategory);
-  }, [isLiveMode, liveUnifiedRows, demoResult.alerts, selectedCategory]);
+  const tableData = useMemo<UnifiedAlertRow[]>(
+    () => (selectedCategory === 'all' ? liveUnifiedRows : []),
+    [liveUnifiedRows, selectedCategory]
+  );
 
   const slices = useMemo<ChartSlice[]>(() => {
-    if (!isLiveMode) {
-      return demoResult.categoryCounts.map(item => ({
-        category: item.category,
-        count: item.count,
-        label: item.label,
-        shortLabel: ALERT_CATEGORY_CONFIG[item.category].shortLabel,
-        percent: item.percent,
-        color: item.color,
-      }));
-    }
     const liveCategories: LiveAlertCategory[] = [
       'sales',
       'inventory_waste',
@@ -658,8 +620,6 @@ export function AlertCenter({ apiRequest: explicitRequest, branchId: explicitBra
         color: LIVE_CATEGORY_META[cat].color,
       }));
   }, [
-    isLiveMode,
-    demoResult.categoryCounts,
     salesAlerts.length,
     wasteAlerts.length,
     rentalAlerts.length,
@@ -809,7 +769,7 @@ export function AlertCenter({ apiRequest: explicitRequest, branchId: explicitBra
     getSortedRowModel: getSortedRowModel(),
   });
 
-  if (!demoContext && !effectiveRequest && adminSession?.status === 'restoring') {
+  if (!effectiveRequest && adminSession?.status === 'restoring') {
     return (
       <div className="alert-center-container">
         <PageHeader
@@ -824,24 +784,21 @@ export function AlertCenter({ apiRequest: explicitRequest, branchId: explicitBra
     );
   }
 
-  if (!effectiveRequest && !demoContext) {
-    if (adminSession) {
-      return (
-        <div className="alert-center-container">
-          <PageHeader
-            eyebrow="PROPIETARIO · CENTRO DE CONTROL"
-            title="Centro de alertas operativas"
-            description="Consolidación de diferencias de caja, mermas de inventario, salidas de efectivo y transferencias bancarias pendientes de conciliación."
-          />
-          <Panel>
-            <p className="alert-status-notice" role="status">
-              Inicia sesión como propietario para consultar el centro de alertas.
-            </p>
-          </Panel>
-        </div>
-      );
-    }
-    throw new Error('useDemo requires DemoProvider');
+  if (!effectiveRequest) {
+    return (
+      <div className="alert-center-container">
+        <PageHeader
+          eyebrow="PROPIETARIO · CENTRO DE CONTROL"
+          title="Centro de alertas operativas"
+          description="Consolidación de diferencias de caja, mermas de inventario, salidas de efectivo y transferencias bancarias pendientes de conciliación."
+        />
+        <Panel>
+          <p className="alert-status-notice" role="status">
+            Inicia sesión como propietario para consultar el centro de alertas.
+          </p>
+        </Panel>
+      </div>
+    );
   }
 
   const isLiveLoading = isLiveMode && (overviewLoading || rentalLoading || securityLoading);
@@ -1278,24 +1235,7 @@ export function AlertCenter({ apiRequest: explicitRequest, branchId: explicitBra
                   <span className="alert-pill-count">{securityAlerts.length}</span>
                 </button>
               </>
-            ) : (
-              (Object.keys(ALERT_CATEGORY_CONFIG) as AlertCategory[]).map(cat => {
-                const count = demoResult.alerts.filter(a => a.category === cat).length;
-                if (count === 0 && selectedCategory !== cat) return null;
-                return (
-                  <button
-                    key={cat}
-                    type="button"
-                    className={`alert-filter-pill ${selectedCategory === cat ? 'active' : ''}`}
-                    aria-pressed={selectedCategory === cat}
-                    onClick={() => setSelectedCategory(cat)}
-                  >
-                    <span>{ALERT_CATEGORY_CONFIG[cat].label}</span>
-                    <span className="alert-pill-count">{count}</span>
-                  </button>
-                );
-              })
-            )}
+            ) : null}
           </div>
         </div>
 

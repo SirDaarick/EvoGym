@@ -24,7 +24,7 @@ it('loads persisted expenses and excludes voided entries from totals', async () 
   await vi.waitFor(() => expect(request).toHaveBeenCalledWith(expect.stringContaining('branch_id=b'), undefined));
 });
 
-it('builds collections and balance from the stored finance ledger instead of an empty demo state', async () => {
+it('builds collections and balance from the stored finance ledger instead of an empty local state', async () => {
   const row = { method: 'cash', recorded_at: '2026-10-10T18:00:00Z' };
   const request = vi.fn(async (path: string) => {
     if (path.startsWith('/api/v1/owner/finance/ledger?from=2026-10-01')) return new Response(JSON.stringify({ rows: [
@@ -51,7 +51,7 @@ it('reports a ledger failure instead of showing zeros', async () => {
   expect(await screen.findByText('No se pudieron cargar los movimientos de finanzas.')).toBeInTheDocument();
 });
 
-it('shows real payroll history in the live report without demo or local stores', async () => {
+it('shows real payroll history in the live report without local stores', async () => {
   window.localStorage.clear();
   const item = { profile_id: 'p1', full_name: 'Emigdio', base_minor: 350000, advances_minor: 50000, net_minor: 300000, daily_minor: 70000, paid_minor: 300000, outflow_minor: 350000, paid: { payment_method: 'cash', paid_at: '2026-11-01T12:00:00Z' } };
   const request = vi.fn(async (path: string) => {

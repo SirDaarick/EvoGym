@@ -22,7 +22,7 @@ export const INITIAL_KNOWLEDGE_VAULT: KnowledgeItem[] = [
     content:
       'Aplica durante octubre 2026. Al contratar un plan Gym Trimestral ($1,350 MXN), el acompañante recibe 50% de descuento en su primer mes. Válido únicamente con pago en efectivo o transferencia.',
     createdAt: '2026-10-01T09:00:00-06:00',
-    expiresAt: '2026-10-15T23:59:59-06:00', // Expira pronto (7 días desde la fecha demo)
+    expiresAt: '2026-10-15T23:59:59-06:00', // Expira pronto (7 días desde la fecha de referencia)
     tags: ['promoción', 'otoño', 'trimestral', 'descuento'],
     authorName: 'Erick R. (Dueño)',
   },
@@ -336,7 +336,7 @@ const formatVaultItems = (items: KnowledgeItem[]) =>
 
 /**
  * Intelligent Answer Engine for Gimi Assistant in EvoGym.
- * Integrates live demo state and active knowledge items from the vault.
+ * Integrates the operational state and active knowledge items from the vault.
  */
 export function answerGimiQuery(
   rawQuery: string,

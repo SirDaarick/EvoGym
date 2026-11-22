@@ -21,12 +21,8 @@ import {
   Search01Icon,
 } from '@hugeicons/core-free-icons';
 
-import { useDemo } from '../../demo/DemoProvider';
 import {
-  createProduct,
   getInventoryAnalytics,
-  toggleProductActive,
-  updateProduct,
   type InventoryPeriod,
   type ProductAnalyticsRow,
   type TopSellerItem,
@@ -42,7 +38,7 @@ import {
   type StockItem,
   type StockMovementItem,
 } from '../../api/inventoryApi';
-import { createEmptyDemoState } from '../../demo/adapter';
+import { createEmptyState } from '../../domain/emptyState';
 import type { DemoState } from '../../domain/models';
 import { Badge, Button, EmptyState, Notice, PageHeader, Panel, SkeletonStatGrid, SkeletonTable, TableRegion } from '../../shared/ui';
 import { GuantesModal } from '../reception/GuantesModal';
@@ -64,18 +60,12 @@ function isFinancialMovement(movement: StockMovementItem) {
     && (movement.amount_minor != null || /^return:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(movement.idempotency_key)));
 }
 
-export function InventoryAnalytics({ apiRequest }: { apiRequest?: AuthenticatedRequest } = {}) {
-  let demoContext: ReturnType<typeof useDemo> | null = null;
-  try {
-    demoContext = useDemo();
-  } catch {
-    demoContext = null;
-  }
+// `apiRequest` stays optional for `Inventory`, whose prop is still optional; without it there is nothing to load.
+export function InventoryAnalytics({ apiRequest }: { apiRequest?: AuthenticatedRequest }) {
+  return apiRequest ? <LiveInventoryAnalytics apiRequest={apiRequest} /> : null;
+}
 
-  if (!apiRequest && !demoContext) {
-    throw new Error('useDemo requires DemoProvider');
-  }
-
+function LiveInventoryAnalytics({ apiRequest }: { apiRequest: AuthenticatedRequest }) {
   const [period, setPeriod] = useState<InventoryPeriod>('month');
   const [chartMetric, setChartMetric] = useState<'units' | 'revenue'>('units');
   const [searchQuery, setSearchQuery] = useState('');
@@ -119,10 +109,9 @@ export function InventoryAnalytics({ apiRequest }: { apiRequest?: AuthenticatedR
   const [editContainerCost, setEditContainerCost] = useState('');
 
   const [confirmToggleProduct, setConfirmToggleProduct] = useState<ProductAnalyticsRow | null>(null);
-  const [loading, setLoading] = useState(Boolean(apiRequest));
+  const [loading, setLoading] = useState(true);
 
   const loadData = useCallback(async () => {
-    if (!apiRequest) return;
     setLoading(true);
     try {
       let branchId = selectedBranchId;
@@ -157,19 +146,14 @@ export function InventoryAnalytics({ apiRequest }: { apiRequest?: AuthenticatedR
   }, [apiRequest, selectedBranchId]);
 
   useEffect(() => {
-    if (apiRequest) {
-      void loadData();
-    }
-  }, [apiRequest, loadData]);
+    void loadData();
+  }, [loadData]);
 
   // Compute synthesized state for analytics
   const currentState = useMemo<DemoState>(() => {
-    if (!apiRequest) {
-      return demoContext!.state;
-    }
     const salesMovements = liveMovements.filter(isFinancialMovement);
     return {
-      ...createEmptyDemoState(),
+      ...createEmptyState(),
       // The server already computed on-hand stock; carry it as the opening balance with no client-side movements.
       products: liveStock.map(item => ({
         id: item.product_id,
@@ -199,8 +183,8 @@ export function InventoryAnalytics({ apiRequest }: { apiRequest?: AuthenticatedR
       currentShiftId: '',
       demoClock: new Date().toISOString(),
     };
-  }, [apiRequest, demoContext, liveStock, liveMovements]);
-  const hasIncompleteHistory = Boolean(apiRequest) && liveMovements.some(m =>
+  }, [liveStock, liveMovements]);
+  const hasIncompleteHistory = liveMovements.some(m =>
     isFinancialMovement(m) && m.amount_minor == null);
 
   // Compute analytics via pure selector
@@ -497,43 +481,25 @@ export function InventoryAnalytics({ apiRequest }: { apiRequest?: AuthenticatedR
       return;
     }
 
-    if (apiRequest) {
-      setIsSubmitting(true);
-      try {
-        await createCatalogProduct(apiRequest, {
-          name: newProductName.trim(),
-          category: newProductCategory.trim() || 'General',
-          price_minor: Math.round(priceNum * 100),
-          cost_minor: Math.round(costNum * 100),
-          initial_quantity: stockNum,
-          initial_branch_id: selectedBranchId || branches[0]?.id,
-          unit: newUnit,
-          servings_per_container: newUnit === 'scoop' ? Number(newServings) : null,
-          container_product_id: newUnit === 'scoop' ? newContainer || null : null,
-        });
-        setIsNewModalOpen(false);
-        await loadData();
-      } catch (err) {
-        setNewProductError(err instanceof Error ? err.message : 'Error al guardar producto.');
-      } finally {
-        setIsSubmitting(false);
-      }
-    } else {
-      const result = demoContext!.transact(state =>
-        createProduct(state, {
-          name: newProductName.trim(),
-          category: newProductCategory.trim() || 'General',
-          priceMinor: Math.round(priceNum * 100),
-          costMinor: Math.round(costNum * 100),
-          openingQuantity: stockNum,
-        })
-      );
-
-      if (result.status === 'ok') {
-        setIsNewModalOpen(false);
-      } else {
-        setNewProductError(result.message);
-      }
+    setIsSubmitting(true);
+    try {
+      await createCatalogProduct(apiRequest, {
+        name: newProductName.trim(),
+        category: newProductCategory.trim() || 'General',
+        price_minor: Math.round(priceNum * 100),
+        cost_minor: Math.round(costNum * 100),
+        initial_quantity: stockNum,
+        initial_branch_id: selectedBranchId || branches[0]?.id,
+        unit: newUnit,
+        servings_per_container: newUnit === 'scoop' ? Number(newServings) : null,
+        container_product_id: newUnit === 'scoop' ? newContainer || null : null,
+      });
+      setIsNewModalOpen(false);
+      await loadData();
+    } catch (err) {
+      setNewProductError(err instanceof Error ? err.message : 'Error al guardar producto.');
+    } finally {
+      setIsSubmitting(false);
     }
   }
 
@@ -573,62 +539,40 @@ export function InventoryAnalytics({ apiRequest }: { apiRequest?: AuthenticatedR
       return;
     }
 
-    if (apiRequest) {
-      setIsSubmitting(true);
-      try {
-        await updateCatalogProduct(apiRequest, editingProduct.id, {
-          name: editName.trim(),
-          category: editCategory.trim() || 'General',
-          price_minor: Math.round(priceNum * 100),
-          cost_minor: Math.round(costNum * 100),
-          unit: editUnit,
-          servings_per_container: editUnit === 'scoop' ? Number(editServings) : null,
-          container_product_id: editUnit === 'scoop' ? editContainer || null : null,
-        });
-        setEditingProduct(null);
-        await loadData();
-      } catch (err) {
-        setEditError(err instanceof Error ? err.message : 'Error al actualizar producto.');
-      } finally {
-        setIsSubmitting(false);
-      }
-    } else {
-      const result = demoContext!.transact(state =>
-        updateProduct(state, editingProduct.id, {
-          name: editName.trim(),
-          category: editCategory.trim() || 'General',
-          priceMinor: Math.round(priceNum * 100),
-          costMinor: Math.round(costNum * 100),
-        })
-      );
-
-      if (result.status === 'ok') {
-        setEditingProduct(null);
-      } else {
-        setEditError(result.message);
-      }
+    setIsSubmitting(true);
+    try {
+      await updateCatalogProduct(apiRequest, editingProduct.id, {
+        name: editName.trim(),
+        category: editCategory.trim() || 'General',
+        price_minor: Math.round(priceNum * 100),
+        cost_minor: Math.round(costNum * 100),
+        unit: editUnit,
+        servings_per_container: editUnit === 'scoop' ? Number(editServings) : null,
+        container_product_id: editUnit === 'scoop' ? editContainer || null : null,
+      });
+      setEditingProduct(null);
+      await loadData();
+    } catch (err) {
+      setEditError(err instanceof Error ? err.message : 'Error al actualizar producto.');
+    } finally {
+      setIsSubmitting(false);
     }
   }
 
   async function handleConfirmToggle() {
     if (!confirmToggleProduct) return;
 
-    if (apiRequest) {
-      setIsSubmitting(true);
-      try {
-        await updateCatalogProduct(apiRequest, confirmToggleProduct.id, {
-          is_active: !confirmToggleProduct.active,
-        });
-        setConfirmToggleProduct(null);
-        await loadData();
-      } catch (err) {
-        // Toggle error handling
-      } finally {
-        setIsSubmitting(false);
-      }
-    } else {
-      demoContext!.transact(state => toggleProductActive(state, confirmToggleProduct.id));
+    setIsSubmitting(true);
+    try {
+      await updateCatalogProduct(apiRequest, confirmToggleProduct.id, {
+        is_active: !confirmToggleProduct.active,
+      });
       setConfirmToggleProduct(null);
+      await loadData();
+    } catch (err) {
+      // Toggle error handling
+    } finally {
+      setIsSubmitting(false);
     }
   }
 
@@ -1020,14 +964,14 @@ export function InventoryAnalytics({ apiRequest }: { apiRequest?: AuthenticatedR
                   {newProductError}
                 </p>
               )}
-              {apiRequest && <>
+              <>
                 <div className="field"><label htmlFor="new-unit">Unidad</label><select id="new-unit" value={newUnit} onChange={e => setNewUnit(e.target.value as 'piece' | 'scoop')}><option value="piece">Pieza / bote</option><option value="scoop">Scoop</option></select></div>
                 {newUnit === 'scoop' && <>
                   <div className="field"><label htmlFor="new-servings">Porciones por bote</label><input id="new-servings" type="number" min="1" step="1" required value={newServings} onChange={e => { setNewServings(e.target.value); if (Number(e.target.value) > 0 && newContainerCost !== '') setNewProductCost((Math.round(Number(newContainerCost) * 100 / Number(e.target.value)) / 100).toFixed(2)); }} /></div>
                   <div className="field"><label htmlFor="new-container">Bote vinculado</label><select id="new-container" required value={newContainer} onChange={e => setNewContainer(e.target.value)}><option value="">Selecciona un bote</option>{liveStock.filter(item => item.unit === 'piece' && item.is_active).map(item => <option key={item.product_id} value={item.product_id}>{item.name}</option>)}</select></div>
                   <div className="field"><label htmlFor="new-container-cost">Costo por bote</label><input id="new-container-cost" type="number" min="0" step="0.01" value={newContainerCost} onChange={e => { setNewContainerCost(e.target.value); if (Number(newServings) > 0 && e.target.value !== '') setNewProductCost((Math.round(Number(e.target.value) * 100 / Number(newServings)) / 100).toFixed(2)); }} /></div>
                 </>}
-              </>}
+              </>
 
               <div className="field">
                 <label htmlFor="new-product-name">Nombre del producto *</label>
@@ -1143,14 +1087,14 @@ export function InventoryAnalytics({ apiRequest }: { apiRequest?: AuthenticatedR
                   {editError}
                 </p>
               )}
-              {apiRequest && <>
+              <>
                 <div className="field"><label htmlFor="edit-unit">Unidad</label><select id="edit-unit" value={editUnit} onChange={e => setEditUnit(e.target.value as 'piece' | 'scoop')}><option value="piece">Pieza / bote</option><option value="scoop">Scoop</option></select></div>
                 {editUnit === 'scoop' && <>
                   <div className="field"><label htmlFor="edit-servings">Porciones por bote</label><input id="edit-servings" type="number" min="1" step="1" required value={editServings} onChange={e => { setEditServings(e.target.value); if (Number(e.target.value) > 0 && editContainerCost !== '') setEditCost((Math.round(Number(editContainerCost) * 100 / Number(e.target.value)) / 100).toFixed(2)); }} /></div>
                   <div className="field"><label htmlFor="edit-container">Bote vinculado</label><select id="edit-container" required value={editContainer} onChange={e => setEditContainer(e.target.value)}><option value="">Selecciona un bote</option>{liveStock.filter(item => item.unit === 'piece' && item.is_active && item.product_id !== editingProduct.id).map(item => <option key={item.product_id} value={item.product_id}>{item.name}</option>)}</select></div>
                   <div className="field"><label htmlFor="edit-container-cost">Costo por bote</label><input id="edit-container-cost" type="number" min="0" step="0.01" value={editContainerCost} onChange={e => { setEditContainerCost(e.target.value); if (Number(editServings) > 0 && e.target.value !== '') setEditCost((Math.round(Number(e.target.value) * 100 / Number(editServings)) / 100).toFixed(2)); }} /></div>
                 </>}
-              </>}
+              </>
 
               <div className="field">
                 <label htmlFor="edit-product-name">Nombre del producto *</label>
@@ -1261,7 +1205,7 @@ export function InventoryAnalytics({ apiRequest }: { apiRequest?: AuthenticatedR
         </div>
       )}
 
-      {apiRequest && (selectedBranchId || branches[0]?.id) && (
+      {(selectedBranchId || branches[0]?.id) && (
         <>
           <GuantesModal
             isOpen={isGuantesOpen}

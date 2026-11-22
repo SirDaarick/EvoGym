@@ -3,8 +3,7 @@ import type { Role } from '../../domain/models';
 import type { GimiChatMessage } from '../../domain/gimi';
 import type { AuthenticatedRequest } from '../../api/membershipCheckoutApi';
 import { chatWithGimi } from '../../api/ownerGimiApi';
-import { useOptionalDemo } from '../../demo/DemoProvider';
-import { createEmptyDemoState } from '../../demo/adapter';
+import { createEmptyState } from '../../domain/emptyState';
 import {
   answerGimiQuery,
   getStoredChatHistory,
@@ -34,8 +33,6 @@ const INITIAL_SUGGESTIONS_BY_ROLE: Record<Role, string[]> = {
 };
 
 export function GimiChatWidget({ role, request }: GimiChatWidgetProps) {
-  const demo = useOptionalDemo();
-  const state = demo?.state ?? createEmptyDemoState();
   const [isOpen, setIsOpen] = useState(false);
   const [inputValue, setInputValue] = useState('');
   const [isTyping, setIsTyping] = useState(false);
@@ -208,7 +205,7 @@ export function GimiChatWidget({ role, request }: GimiChatWidgetProps) {
       // Simulate intelligent thinking delay
       responseTimerRef.current = setTimeout(() => {
         responseTimerRef.current = null;
-        const response = answerGimiQuery(text, role, state);
+        const response = answerGimiQuery(text, role, createEmptyState());
         const assistantMsg: GimiChatMessage = {
           id: `gimi-${crypto.randomUUID()}`,
           role: 'assistant',

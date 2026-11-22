@@ -24,7 +24,7 @@ export interface HistoryTableRecord {
   actorName?: string;
 }
 
-/** Sortable history table shared by the demo and live views. `paginated=false` shows every row (server paging). */
+/** Sortable history table for the owner history view. `paginated=false` shows every row (server paging). */
 export function HistoryTable({ records, caption, timezone = 'America/Mexico_City', paginated = true }: {
   records: HistoryTableRecord[]; caption: ReactNode; timezone?: string; paginated?: boolean;
 }) {

@@ -1,11 +1,10 @@
 import userEvent from '@testing-library/user-event';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DemoProvider } from '../../demo/DemoProvider';
 import { GimiChatWidget } from './GimiChatWidget';
 
 function mount(role: 'OWNER' | 'RECEPTION' = 'OWNER') {
-  return render(<DemoProvider><GimiChatWidget role={role} /></DemoProvider>);
+  return render(<GimiChatWidget role={role} />);
 }
 
 function openAndSend() {
@@ -37,7 +36,7 @@ describe('Gimi interaction lifecycle', () => {
   it('cancels a pending response when role changes', () => {
     const view = mount();
     openAndSend();
-    view.rerender(<DemoProvider><GimiChatWidget role="RECEPTION" /></DemoProvider>);
+    view.rerender(<GimiChatWidget role="RECEPTION" />);
     act(() => { vi.advanceTimersByTime(500); });
     expect(document.querySelectorAll('.gimi-message-wrap')).toHaveLength(2);
     expect(screen.getByPlaceholderText(/Pregúntale a Gimi/)).toBeEnabled();
@@ -88,11 +87,7 @@ describe('Gimi interaction lifecycle', () => {
 
 describe('GimiChatWidget', () => {
   it('renders the floating launcher button and opens the modal on click', async () => {
-    render(
-      <DemoProvider>
-        <GimiChatWidget role="RECEPTION" />
-      </DemoProvider>
-    );
+    render(<GimiChatWidget role="RECEPTION" />);
 
     const launcher = screen.getByRole('button', { name: 'Abrir asistente Gimi' });
     expect(launcher).toBeVisible();
@@ -106,11 +101,7 @@ describe('GimiChatWidget', () => {
   });
 
   it('sends a user message and receives an intelligent assistant reply with suggestions', async () => {
-    render(
-      <DemoProvider>
-        <GimiChatWidget role="OWNER" />
-      </DemoProvider>
-    );
+    render(<GimiChatWidget role="OWNER" />);
 
     await userEvent.click(screen.getByRole('button', { name: 'Abrir asistente Gimi' }));
 
@@ -128,11 +119,7 @@ describe('GimiChatWidget', () => {
   });
 
   it('clicking a suggestion chip sends it as a message', async () => {
-    render(
-      <DemoProvider>
-        <GimiChatWidget role="RECEPTION" />
-      </DemoProvider>
-    );
+    render(<GimiChatWidget role="RECEPTION" />);
 
     await userEvent.click(screen.getByRole('button', { name: 'Abrir asistente Gimi' }));
 
@@ -144,14 +131,12 @@ describe('GimiChatWidget', () => {
     await waitFor(() => {
       expect(screen.getByText(/Rentas y Disponibilidad actual:/i)).toBeVisible();
     }, { timeout: 3000 });
+    // Without a backend the local answer reads an empty state, never seeded sample rentals.
+    expect(screen.getByText('0 pares disponibles')).toBeVisible();
   });
 
   it('allows restarting the conversation with the reset button', async () => {
-    render(
-      <DemoProvider>
-        <GimiChatWidget role="RECEPTION" />
-      </DemoProvider>
-    );
+    render(<GimiChatWidget role="RECEPTION" />);
 
     await userEvent.click(screen.getByRole('button', { name: 'Abrir asistente Gimi' }));
 

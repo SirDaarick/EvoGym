@@ -5,10 +5,9 @@ import { barX, defineChart } from '@tanstack/charts';
 import { Chart } from '@tanstack/charts/react';
 import { scaleBand } from '@tanstack/charts/scales/band';
 import { scaleLinear } from '@tanstack/charts/scales/linear';
-import { type ExpenseReportItem } from '../../../demo/expenseReportSelector';
 import { Badge, Button, EmptyState, Field, FormField, Panel, SkeletonTable } from '../../../shared/ui';
 import { FinanceTable } from './FinanceTable';
-import type { ExpenseFilters, TableState } from './types';
+import type { ExpenseFilters, ExpenseReportItem, TableState } from './types';
 import type { ColumnDef } from '@tanstack/react-table';
 
 const mxn = (minor: number) => `${formatMoney(minor)} MXN`;

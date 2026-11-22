@@ -27,9 +27,7 @@ import {
   UserGroupIcon,
 } from '@hugeicons/core-free-icons';
 
-import { useDemo } from '../../demo/DemoProvider';
-import { isDemoDataDisabled } from '../../demo/adapter';
-import { getAttendanceAnalytics, type AttendanceAnalyticsSummary, type DayOfWeekTrafficBin, type HourlyTrafficBin, type LiveOccupant } from '../../demo/attendanceAnalyticsSelector';
+import type { AttendanceAnalyticsSummary, DayOfWeekTrafficBin, HourlyTrafficBin, LiveOccupant } from '@/domain/attendance';
 import type { AuthenticatedRequest } from '../../api/membershipCheckoutApi';
 import { LiveAttendance } from './LiveAttendance';
 import { Badge, EmptyState, PageHeader, Panel, TableRegion } from '../../shared/ui';
@@ -42,23 +40,8 @@ const PERIOD_OPTIONS: { id: AttendancePeriod; label: string; ariaLabel: string }
   { id: 'month', label: 'Últimos 30 días', ariaLabel: 'Filtrar últimos 30 días' },
 ];
 
-export function AttendanceAnalytics({ apiRequest }: { apiRequest?: AuthenticatedRequest } = {}) {
-  return apiRequest ? <LiveAttendance apiRequest={apiRequest} /> : <DemoAttendanceAnalytics />;
-}
-
-function DemoAttendanceAnalytics() {
-  const { state } = useDemo();
-  const [period, setPeriod] = useState<AttendancePeriod>('week');
-  const analytics = useMemo(() => {
-    return getAttendanceAnalytics(
-      state.attendance,
-      state.members,
-      state.demoClock,
-      period,
-      { includeBaseline: !isDemoDataDisabled() }
-    );
-  }, [state.attendance, state.members, state.demoClock, period]);
-  return <AttendanceAnalyticsView analytics={analytics} period={period} setPeriod={setPeriod} />;
+export function AttendanceAnalytics({ apiRequest }: { apiRequest: AuthenticatedRequest }) {
+  return <LiveAttendance apiRequest={apiRequest} />;
 }
 
 export function AttendanceAnalyticsView({ analytics, period, setPeriod, rangeLabel, live = false }: {

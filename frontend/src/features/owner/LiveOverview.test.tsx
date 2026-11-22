@@ -19,7 +19,7 @@ const data = {
 };
 
 describe('live overview', () => {
-  it('renders API data without a demo provider and reloads valid periods', async () => {
+  it('renders API data and reloads valid periods', async () => {
     const request = vi.fn(async (_path: string) => new Response(JSON.stringify(data), { status: 200 }));
     render(<MemoryRouter><Overview apiRequest={request} /></MemoryRouter>);
     expect(await screen.findByRole('heading', { name: 'Equipo y nómina' })).toBeVisible();

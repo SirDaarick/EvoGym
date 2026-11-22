@@ -12,7 +12,7 @@ const period = { from: '2026-10-01', to: '2026-10-02', timezone: 'America/Mexico
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
 
 describe('live history', () => {
-  it('loads, paginates by cursor and filters without a demo provider', async () => {
+  it('loads, paginates by cursor and filters', async () => {
     const request = vi.fn(async (path: string) => {
       const url = new URL(path, 'http://x');
       if (url.searchParams.get('cursor') === 'c1') return json({ period, items: [item('p2')], next_cursor: null });

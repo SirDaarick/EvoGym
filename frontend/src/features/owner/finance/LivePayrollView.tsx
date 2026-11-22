@@ -8,7 +8,7 @@ const mxn = (minor: number) => `${formatMoney(minor)} MXN`;
 
 interface Props { apiRequest: AuthenticatedRequest; range: { from: string; to: string }; branchId?: string }
 
-/** Real payroll (F13 advances and payments) for the consolidated report; never reads demo or local stores. */
+/** Real payroll (F13 advances and payments) for the consolidated report; never reads local stores. */
 export function LivePayrollView({ apiRequest, range, branchId }: Props) {
   const [history, setHistory] = useState<PayrollHistory | null>(null);
   const [error, setError] = useState('');

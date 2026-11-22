@@ -20,7 +20,7 @@ const data = {
 };
 
 describe('live attendance', () => {
-  it('renders API data without a demo provider and hides sections the API does not provide', async () => {
+  it('renders API data and hides sections the API does not provide', async () => {
     localStorage.clear();
     const request = vi.fn(async (_path: string) => new Response(JSON.stringify(data), { status: 200 }));
     render(<MemoryRouter><AttendanceAnalytics apiRequest={request} /></MemoryRouter>);

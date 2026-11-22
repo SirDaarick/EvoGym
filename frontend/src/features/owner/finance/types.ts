@@ -1,5 +1,28 @@
 import type { FinanceDateRange, FinanceProjection, FinanceRow, FinanceSourceFamily } from '@/domain/finance';
+import type { ExpenseCategoryKey, ExpenseCategoryLabel, ExpenseMethod } from '@/domain/expenses';
+import type { Money } from '@/domain/models';
 import type { PaginationState, SortingState, Updater } from '@tanstack/react-table';
+
+export interface ExpenseReportItem {
+  id: string;
+  recordedAt: string;
+  dateKey: string;
+  formattedDate: string;
+  formattedTime: string;
+  shiftId: string;
+  shiftWindow: string;
+  concept: string;
+  category: ExpenseCategoryLabel;
+  categoryKey: ExpenseCategoryKey;
+  payeeName: string;
+  amountMinor: Money;
+  amountFormatted: string;
+  method?: ExpenseMethod;
+  origin?: 'shift' | 'business';
+  voucherReference?: string | null;
+  evidenceUrl?: string | null;
+  voided?: boolean;
+}
 
 export type FinanceTab = 'balance' | 'cobros' | 'gastos' | 'presupuesto';
 export type FlowGranularity = 'day' | 'week';

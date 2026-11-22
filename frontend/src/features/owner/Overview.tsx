@@ -1,8 +1,6 @@
 import { formatMoney } from '@/shared/formatters/money';
-import { formatDateKey, localDateKey } from '@/shared/formatters/date';
+import { formatDateKey } from '@/shared/formatters/date';
 import { validPeriod, type ReportingPeriod } from '@/domain/reporting';
-import type { AlertPeriod } from '@/domain/alerts';
-import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { HugeiconsIcon } from '@hugeicons/react';
 import {
@@ -12,15 +10,6 @@ import {
   UserGroupIcon,
 } from '@hugeicons/core-free-icons';
 
-import { useDemo } from '../../demo/DemoProvider';
-import { defaultPeriod, ownerSummary } from '../../demo/ownerOperations';
-import { getAttendanceAnalytics } from '../../demo/attendanceAnalyticsSelector';
-import { getMemberAnalytics } from '../../domain/memberAnalytics';
-import { getInventoryAnalytics } from '../../domain/inventoryAnalytics';
-import { getOperationalAlerts } from '../../demo/alertCenterSelector';
-import { getStoredConversations } from '../gimi/gimiStore';
-import type { DemoState } from '../../domain/models';
-import type { GimiConversation } from '../../domain/gimi';
 import { Badge, Button, EmptyState, Notice, PageHeader, Panel, SkeletonBentoOverview, TableRegion } from '../../shared/ui';
 import { NotebookNotice } from '../../shared/operationPresentation';
 import { PeriodFields } from './PeriodFields';
@@ -29,81 +18,8 @@ import { OverviewGrid } from './OverviewGrid';
 import type { AuthenticatedRequest } from '../../api/membershipCheckoutApi';
 import './Overview.css';
 
-export function getAlertCenterAnalytics(state: DemoState, period: AlertPeriod = 'all') {
-  return getOperationalAlerts(state, period);
-}
-
-export function getGimiConversationsSummary(conversations: GimiConversation[] = getStoredConversations()) {
-  const total = conversations.length;
-  const resolved = conversations.filter(c => c.status === 'resolved').length;
-  const resolutionRate = total > 0 ? Math.round((resolved / total) * 100) : 0;
-  return {
-    totalConversations: total,
-    resolvedConversations: resolved,
-    resolutionRate,
-  };
-}
-
-export function Overview({ apiRequest }: { apiRequest?: AuthenticatedRequest } = {}) {
-  return apiRequest ? <LiveOverview apiRequest={apiRequest} /> : <DemoOverview />;
-}
-
-function DemoOverview() {
-  const { state } = useDemo();
-  const [period, setPeriod] = useState<ReportingPeriod>(() => defaultPeriod(state));
-  const isValid = validPeriod(period);
-  const summary = isValid ? ownerSummary(state, period) : null;
-
-  // Real-time pillar analytics
-  const attendance = useMemo(
-    () => getAttendanceAnalytics(state.attendance, state.members, state.demoClock, 'today'),
-    [state.attendance, state.members, state.demoClock]
-  );
-
-  const memberAnalytics = useMemo(
-    () =>
-      getMemberAnalytics(
-        state.members,
-        state.demoClock,
-        state.attendance,
-        state.sales,
-        state.supplementSales
-      ),
-    [state.members, state.demoClock, state.attendance, state.sales, state.supplementSales]
-  );
-
-  const inventory = useMemo(() => getInventoryAnalytics(state, 'all'), [state]);
-
-  const alertsResult = useMemo(
-    () => (isValid ? getOperationalAlerts(state, period) : getOperationalAlerts(state, 'all')),
-    [state, period, isValid]
-  );
-
-  const conversations = useMemo(() => getStoredConversations(), []);
-  const gimiSummary = useMemo(() => getGimiConversationsSummary(conversations), [conversations]);
-
-  // Total retail revenue for selected period
-  const retailRevenueMinor = useMemo(() => {
-    if (!isValid) return 0;
-    return state.sales
-      .filter(
-        sale =>
-          sale.kind === 'product' &&
-          sale.status === 'confirmed' &&
-          localDateKey(sale.recordedAt) >= period.from &&
-          localDateKey(sale.recordedAt) <= period.to
-      )
-      .reduce((sum, sale) => sum + sale.amountMinor, 0);
-  }, [state.sales, isValid, period.from, period.to]);
-
-  return <OverviewView period={period} setPeriod={setPeriod} summary={summary && {
-    ...summary,
-    countDiscrepancies: summary.countDiscrepancies.map(count => ({
-      id: count.id, shiftId: count.shiftId, variance: count.variance,
-      productName: state.products.find(product => product.id === count.productId)?.name ?? '',
-    })),
-  }} attendance={attendance} memberAnalytics={memberAnalytics} inventory={inventory}
-    alertsResult={alertsResult} gimiSummary={gimiSummary} retailRevenueMinor={retailRevenueMinor} />;
+export function Overview({ apiRequest }: { apiRequest: AuthenticatedRequest }) {
+  return <LiveOverview apiRequest={apiRequest} />;
 }
 
 interface OverviewViewProps {

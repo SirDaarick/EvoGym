@@ -1,7 +1,7 @@
 import { formatMoney } from '@/shared/formatters/money';
 import { EXPENSE_CATEGORIES } from '@/domain/expenses';
 import { formatExpenseDate, formatExpenseTime, localDateKey } from '@/shared/formatters/date';
-import { getCurrentCalendarMonthRange, getPreviousComparableRange, isValidFinanceRange, summarizeFinanceRows, type FinanceRow } from '@/domain/finance';
+import { getPreviousComparableRange, isValidFinanceRange, summarizeFinanceRows, type FinanceRow } from '@/domain/finance';
 import { getFinanceLedger } from '../../api/ownerFinanceApi';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
@@ -15,16 +15,8 @@ import {
   reviewTransferPayment,
   type PendingMoneyResponse,
 } from '../../api/pendingMoneyApi';
-import { createEmptyDemoState } from '../../demo/adapter';
-import { useDemo } from '../../demo/DemoProvider';
-import { getExpenseReport } from '../../demo/expenseReportSelector';
 import { GastoModal } from '../reception/GastoModal';
-import { useFixedCosts } from '../../demo/fixedCostsStore';
-import { getFinanceProjection } from '../../demo/financeReportSelector';
-import type { DemoState } from '../../domain/models';
-import { useStaff } from '../staff/staffStore';
 import { BalanceView } from './finance/BalanceView';
-import { BudgetView } from './finance/BudgetView';
 import { CollectionsView, type PendingMoneyBranchOption } from './finance/CollectionsView';
 import { ExpensesView } from './finance/ExpensesView';
 import { LivePayrollView } from './finance/LivePayrollView';
@@ -33,51 +25,21 @@ import type { CollectionFilters, ExpenseFilters, FinanceTab, FlowGranularity, Ta
 import './ExpenseReport.css';
 
 const tabs: FinanceTab[] = ['balance', 'cobros', 'gastos', 'presupuesto'];
-const tabLabels: Record<FinanceTab, string> = { balance: 'Balance', cobros: 'Cobros', gastos: 'Gastos', presupuesto: 'Presupuesto' };
+const tabLabels: Record<FinanceTab, string> = { balance: 'Balance', cobros: 'Cobros', gastos: 'Gastos', presupuesto: 'Nómina' };
 const validTab = (value: string | null): value is FinanceTab => tabs.includes(value as FinanceTab);
 const defaultCollectionTable: TableState = { sorting: [{ id: 'recordedAt', desc: true }], pagination: { pageIndex: 0, pageSize: 20 } };
 const defaultExpenseTable: TableState = { sorting: [{ id: 'recordedAt', desc: true }], pagination: { pageIndex: 0, pageSize: 20 } };
 
 export interface ExpenseReportProps {
-  apiRequest?: AuthenticatedRequest;
+  apiRequest: AuthenticatedRequest;
 }
 
-export function ExpenseReport({ apiRequest }: ExpenseReportProps = {}) {
-  if (apiRequest) {
-    return <LiveExpenseReport apiRequest={apiRequest} />;
-  }
-  return <DemoExpenseReport />;
-}
-
-function DemoExpenseReport() {
-  const { state } = useDemo();
-  return <ExpenseReportContent state={state} />;
-}
-
-function LiveExpenseReport({ apiRequest }: { apiRequest: AuthenticatedRequest }) {
-  const state = useMemo(() => createEmptyDemoState(), []);
-  return <ExpenseReportContent state={state} apiRequest={apiRequest} />;
-}
-
-function ExpenseReportContent({
-  state,
-  apiRequest,
-}: {
-  state: DemoState;
-  apiRequest?: AuthenticatedRequest;
-}) {
+export function ExpenseReport({ apiRequest }: ExpenseReportProps) {
   const [params, setParams] = useSearchParams();
-  const fixedCosts = useFixedCosts();
-  const staff = useStaff();
-  const defaultRange = apiRequest
-    ? (() => {
-        const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City' }).format(new Date());
-        return { from: `${today.slice(0, 7)}-01`, to: today };
-      })()
-    : getCurrentCalendarMonthRange(state.demoClock);
-  const range = { from: params.get('from') ?? defaultRange.from, to: params.get('to') ?? defaultRange.to };
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City' }).format(new Date());
+  const range = { from: params.get('from') ?? `${today.slice(0, 7)}-01`, to: params.get('to') ?? today };
   const tabParam = params.get('tab');
-  const active: FinanceTab = validTab(tabParam) ? tabParam : (apiRequest ? 'cobros' : 'balance');
+  const active: FinanceTab = validTab(tabParam) ? tabParam : 'cobros';
   const [focusTab, setFocusTab] = useState<FinanceTab>(active);
   const [collectionFilters, setCollectionFiltersState] = useState<CollectionFilters>({ search: '', source: 'all', method: 'all', status: 'all' });
   const [collectionTable, setCollectionTable] = useState<TableState>(defaultCollectionTable);
@@ -85,11 +47,11 @@ function ExpenseReportContent({
   const [expenseTable, setExpenseTable] = useState<TableState>(defaultExpenseTable);
   const [granularity, setGranularity] = useState<FlowGranularity>('day');
 
-  const [linkedBranchId] = useState(() => apiRequest ? params.get('branch_id') || 'ALL' : 'ALL');
+  const [linkedBranchId] = useState(() => params.get('branch_id') || 'ALL');
   const [selectedBranchId, setSelectedBranchId] = useState(linkedBranchId);
   const [branchOptions, setBranchOptions] = useState<PendingMoneyBranchOption[]>([]);
   const [pendingMoneyResponse, setPendingMoneyResponse] = useState<PendingMoneyResponse | null>(null);
-  const [pendingMoneyLoading, setPendingMoneyLoading] = useState<boolean>(Boolean(apiRequest));
+  const [pendingMoneyLoading, setPendingMoneyLoading] = useState<boolean>(true);
   const [pendingMoneyError, setPendingMoneyError] = useState<string | null>(null);
   const [reviewingPaymentId, setReviewingPaymentId] = useState<string | null>(null);
   const [reviewError, setReviewError] = useState<string | null>(null);
@@ -102,7 +64,7 @@ function ExpenseReportContent({
   const [businessOpen, setBusinessOpen] = useState(false);
 
   useEffect(() => {
-    if (!apiRequest || active !== 'gastos' || !isValidFinanceRange(range)) return;
+    if (active !== 'gastos' || !isValidFinanceRange(range)) return;
     let activeRequest = true;
     setExpenseLoading(true); setExpenseError('');
     listAdminExpenses(apiRequest, range.from, range.to, selectedBranchId === 'ALL' ? undefined : selectedBranchId)
@@ -125,7 +87,7 @@ function ExpenseReportContent({
   }, []);
 
   useEffect(() => {
-    if (!apiRequest || linkedBranchId === 'ALL') return;
+    if (linkedBranchId === 'ALL') return;
     let active = true;
     void listBranches(apiRequest).then(branches => {
       if (!active || !Array.isArray(branches)) return;
@@ -139,7 +101,6 @@ function ExpenseReportContent({
   }, [apiRequest, linkedBranchId]);
 
   useEffect(() => {
-    if (!apiRequest) return;
     let cancelled = false;
     setPendingMoneyLoading(true);
     setPendingMoneyError(null);
@@ -170,7 +131,6 @@ function ExpenseReportContent({
 
   const handleReviewTransfer = useCallback(
     async (paymentId: string, status: 'confirmed' | 'pending') => {
-      if (!apiRequest) return;
       const keySlot = `${paymentId}:${status}`;
       let idempotencyKey = reviewIdempotencyKeysRef.current.get(keySlot);
       if (!idempotencyKey) {
@@ -206,10 +166,10 @@ function ExpenseReportContent({
 
   const previousRange = useMemo(() => getPreviousComparableRange(range), [range.from, range.to]);
   const [ledger, setLedger] = useState<{ current: FinanceRow[]; previous: FinanceRow[] }>({ current: [], previous: [] });
-  const [ledgerLoading, setLedgerLoading] = useState(Boolean(apiRequest));
+  const [ledgerLoading, setLedgerLoading] = useState(true);
   const [ledgerError, setLedgerError] = useState('');
   useEffect(() => {
-    if (!apiRequest || !isValidFinanceRange(range)) return;
+    if (!isValidFinanceRange(range)) return;
     let activeRequest = true;
     setLedgerLoading(true);
     setLedgerError('');
@@ -223,13 +183,12 @@ function ExpenseReportContent({
       }).finally(() => { if (activeRequest) setLedgerLoading(false); });
     return () => { activeRequest = false; };
   }, [apiRequest, range.from, range.to, selectedBranchId]);
-  // Live reports read the stored ledger (sales, refunds, expenses, payroll); demo keeps its local selector.
-  const projection = useMemo(() => apiRequest ? summarizeFinanceRows(ledger.current, range) : getFinanceProjection(state, range),
-    [apiRequest, ledger.current, state, range.from, range.to]);
-  const previousProjection = useMemo(() => apiRequest ? summarizeFinanceRows(ledger.previous, previousRange) : getFinanceProjection(state, previousRange),
-    [apiRequest, ledger.previous, state, previousRange.from, previousRange.to]);
-  const expenseReport = useMemo(() => getExpenseReport(state, range, `${range.to}T12:00:00-06:00`, { fixedCosts, staff }), [state, range.from, range.to, fixedCosts, staff]);
-  const expenseItems = apiRequest ? liveExpenses.map(item => ({
+  // Reports read the stored ledger (sales, refunds, expenses, payroll).
+  const projection = useMemo(() => summarizeFinanceRows(ledger.current, range),
+    [ledger.current, range.from, range.to]);
+  const previousProjection = useMemo(() => summarizeFinanceRows(ledger.previous, previousRange),
+    [ledger.previous, previousRange.from, previousRange.to]);
+  const expenseItems = liveExpenses.map(item => ({
     id: item.id, recordedAt: item.recorded_at, dateKey: localDateKey(item.recorded_at),
     formattedDate: formatExpenseDate(item.recorded_at), formattedTime: formatExpenseTime(item.recorded_at),
     shiftId: item.shift_id ?? '', shiftWindow: item.shift_id ?? 'Negocio', concept: item.concept,
@@ -237,7 +196,7 @@ function ExpenseReportContent({
     amountMinor: item.amount_minor, amountFormatted: formatMoney(item.amount_minor), method: item.payment_method,
     origin: item.shift_id ? 'shift' as const : 'business' as const, voucherReference: item.voucher_reference,
     evidenceUrl: item.evidence_url, voided: Boolean(item.voided_at),
-  })) : expenseReport.items;
+  }));
 
   useEffect(() => setFocusTab(active), [active]);
   useEffect(() => {
@@ -293,7 +252,7 @@ function ExpenseReportContent({
           setCollectionFilters={updateCollectionFilters} collectionTable={collectionTable}
           setCollectionSorting={updater => updateSorting(setCollectionTable, updater)}
           setCollectionPagination={updater => updatePagination(setCollectionTable, updater)}
-          livePendingMoney={apiRequest ? {
+          livePendingMoney={{
             enabled: true,
             response: pendingMoneyResponse,
             loading: pendingMoneyLoading,
@@ -310,18 +269,16 @@ function ExpenseReportContent({
             onReviewTransfer: (paymentId, status) => {
               void handleReviewTransfer(paymentId, status);
             },
-          } : undefined} />
+          }} />
         : active === 'gastos'
           ? <>{expenseError && <p role="alert">{expenseError}</p>}
           <ExpensesView items={expenseItems} loading={expenseLoading} filters={expenseFilters} onFiltersChange={updateExpenseFilters} table={expenseTable}
-            onAdd={apiRequest ? () => setBusinessOpen(true) : undefined}
-            onVoid={apiRequest ? async (id, reason) => { await voidExpense(apiRequest, id, reason); setExpenseRefresh(value => value + 1); } : undefined}
-            branches={expenseBranches} selectedBranchId={selectedBranchId} onBranchChange={apiRequest ? setSelectedBranchId : undefined}
+            onAdd={() => setBusinessOpen(true)}
+            onVoid={async (id, reason) => { await voidExpense(apiRequest, id, reason); setExpenseRefresh(value => value + 1); }}
+            branches={expenseBranches} selectedBranchId={selectedBranchId} onBranchChange={setSelectedBranchId}
             setSorting={updater => updateSorting(setExpenseTable, updater)} setPagination={updater => updatePagination(setExpenseTable, updater)} />
-          {apiRequest && <GastoModal isOpen={businessOpen} onClose={() => setBusinessOpen(false)} apiRequest={apiRequest} mode="business" branches={expenseBranches} onSaved={() => { setBusinessOpen(false); setExpenseRefresh(value => value + 1); }} />}</>
-          : apiRequest
-            ? <LivePayrollView apiRequest={apiRequest} range={range} branchId={selectedBranchId === 'ALL' ? undefined : selectedBranchId} />
-            : <BudgetView costs={fixedCosts} staff={staff} />;
+          <GastoModal isOpen={businessOpen} onClose={() => setBusinessOpen(false)} apiRequest={apiRequest} mode="business" branches={expenseBranches} onSaved={() => { setBusinessOpen(false); setExpenseRefresh(value => value + 1); }} /></>
+          : <LivePayrollView apiRequest={apiRequest} range={range} branchId={selectedBranchId === 'ALL' ? undefined : selectedBranchId} />;
 
   return <main className="finance-page">
     <FinanceToolbar range={range} projection={projection} active={active} printDetail={printDetail} onRangeChange={updateQuery} />
@@ -336,7 +293,7 @@ function ExpenseReportContent({
           event.preventDefault();
           setFocusTab(next);
           document.getElementById(`finance-tab-${next}`)?.focus();
-        }}>{apiRequest && tab === 'presupuesto' ? 'Nómina' : tabLabels[tab]}</button>)}
+        }}>{tabLabels[tab]}</button>)}
     </nav>
     <section id={`finance-panel-${active}`} className="finance-panel" role="tabpanel" aria-labelledby={`finance-tab-${active}`} tabIndex={0}>
       {page}

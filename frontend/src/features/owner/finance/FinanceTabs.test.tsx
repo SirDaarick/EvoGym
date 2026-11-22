@@ -4,9 +4,6 @@ import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { MemoryRouter, useLocation, useNavigate } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { DemoProvider, useDemo } from '../../../demo/DemoProvider';
-import { getFixedCosts, resetFixedCosts } from '../../../demo/fixedCostsStore';
-import { resetStaff } from '../../staff/staffStore';
 import { ExpenseReport } from '../ExpenseReport';
 import { CollectionsView } from './CollectionsView';
 import type { CollectionFilters, TableState } from './types';
@@ -53,12 +50,27 @@ function CollectionsHarness() {
     setCollectionPagination={update => setTable(current => ({ ...current, pagination: typeof update === 'function' ? update(current.pagination) : update }))} />;
 }
 
-function mount(path = '/owner/expenses') {
-  return render(<MemoryRouter initialEntries={[path]}><DemoProvider><ExpenseReport /><LocationOutput /><HistoryControls /></DemoProvider></MemoryRouter>);
+const expenseRow = { id: 'exp-1', branch_id: 'b', shift_id: null, category: 'consumibles', concept: 'Agua purificada para garrafón de recepción',
+  payee_name: 'Cristalina', payment_method: 'cash', amount_minor: 4500, voucher_reference: null, evidence_url: null,
+  recorded_by_name: 'Admin', recorded_at: '2026-10-05T12:00:00Z', voided_at: null, voided_by_name: null, void_reason: null };
+
+function financeRequest() {
+  return vi.fn(async (path: string) => {
+    if (path.startsWith('/api/v1/owner/finance/ledger')) return new Response(JSON.stringify({ rows: [
+      { id: 'payment:1', source_family: 'product', description: 'Water x2', status: 'confirmed', amount_minor: 10000,
+        subtype: 'collection', method: 'cash', recorded_at: '2026-10-05T18:00:00Z' },
+    ] }));
+    if (path.startsWith('/api/v1/admin/expenses?')) return new Response(JSON.stringify({ items: [expenseRow], branches: [] }));
+    return new Response(JSON.stringify({ items: [], branches: [], total_items: 0, total_pending_minor: 0 }));
+  });
+}
+
+function mount(path = '/owner/expenses?tab=balance&from=2026-10-01&to=2026-10-08') {
+  return render(<MemoryRouter initialEntries={[path]}><ExpenseReport apiRequest={financeRequest()} /><LocationOutput /><HistoryControls /></MemoryRouter>);
 }
 
 describe('finance tabs', () => {
-  beforeEach(() => { resetFixedCosts(); resetStaff(); window.localStorage.clear(); window.sessionStorage.clear(); });
+  beforeEach(() => { window.localStorage.clear(); window.sessionStorage.clear(); });
 
   it('keeps arrow-key movement as focus only until Enter activates a tab', async () => {
     const user = userEvent.setup();
@@ -97,9 +109,9 @@ describe('finance tabs', () => {
     expect(screen.getByLabelText('Desde')).toHaveValue('2026-10-01');
   });
 
-  it('shows real charts and exact-data alternatives in Balance', () => {
+  it('shows real charts and exact-data alternatives in Balance', async () => {
     mount();
-    expect(screen.getByLabelText('Entradas y salidas diarias')).toBeInTheDocument();
+    expect(await screen.findByLabelText('Entradas y salidas diarias')).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Valores exactos del flujo diario' })).toBeInTheDocument();
     expect(screen.getByLabelText('Conciliación del periodo en cascada')).toBeInTheDocument();
     expect(screen.getByLabelText('Comparación de periodos')).toBeInTheDocument();
@@ -144,24 +156,11 @@ describe('finance tabs', () => {
   it('searches gasto providers and reconciles the displayed filtered expense amount', async () => {
     const user = userEvent.setup();
     mount('/owner/expenses?tab=gastos&from=2026-10-01&to=2026-10-31');
+    await screen.findAllByText('Agua purificada para garrafón de recepción');
     const search = screen.getByRole('searchbox', { name: 'Buscar concepto o proveedor' });
     await user.type(search, 'Cristalina');
     expect(screen.getByText(/Importe filtrado:/)).toBeInTheDocument();
     expect(screen.getAllByText('Agua purificada para garrafón de recepción').length).toBeGreaterThan(0);
-  });
-
-  it('rejects blank fixed-cost values and persists valid cent amounts synchronously', async () => {
-    const user = userEvent.setup();
-    mount('/owner/expenses?tab=presupuesto');
-    await user.click(screen.getByRole('button', { name: 'Ajustar costos fijos' }));
-    const rent = screen.getByLabelText('Renta (MXN/mes)');
-    await user.clear(rent);
-    await user.click(screen.getByRole('button', { name: 'Guardar costos' }));
-    expect(screen.getByRole('alert')).toHaveTextContent(/importe.*válido/i);
-    expect(getFixedCosts().rentMinor).toBe(6_600_000);
-    await user.type(rent, '70000.25');
-    await user.click(screen.getByRole('button', { name: 'Guardar costos' }));
-    expect(getFixedCosts().rentMinor).toBe(7_000_025);
   });
 
   it('keeps print metadata scoped to the selected tab and active filters', async () => {
@@ -173,17 +172,5 @@ describe('finance tabs', () => {
     expect(screen.getByText(/Método: Tarjeta/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Exportar / imprimir' }));
     expect(print).toHaveBeenCalledOnce();
-  });
-
-  it('renders structured 2-column SimpleFinanceTable for configured monthly budget without stretching', () => {
-    const { container } = mount('/owner/expenses?tab=presupuesto');
-    const constrained = container.querySelector('.finance-constrained-table');
-    expect(constrained).toBeInTheDocument();
-    const table = within(constrained as HTMLElement).getByRole('table');
-    expect(table).toBeInTheDocument();
-    expect(within(table).getByRole('columnheader', { name: 'Concepto' })).toBeInTheDocument();
-    expect(within(table).getByRole('columnheader', { name: 'Importe mensual (MXN)' })).toBeInTheDocument();
-    expect(within(table).getByText('Renta')).toBeInTheDocument();
-    expect(within(table).getByText('Total mensual de referencia')).toBeInTheDocument();
   });
 });

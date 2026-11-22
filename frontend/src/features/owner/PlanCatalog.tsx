@@ -16,8 +16,6 @@ import {
   Search01Icon,
 } from '@hugeicons/core-free-icons';
 
-import { useDemo } from '../../demo/DemoProvider';
-import { savePlan, togglePlanActive, updatePlan, getPlanStorageIssue, usePlans } from '../../demo/plans';
 import { Badge, Button, EmptyState, Notice, PageHeader, Panel, SkeletonStatGrid, SkeletonTable, TableRegion } from '../../shared/ui';
 import { StatTile } from '../../shared/StatTile';
 import './PlanCatalog.css';
@@ -26,15 +24,8 @@ import { listCatalogPlans, listCatalogServices, saveCatalogPlan, toOwnerPlan, up
 
 type FilterPillOption = 'all' | 'active' | 'membership' | 'visit' | 'inactive';
 
-export function PlanCatalog({ apiRequest }: { apiRequest?: CatalogRequest } = {}) {
-  return apiRequest ? <LivePlanCatalog request={apiRequest} /> : <DemoPlanCatalog />;
-}
-
-function DemoPlanCatalog() {
-  const { state } = useDemo();
-  return <CatalogView plans={usePlans()} products={state.products} storageIssue={getPlanStorageIssue()}
-    onSave={(input, existing) => { if (existing) updatePlan(existing.id, input); else savePlan(input); }}
-    onToggle={id => { togglePlanActive(id); }} />;
+export function PlanCatalog({ apiRequest }: { apiRequest: CatalogRequest }) {
+  return <LivePlanCatalog request={apiRequest} />;
 }
 
 function LivePlanCatalog({ request }: { request: CatalogRequest }) {
@@ -71,17 +62,16 @@ function LivePlanCatalog({ request }: { request: CatalogRequest }) {
     await updateCatalogPlanStatus(request, id, active);
     try { await refresh(); } catch { setRefreshNotice('El estado se guardó, pero no se pudo actualizar el catálogo. Vuelve a cargar la página para verificarlo.'); }
   }
-  return <CatalogView plans={plans} products={[]} apiMode loading={loading} loadError={loadError} refreshNotice={refreshNotice}
+  return <CatalogView plans={plans} loading={loading} loadError={loadError} refreshNotice={refreshNotice}
     onSave={save} onToggle={toggle} />;
 }
 
 type CatalogViewProps = {
-  plans: Plan[]; products: { id: string; name: string; priceMinor: number; openingQuantity: number }[];
-  storageIssue?: string | null; apiMode?: boolean; loading?: boolean; loadError?: string; refreshNotice?: string;
+  plans: Plan[]; loading?: boolean; loadError?: string; refreshNotice?: string;
   onSave: (input: Omit<Plan, 'id'>, existing?: Plan & { _raw?: CatalogPlan }) => void | Promise<void>;
   onToggle: (id: string, active: boolean) => void | Promise<void>;
 };
-function CatalogView({ plans, products, storageIssue, apiMode = false, loading = false, loadError, refreshNotice, onSave, onToggle }: CatalogViewProps) {
+function CatalogView({ plans, loading = false, loadError, refreshNotice, onSave, onToggle }: CatalogViewProps) {
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedFilter, setSelectedFilter] = useState<FilterPillOption>('all');
@@ -290,7 +280,6 @@ function CatalogView({ plans, products, storageIssue, apiMode = false, loading =
         description="Gestión integral de membresías y pases de visita. Define precios, vigencias operativas y disponibilidad para recepción."
       />
 
-      {storageIssue ? <Notice tone="warning">{storageIssue}</Notice> : null}
       {loadError ? <p role="alert">{loadError}</p> : null}
       {refreshNotice ? <p role="status">{refreshNotice}</p> : null}
       {toggleError ? <p role="alert">{toggleError}</p> : null}
@@ -430,33 +419,6 @@ function CatalogView({ plans, products, storageIssue, apiMode = false, loading =
         La beca de Box requiere selección del entrenador; no es tarifa general. Estudiantes y Box kids no se aprueban automáticamente. No se calculan fechas mensuales ni periodos de 30 días.
       </Notice>
 
-      {!apiMode ? <Panel className="mt-6">
-        <h2>Catálogo de productos</h2>
-        <p className="muted">
-          Precio y cantidad registrados para el inventario de recepción.
-        </p>
-        <TableRegion label="Productos de referencia">
-          <table>
-            <caption>Productos disponibles para venta en recepción</caption>
-            <thead>
-              <tr>
-                <th scope="col">Producto</th>
-                <th scope="col">Precio MXN</th>
-                <th scope="col">Cantidad inicial</th>
-              </tr>
-            </thead>
-            <tbody>
-              {products.map(product => (
-                <tr key={product.id}>
-                  <td>{product.name}</td>
-                  <td>{formatMoney(product.priceMinor)}</td>
-                  <td>{product.openingQuantity}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </TableRegion>
-      </Panel> : null}
 
       {isNewModalOpen ? <PlanEditor onClose={() => setIsNewModalOpen(false)} onSave={input => onSave(input)} /> : null}
       {editingPlan ? <PlanEditor key={editingPlan.id} plan={editingPlan} onClose={() => setEditingPlan(null)} onSave={input => onSave(input, editingPlan)} /> : null}
