@@ -78,7 +78,10 @@ def branch_money(session, branch, start, end):
                 "retained_minor": sum(r.retained_minor for r in deposit_rows if r.kind == "refund")}
     overtime = q.overtime_payments(session, branch.id, start, end)
     payments.extend({"id": row.id, "method": row.method, "status": row.status,
-                     "amount_minor": row.amount_minor, "recorded_at": row.received_at} for row in overtime)
+                     "amount_minor": row.amount_minor, "recorded_at": row.received_at, "is_overtime": True,
+                     "family": "product" if order.order_kind == "product" else "membership",
+                     "description": (order.items[0].description_snapshot if order.items else "Venta") + " (fuera de turno)"}
+                    for row, order in overtime)
     refunds = q.product_refunds(session, branch.id, start, end)
     return shifts, payments, deposits, refunds
 

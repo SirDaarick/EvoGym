@@ -157,7 +157,8 @@ def branch_shifts(session, branch_id):
 
 
 def overtime_payments(session, branch_id, start, end):
-    return session.scalars(select(Payment).join(Order, Payment.order_id == Order.id).where(
+    """(payment, order) pairs collected outside any shift, awaiting the next shift opening."""
+    return session.execute(select(Payment, Order).join(Order, Payment.order_id == Order.id).where(
         Order.branch_id == branch_id, Order.financial_shift_id.is_(None), Payment.method.in_(("cash", "card")),
         Payment.received_at >= start, Payment.received_at < end)).all()
 

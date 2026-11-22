@@ -224,3 +224,26 @@ def simulate_whatsapp_inbound(factory, principal, payload: "WhatsappSimulateInpu
             outbox_id=str(outbox.id) if outbox else None,
         )
 
+
+
+def chat(factory, principal, settings, payload):
+    """Owner chat turn with Gimi; commits only when the dispatched tool succeeded."""
+    from app.gimi.dispatcher import DispatchStatus, GimiActor
+    from app.gimi.orchestrator import GimiOrchestrator
+    from app.gimi.schemas import GimiChatResponse
+    from app.gimi.tool_definitions import GimiRole
+
+    _require_admin(principal)
+    actor = GimiActor(role=GimiRole.OWNER, staff_user_id=principal.staff_id, branch_id=principal.branch_id)
+    with factory() as session:
+        res = GimiOrchestrator(settings=settings).interact(
+            session=session, actor=actor, message=payload.message, confirmed=payload.confirmed,
+            cached_draft=payload.cached_draft, cached_tool=payload.cached_tool,
+        )
+        if res.status == DispatchStatus.SUCCESS:
+            session.commit()
+        return GimiChatResponse(
+            reply_text=res.reply_text, tool_called=res.tool_called, status=res.status.value,
+            confidence=res.confidence, needs_confirmation=res.needs_confirmation,
+            draft_action=res.draft_action, data=res.data,
+        )
