@@ -20,9 +20,7 @@ import { AttendanceCalendar } from '../attendance/AttendanceCalendar';
 import { MemberCounterView, MemberDetailSections } from './MemberDetail';
 import type { MemberReloadResponse } from '../../api/memberReadsApi';
 import { rentalStatus } from './memberDetailUtils';
-import { DemoProvider } from '../../demo/DemoProvider';
 import { MemoryRouter, useLocation } from 'react-router';
-import { setSelectedStaff } from '../staff/staffStore';
 
 function RouteProbe() {
   const location = useLocation();
@@ -100,11 +98,11 @@ describe('member detail presentation', () => {
   });
 
   it('shows the attributed purchase table without rendering an empty membership table', async () => {
-    render(<DemoProvider><MemberDetailSections member={{ id: 'm', name: 'Member', phone: '', creditMinor: 0, membership: null }} now="2026-10-08T12:00:00-06:00"
+    render(<MemberDetailSections member={{ id: 'm', name: 'Member', phone: '', creditMinor: 0, membership: null }} now="2026-10-08T12:00:00-06:00"
       gloves={[]} gloveRentals={[]} lockers={[]} lockerRentals={[]} payments={[]} supplementSales={[
         { id: 'linked', supplementId: 's', name: 'Proteína', scoops: 1, unitPriceMinor: 3500, amountMinor: 3500, memberId: 'm', method: 'cash', status: 'confirmed', shiftId: 'shift', recordedAt: '2026-10-08T10:00:00-06:00' },
         { id: 'unlinked', supplementId: 's', name: 'Unlinked', scoops: 1, unitPriceMinor: 3500, amountMinor: 3500, memberId: null, method: 'cash', status: 'confirmed', shiftId: 'shift', recordedAt: '2026-10-08T10:00:00-06:00' },
-      ]} /></DemoProvider>);
+      ]} />);
     expect(screen.getByRole('columnheader', { name: 'Fecha' })).toBeVisible();
     expect(screen.getByRole('columnheader', { name: 'Producto' })).toBeVisible();
     expect(screen.getByRole('columnheader', { name: 'Importe' })).toBeVisible();
@@ -119,43 +117,48 @@ describe('member detail presentation', () => {
   });
 
   it('keeps returned and released member rentals in purchase history', async () => {
-    render(<DemoProvider><MemberDetailSections member={{ id: 'm', name: 'Member', phone: '', creditMinor: 0, membership: null }} now="2026-10-08T12:00:00-06:00"
+    render(<MemberDetailSections member={{ id: 'm', name: 'Member', phone: '', creditMinor: 0, membership: null }} now="2026-10-08T12:00:00-06:00"
       gloves={[{ id: 'glove-04', code: '#04', color: 'Black', ounces: 12, priceMinor: 2500, status: 'available' }]}
       gloveRentals={[{ id: 'returned', gloveId: 'glove-04', memberId: 'm', memberName: 'Member', shiftId: 'shift', priceMinor: 2500, method: 'cash', status: 'paid', rentedAt: '2026-10-06T10:00:00-06:00', returnedAt: '2026-10-06T11:00:00-06:00' }]}
       lockers={[{ id: 'locker-04', number: 4, code: '#04', status: 'available', monthlyPriceMinor: 15000 }]}
       lockerRentals={[{ id: 'released', lockerId: 'locker-04', memberId: 'm', memberName: 'Member', shiftId: 'shift', priceMinor: 15000, method: 'card', status: 'paid', rentedAt: '2026-10-01T10:00:00-06:00', expiresAt: '2026-11-01T10:00:00-06:00', releasedAt: '2026-10-07T10:00:00-06:00' }]}
-      payments={[]} supplementSales={[]} /></DemoProvider>);
+      payments={[]} supplementSales={[]} />);
     expect(screen.getByText('Renta de guantes · #04')).toBeVisible();
     expect(screen.getByText('Renta de casillero · #04')).toBeVisible();
   });
 
-  it('records notes using the selected staff identity and paid membership history only', async () => {
-    setSelectedStaff({ id: 'recep-1', name: 'Valeria M.' });
-    render(<DemoProvider><MemberDetailSections member={{ id: 'm', name: 'Member', phone: '', creditMinor: 0, membership: { planName: 'Mensual', startsOn: '2026-10-01', endsOn: '2026-10-31' } }} now="2026-10-08T12:00:00-06:00"
+  it('shows the stored note read-only and paid membership history only', () => {
+    render(<MemberDetailSections liveNotes="Llamar para renovar" member={{ id: 'm', name: 'Member', phone: '', creditMinor: 0, membership: { planName: 'Mensual', startsOn: '2026-10-01', endsOn: '2026-10-31' } }} now="2026-10-08T12:00:00-06:00"
       gloves={[]} gloveRentals={[]} lockers={[]} lockerRentals={[]} payments={[
         { id: 'paid', memberId: 'm', planId: 'p', planName: 'Mensual', amountMinor: 100, method: 'cash', status: 'paid', recordedAt: '2026-10-01T12:00:00-06:00', shiftId: 's', effectiveDates: null },
         { id: 'pending', memberId: 'm', planId: 'p', planName: 'Pendiente', amountMinor: 100, method: 'cash', status: 'pending', recordedAt: '2026-09-01T12:00:00-06:00', shiftId: 's', effectiveDates: null },
-      ]} supplementSales={[]} /></DemoProvider>);
+      ]} supplementSales={[]} />);
     expect(screen.getAllByRole('row', { name: /Mensual/ })[0]).toBeVisible();
-    await userEvent.click(screen.getByRole('button', { name: '+ Agregar nota' }));
+    expect(screen.getByText('Llamar para renovar')).toBeVisible();
+    expect(screen.queryByRole('button', { name: '+ Agregar nota' })).not.toBeInTheDocument();
+  });
+
+  it('saves counter notes only through the live note callback', async () => {
+    const onAddLiveNote = vi.fn().mockResolvedValue(undefined);
+    render(<MemberCounterView member={{ id: 'm', name: 'Member', phone: '', creditMinor: 0, membership: null }} now="2026-10-08T12:00:00-06:00"
+      liveNotesList={[]} onAddLiveNote={onAddLiveNote} />);
+    await userEvent.click(screen.getByRole('button', { name: /Agregar nota/ }));
     await userEvent.type(screen.getByLabelText('Nueva nota'), 'Llamar para renovar');
     await userEvent.click(screen.getByRole('button', { name: 'Guardar nota' }));
-    expect(screen.getByText('Llamar para renovar')).toBeVisible();
-    expect(screen.getByText('Valeria M.')).toBeVisible();
-    setSelectedStaff(null);
-  }, 12000);
+    expect(onAddLiveNote).toHaveBeenCalledWith('Llamar para renovar');
+  });
 
   it('highlights only the authoritative current membership row and keeps same-plan payments as history', () => {
-    render(<DemoProvider><MemberDetailSections member={{ id: 'm', name: 'Member', phone: '', creditMinor: 0, membership: { planName: 'Mensual', startsOn: '2026-10-01', endsOn: '2026-10-31' } }} now="2026-10-08T12:00:00-06:00"
-      gloves={[]} gloveRentals={[]} lockers={[]} lockerRentals={[]} payments={[{ id: 'same-name', memberId: 'm', planId: 'p', planName: 'Mensual', amountMinor: 100, method: 'cash', status: 'paid', recordedAt: '2026-10-01T12:00:00-06:00', shiftId: 's', effectiveDates: null }]} supplementSales={[]} /></DemoProvider>);
+    render(<MemberDetailSections member={{ id: 'm', name: 'Member', phone: '', creditMinor: 0, membership: { planName: 'Mensual', startsOn: '2026-10-01', endsOn: '2026-10-31' } }} now="2026-10-08T12:00:00-06:00"
+      gloves={[]} gloveRentals={[]} lockers={[]} lockerRentals={[]} payments={[{ id: 'same-name', memberId: 'm', planId: 'p', planName: 'Mensual', amountMinor: 100, method: 'cash', status: 'paid', recordedAt: '2026-10-01T12:00:00-06:00', shiftId: 's', effectiveDates: null }]} supplementSales={[]} />);
     const rows = screen.getAllByRole('row', { name: /Mensual/ });
     expect(rows[0]).toHaveClass('membership-current-row');
     expect(rows[1]).not.toHaveClass('membership-current-row');
   });
 
   it('does not highlight a linked payment when current membership dates have expired', () => {
-    render(<DemoProvider><MemberDetailSections member={{ id: 'm', name: 'Member', phone: '', creditMinor: 0, lastPaymentId: 'linked', membership: { planName: 'Mensual', startsOn: '2026-01-01', endsOn: '2026-01-31' } }} now="2026-10-08T12:00:00-06:00"
-      gloves={[]} gloveRentals={[]} lockers={[]} lockerRentals={[]} payments={[{ id: 'linked', memberId: 'm', planId: 'p', planName: 'Mensual', amountMinor: 100, method: 'cash', status: 'paid', recordedAt: '2026-01-01T12:00:00-06:00', shiftId: 's', effectiveDates: null }]} supplementSales={[]} /></DemoProvider>);
+    render(<MemberDetailSections member={{ id: 'm', name: 'Member', phone: '', creditMinor: 0, lastPaymentId: 'linked', membership: { planName: 'Mensual', startsOn: '2026-01-01', endsOn: '2026-01-31' } }} now="2026-10-08T12:00:00-06:00"
+      gloves={[]} gloveRentals={[]} lockers={[]} lockerRentals={[]} payments={[{ id: 'linked', memberId: 'm', planId: 'p', planName: 'Mensual', amountMinor: 100, method: 'cash', status: 'paid', recordedAt: '2026-01-01T12:00:00-06:00', shiftId: 's', effectiveDates: null }]} supplementSales={[]} />);
     expect(screen.getAllByRole('row', { name: /Mensual/ })[0]).not.toHaveClass('membership-current-row');
   });
 
@@ -164,7 +167,7 @@ describe('member detail presentation', () => {
     const payment = { id: 'paid', memberId: 'm', planId: 'p', planName: 'Mensual', amountMinor: 100, method: 'cash' as const, status: 'paid' as const, recordedAt: '2026-10-01T12:00:00-06:00', shiftId: 's', effectiveDates: null };
     const props = { member, now: '2026-10-08T12:00:00-06:00', gloves: [], gloveRentals: [], lockers: [], lockerRentals: [], supplementSales: [] };
     const payments = [payment];
-    const view = render(<DemoProvider><MemberDetailSections {...props} payments={payments} /></DemoProvider>);
+    const view = render(<MemberDetailSections {...props} payments={payments} />);
     const membershipRegion = screen.getByRole('region', { name: 'Historial de membresías' });
     expect(within(membershipRegion).getByRole('row', { name: /Mensual/ })).toBeVisible();
 
@@ -172,14 +175,14 @@ describe('member detail presentation', () => {
     tableCallGuard.active = true;
     try {
       await act(async () => {
-        view.rerender(<DemoProvider><MemberDetailSections {...props} payments={payments} /></DemoProvider>);
+        view.rerender(<MemberDetailSections {...props} payments={payments} />);
         await Promise.resolve();
         await Promise.resolve();
       });
       expect(within(membershipRegion).getByRole('row', { name: /Mensual/ })).toBeVisible();
 
       await act(async () => {
-        view.rerender(<DemoProvider><MemberDetailSections {...props} member={{ ...member, id: 'other' }} payments={payments} /></DemoProvider>);
+        view.rerender(<MemberDetailSections {...props} member={{ ...member, id: 'other' }} payments={payments} />);
         await Promise.resolve();
         await Promise.resolve();
       });
@@ -192,7 +195,6 @@ describe('member detail presentation', () => {
 
   it('renders habits and preferences section with front-desk tips in reception role', () => {
     render(
-      <DemoProvider>
         <MemberDetailSections
           member={{ id: 'demo-001', name: 'Mariana López', phone: '5550000001', creditMinor: 0, membership: null }}
           now="2026-10-08T12:00:00-06:00"
@@ -204,18 +206,17 @@ describe('member detail presentation', () => {
           supplementSales={[]}
           role="RECEPTION"
         />
-      </DemoProvider>
     );
 
     expect(screen.getByText('Hábitos y preferencias de consumo')).toBeVisible();
     expect(screen.getByText('Sugerencia de mostrador')).toBeVisible();
-    expect(screen.getByText(/Ofrecer su batido habitual/)).toBeVisible();
+    expect(screen.getByText(/Socio regular; mantener trato cálido/)).toBeVisible();
+    expect(screen.queryByText(/Ofrecer su batido habitual/)).not.toBeInTheDocument();
     expect(screen.queryByText('Ticket promedio mostrador')).not.toBeInTheDocument();
   });
 
   it('renders habits section with commercial and financial breakdown in owner role', () => {
     render(
-      <DemoProvider>
         <MemberDetailSections
           member={{ id: 'demo-active', name: 'Alex Morgan', phone: '5550000003', creditMinor: 0, membership: null }}
           now="2026-10-08T12:00:00-06:00"
@@ -227,7 +228,6 @@ describe('member detail presentation', () => {
           supplementSales={[]}
           role="OWNER"
         />
-      </DemoProvider>
     );
 
     expect(screen.getByText('Hábitos y preferencias de consumo')).toBeVisible();
@@ -312,7 +312,6 @@ describe('member reload contract consumption (P2.4)', () => {
 
   it('renders reloadable membership periods and class sample entitlements in native views', () => {
     const { unmount } = render(
-      <DemoProvider>
         <MemberDetailSections
           member={dummyMember}
           now="2026-10-23T12:00:00-06:00"
@@ -324,7 +323,6 @@ describe('member reload contract consumption (P2.4)', () => {
           supplementSales={[]}
           reloadState={baseReloadResponse}
         />
-      </DemoProvider>
     );
 
     expect(screen.queryByText('Estado sincronizado del socio')).not.toBeInTheDocument();
@@ -338,13 +336,11 @@ describe('member reload contract consumption (P2.4)', () => {
     unmount();
 
     render(
-      <DemoProvider>
         <MemberCounterView
           member={dummyMember}
           now="2026-10-23T12:00:00-06:00"
           reloadState={baseReloadResponse}
         />
-      </DemoProvider>
     );
 
     expect(screen.queryByText('Estado sincronizado del socio')).not.toBeInTheDocument();
@@ -365,14 +361,12 @@ describe('member reload contract consumption (P2.4)', () => {
     };
 
     render(
-      <DemoProvider>
         <MemberCounterView
           member={dummyMember}
           now="2026-10-23T12:00:00-06:00"
           role="RECEPTION"
           reloadState={receptionistReloadResponse}
         />
-      </DemoProvider>
     );
 
     expect(screen.queryByText('Estado sincronizado del socio')).not.toBeInTheDocument();
@@ -405,14 +399,12 @@ describe('member reload contract consumption (P2.4)', () => {
     };
 
     render(
-      <DemoProvider>
         <MemberCounterView
           member={dummyMember}
           now="2026-10-23T12:00:00-06:00"
           role="OWNER"
           reloadState={adminReloadResponse}
         />
-      </DemoProvider>
     );
 
     expect(screen.queryByText('Estado sincronizado del socio')).not.toBeInTheDocument();
@@ -442,14 +434,12 @@ describe('member reload contract consumption (P2.4)', () => {
     };
 
     render(
-      <DemoProvider>
         <MemberCounterView
           member={dummyMember}
           now="2026-10-23T12:00:00-06:00"
           role="RECEPTION"
           summary={summaryData}
         />
-      </DemoProvider>
     );
 
     expect(screen.getByText(/Identificador 14/)).toBeVisible();
@@ -489,7 +479,6 @@ describe('member reload contract consumption (P2.4)', () => {
     };
 
     render(
-      <DemoProvider>
         <MemberCounterView
           member={dummyMember}
           now="2026-10-23T12:00:00-06:00"
@@ -498,7 +487,6 @@ describe('member reload contract consumption (P2.4)', () => {
           onOpenLockerModal={onOpenLockerModal}
           onOpenGloveModal={onOpenGloveModal}
         />
-      </DemoProvider>
     );
 
     const renewLockerBtn = screen.getByRole('button', { name: 'Renovar' });

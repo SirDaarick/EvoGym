@@ -170,7 +170,7 @@ export function getMemberAnalytics(
       const endsOn = member.membership?.endsOn;
       if (endsOn) {
         const daysToExpiry = Math.round((new Date(endsOn + 'T00:00:00Z').getTime() - refTime) / (1000 * 60 * 60 * 24));
-        if (daysToExpiry <= 7 || member.demoScenario === 'expiry-today') {
+        if (daysToExpiry <= 7) {
           expiringSoonCount++;
         }
       }
@@ -427,33 +427,6 @@ export function getMemberAnalytics(
   };
 }
 
-const DEFAULT_MEMBER_PROFILES: Record<
-  string,
-  {
-    favs: { name: string; units: number; spendMinor: Money }[];
-    rec: string;
-    weekly: number;
-  }
-> = {
-  'demo-001': {
-    favs: [
-      { name: 'Proteína Whey (Chocolate)', units: 4, spendMinor: 14000 },
-      { name: 'Agua Natural 1L', units: 6, spendMinor: 12000 },
-    ],
-    rec: 'Socia comprometida. Ofrecer su batido habitual de chocolate al concluir su rutina.',
-    weekly: 3.5,
-  },
-  'demo-active': {
-    favs: [
-      { name: 'Proteína Whey (Vainilla)', units: 8, spendMinor: 28000 },
-      { name: 'Pre-Entreno Nitro', units: 4, spendMinor: 12000 },
-      { name: 'Barra Energética', units: 3, spendMinor: 10500 },
-    ],
-    rec: 'Atleta de alta constancia. Sugerir combos de suplementación para maximizar recuperación.',
-    weekly: 4.2,
-  },
-};
-
 /**
  * Computes individual habits, attendance rhythm and favorite retail products
  * for a specific member to enhance customer service and personal recommendations.
@@ -465,43 +438,32 @@ export function getMemberHabits(
   sales: Sale[] = [],
   _referenceDate = '2026-10-08'
 ): MemberHabitsProfile {
-  const defaultProfile = DEFAULT_MEMBER_PROFILES[memberId];
-
   // Member's attendance count
   const memberVisits = visits.filter(v => v.memberId === memberId);
   const monthlyVisits =
     memberVisits.length > 0
       ? memberVisits.length
-      : defaultProfile
-        ? Math.round(defaultProfile.weekly * 4)
-        : 8;
+      : 8;
   const weeklyVisits =
     memberVisits.length > 0
       ? Number((monthlyVisits / 4).toFixed(1))
-      : defaultProfile
-        ? defaultProfile.weekly
-        : 2.0;
+      : 2.0;
 
   let engagementLevel: 'high' | 'medium' | 'low' = 'medium';
   let engagementLabel = 'Frecuencia moderada (2–3 días/sem)';
   let serviceRecommendation =
-    defaultProfile?.rec ||
     'Socio regular; mantener trato cálido y sugerir hidratación o suplemento.';
 
   if (weeklyVisits >= 3.5) {
     engagementLevel = 'high';
     engagementLabel = 'Alta constancia (≥4 días/sem)';
-    if (!defaultProfile) {
-      serviceRecommendation =
-        'Atleta altamente comprometido. Ideal para ofrecer promociones trimestrales o combos de suplementación.';
-    }
+    serviceRecommendation =
+      'Atleta altamente comprometido. Ideal para ofrecer promociones trimestrales o combos de suplementación.';
   } else if (weeklyVisits < 2) {
     engagementLevel = 'low';
     engagementLabel = 'Baja frecuencia (<2 días/sem · Riesgo)';
-    if (!defaultProfile) {
-      serviceRecommendation =
-        'Socio con riesgo de abandono. Recepción debe animar su regreso y consultar cómo va con sus objetivos.';
-    }
+    serviceRecommendation =
+      'Socio con riesgo de abandono. Recepción debe animar su regreso y consultar cómo va con sus objetivos.';
   }
 
   // Favorite items bought by this member
@@ -527,7 +489,7 @@ export function getMemberHabits(
     }
   }
 
-  let favoriteProducts = Object.entries(itemCounts)
+  const favoriteProducts = Object.entries(itemCounts)
     .map(([name, data]) => ({
       name,
       units: data.units,
@@ -536,18 +498,10 @@ export function getMemberHabits(
     .sort((a, b) => b.units - a.units)
     .slice(0, 3);
 
-  if (favoriteProducts.length === 0 && defaultProfile) {
-    favoriteProducts = defaultProfile.favs;
-  }
-
   const totalRetailSpendMinor = favoriteProducts.reduce((acc, p) => acc + p.spendMinor, 0);
   const totalUnits = favoriteProducts.reduce((acc, p) => acc + p.units, 0);
   const averageTicketMinor =
-    totalUnits > 0
-      ? Math.round(totalRetailSpendMinor / totalUnits)
-      : defaultProfile
-        ? Math.round(totalRetailSpendMinor / totalUnits)
-        : 0;
+    totalUnits > 0 ? Math.round(totalRetailSpendMinor / totalUnits) : 0;
 
   return {
     weeklyVisits,

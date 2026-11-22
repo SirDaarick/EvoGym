@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import { INITIAL_STAFF, type StaffProfile } from '../../domain/staff';
-import { setDefaultStaffSource } from '../../demo/expenseReportSelector';
 
 export { INITIAL_STAFF };
 export type { StaffProfile };
@@ -21,8 +20,6 @@ const listeners = new Set<(staff: StaffProfile[]) => void>();
 export function getStaffList(): StaffProfile[] {
   return currentStaff;
 }
-
-setDefaultStaffSource(getStaffList);
 
 export function subscribeStaff(listener: (staff: StaffProfile[]) => void) {
   listeners.add(listener);

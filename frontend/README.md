@@ -47,10 +47,9 @@ Estructurado siguiendo principios de **Screaming / Modular Architecture**:
 src/
 ├── app/                  # Shell principal, navegación lateral colapsable, enrutamiento
 ├── domain/               # Modelos y contratos de negocio fuertemente tipados
-├── demo/                 # Adaptadores de datos de prueba y lógica desacoplada (listo para Backend)
 ├── features/             # Módulos por dominio de negocio
 │   ├── attendance/       # Registro y calendario de asistencias con TanStack Charts
-│   ├── catalog/          # Catálogo interactivo de componentes compartidos y React Bits
+│   ├── catalog/react-bits/ # Componentes React Bits usados por las pantallas
 │   ├── inventory/        # Catálogo y control de existencias en recepción
 │   ├── members/          # Directorio de socios, registro y ficha de detalle con TanStack Table
 │   ├── owner/            # Portal administrativo (KPIs, historial, inventario analítico, planes)
@@ -84,7 +83,7 @@ src/
 - **Indicadores consistentes:** Afluencia, Turnos, Historial, Planes y Gimi comparten tarjetas accesibles y adaptables al ancho de pantalla. En el historial real el contador indica movimientos cargados, no un total global mientras queden páginas disponibles.
 - **Resumen de cajas:** con varias cajas activas autorizadas, Turno del propietario muestra el estado y los importes de su turno actual, con acceso al detalle y regreso al resumen. Con una sola caja abre directamente el detalle. Las cajas sin turno y los errores de consulta no se presentan como importes cero; «Actualizar resumen» vuelve a consultar los turnos de las cajas mostradas. El flujo de Recepción no cambia.
 - **Equipo conectado a la API:** selecciona una sucursal y usa «Nuevo recepcionista» para guardar nombre y puesto. Desde «Editar» puedes configurar sueldo, horario y vincular una cuenta existente. Crear el perfil no crea una cuenta de acceso ni un PIN; si el servidor rechaza el nombre duplicado, el formulario conserva los datos.
-- **Directorio real de socios:** muestra el estado de membresía y las fechas de vencimiento del servidor. No anuncia métricas de retención que la API no proporciona a esta vista; los análisis locales permanecen limitados al modo de demostración.
+- **Directorio real de socios:** muestra el estado de membresía y las fechas de vencimiento del servidor. No anuncia métricas de retención que la API no proporciona a esta vista.
 
 ### 4. Menú Lateral Ergonómico
 - Barra lateral compacta por defecto (76px) para maximizar el área de trabajo.
@@ -122,17 +121,11 @@ npm run preview
 
 ---
 
-## 🔌 Preparación para Integración con Backend
+## 🔌 Conexión con el backend
 
-El frontend mantiene todas las operaciones de datos abstraídas a través de contratos tipados en `src/domain/models.ts` y operaciones puras en `src/demo/`. Para conectar una API REST o GraphQL:
-1. Reemplazar los métodos de `DemoProvider` por clientes HTTP (Axios / Fetch / TanStack Query).
-2. Los modelos de datos (`Member`, `Sale`, `Shift`, `Product`, `StockMovement`) ya están normalizados y listos para mapearse contra las entidades de la base de datos.
-# Live reception (operational mode)
+Todas las pantallas leen y escriben a través de la API; no hay modo demo ni datos locales de ejemplo.
 
-The existing application remains in its local demo mode. Live reception is a separate route at `/reception/live`; it never substitutes demo records or IDs for backend records.
-
-Set `VITE_API_BASE_URL` to the backend HTTP(S) origin and `VITE_BRANCH_ID` to the real branch UUID in the frontend environment. The route fails closed when either setting is absent or invalid. Sign in with a backend staff login and PIN; the opaque bearer token is kept only in tab-scoped `sessionStorage` and is cleared by signing out. Do not put credentials or tokens in this file or another Vite environment value.
+Set `VITE_API_BASE_URL` to the backend HTTP(S) origin and `VITE_BRANCH_ID` to the real branch UUID in the frontend environment. The app fails closed when either setting is absent or invalid. Sign in with a backend staff login and PIN; the opaque bearer token is kept only in tab-scoped `sessionStorage` and is cleared by signing out. Do not put credentials or tokens in this file or another Vite environment value.
 
 For browser requests to work, the backend operator must also configure `EVOGYM_CORS_ALLOWED_ORIGINS` with this frontend's exact origin (scheme, host, and optional port; no path). An unset allowlist deliberately disables cross-origin access. Never use a wildcard; backend CORS permits only `GET`/`POST` and the `Authorization`/`Content-Type` headers, without cookies.
 
-Search uses authenticated `GET /api/v1/members` and selecting a result fetches its detail from `GET /api/v1/members/{id}`. A positive `pending_balance_minor` is shown as an accessible warning and does not block entry. Use **Actualizar saldo** after a repayment; a zero balance clears the warning. This surface does not collect payments or implement transfer-review rules.
