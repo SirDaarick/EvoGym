@@ -1,7 +1,7 @@
-import type { AttendanceVisit, Member, Money, Sale, SupplementSale } from '../domain/models';
-import { classifyPlanCategory } from '../domain/plans';
+import type { AttendanceVisit, Member, Money, Sale, SupplementSale } from './models';
+import { classifyPlanCategory } from './plans';
 export { classifyPlanCategory };
-import { memberStatus } from './memberStatus';
+import { memberStatus } from './membership';
 
 export interface PlanCategorySlice {
   key: string;

@@ -10,7 +10,7 @@ import type { MemberPurchasePage, MemberReloadResponse, MemberSummary } from '..
 import type { AuthenticatedRequest } from '../../api/membershipCheckoutApi';
 import type { MemberNoteDTO } from '../../api/membersApi';
 import { addMemberNote } from '../../demo/memberNotes';
-import { getMemberHabits } from '../../demo/memberAnalyticsSelector';
+import { getMemberHabits } from '../../domain/memberAnalytics';
 import { useDemo } from '../../demo/DemoProvider';
 
 function useOptionalDemo() {

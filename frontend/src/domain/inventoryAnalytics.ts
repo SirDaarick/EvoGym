@@ -1,9 +1,15 @@
-import type { DemoState, Money, Product, Sale, StockMovement } from '../domain/models';
+import type { DemoState, Money, Product, Sale, StockMovement } from './models';
 import { formatMoney } from '../shared/formatters/money';
 import { localDateKey } from '../shared/formatters/date';
 export { formatMoney, localDateKey };
-import type { Transaction } from './operations';
-import { expectedStock } from './inventoryOperations';
+interface Transaction<T> { state: DemoState; result: T }
+
+function expectedStock(state: DemoState, productId: string): number {
+  const product = state.products.find(item => item.id === productId);
+  const movements = state.stockMovements.filter(item => item.productId === productId);
+  const total = (kind: 'restock' | 'sale' | 'waste') => movements.filter(item => item.kind === kind).reduce((sum, item) => sum + item.quantity, 0);
+  return (product?.openingQuantity ?? 0) + total('restock') - total('sale') - total('waste');
+}
 
 export type InventoryPeriod = 'today' | 'week' | 'month' | 'all' | 'shift';
 

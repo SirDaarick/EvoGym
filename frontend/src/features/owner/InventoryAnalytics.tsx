@@ -30,7 +30,7 @@ import {
   type InventoryPeriod,
   type ProductAnalyticsRow,
   type TopSellerItem,
-} from '../../demo/inventoryAnalyticsSelector';
+} from '../../domain/inventoryAnalytics';
 import {
   createCatalogProduct,
   listBranches,

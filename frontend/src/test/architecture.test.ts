@@ -10,16 +10,15 @@ const ALLOWED_DEMO_IMPORTS: Record<string, string[]> = {
   'features/gimi/GimiChatWidget.tsx': ['DemoProvider', 'adapter'],
   'features/gimi/GimiDashboard.tsx': ['DemoProvider'],
   'features/inventory/DemoReceptionInventory.tsx': ['DemoProvider', 'inventoryOperations'],
-  'features/members/MemberDetail.tsx': ['DemoProvider', 'memberAnalyticsSelector', 'memberNotes'],
+  'features/members/MemberDetail.tsx': ['DemoProvider', 'memberNotes'],
   'features/members/Members.tsx': ['DemoProvider', 'attendanceOperations', 'operations'],
   'features/members/NewMemberRegistration.tsx': ['DemoProvider', 'newMemberRegistration', 'plans'],
   'features/owner/AlertCenter.tsx': ['DemoProvider', 'alertCenterSelector'],
   'features/owner/AttendanceAnalytics.tsx': ['DemoProvider', 'adapter', 'attendanceAnalyticsSelector'],
   'features/owner/ExpenseReport.tsx': ['DemoProvider', 'adapter', 'expenseReportSelector', 'financeReportSelector', 'fixedCostsStore'],
   'features/owner/History.tsx': ['DemoProvider', 'ownerOperations'],
-  'features/owner/InventoryAnalytics.tsx': ['DemoProvider', 'adapter', 'inventoryAnalyticsSelector'],
-  'features/owner/Overview.tsx': ['DemoProvider', 'alertCenterSelector', 'attendanceAnalyticsSelector', 'inventoryAnalyticsSelector', 'memberAnalyticsSelector', 'ownerOperations'],
-  'features/owner/OwnerMemberAnalytics.tsx': ['memberAnalyticsSelector'],
+  'features/owner/InventoryAnalytics.tsx': ['DemoProvider', 'adapter'],
+  'features/owner/Overview.tsx': ['DemoProvider', 'alertCenterSelector', 'attendanceAnalyticsSelector', 'ownerOperations'],
   'features/owner/PlanCatalog.tsx': ['DemoProvider', 'plans'],
   'features/owner/finance/BudgetView.tsx': ['expenseReportSelector', 'fixedCostsStore'],
   'features/owner/finance/ExpensesView.tsx': ['expenseReportSelector'],
@@ -36,7 +35,7 @@ const ALLOWED_DEMO_IMPORTS: Record<string, string[]> = {
   'features/shifts/ShiftOpenModal.tsx': ['inventoryOperations'],
   'features/shifts/Shifts.tsx': ['DemoProvider', 'shiftDashboard', 'shiftOperations'],
   'features/staff/DevicePairingView.tsx': ['adapter'],
-  'features/staff/staffStore.ts': ['adapter', 'expenseReportSelector'],
+  'features/staff/staffStore.ts': ['expenseReportSelector'],
 };
 
 // Raw sources of every module under src/ (keys look like '/src/domain/plans.ts').

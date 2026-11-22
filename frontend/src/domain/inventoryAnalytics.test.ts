@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import type { DemoState, Product, Sale } from '../domain/models';
+import type { DemoState, Product, Sale } from './models';
 import {
   createProduct,
   getInventoryAnalytics,
   toggleProductActive,
   updateProduct,
   type InventoryPeriod,
-} from './inventoryAnalyticsSelector';
+} from './inventoryAnalytics';
 
 function createMockState(overrides?: Partial<DemoState>): DemoState {
   const products: Product[] = [

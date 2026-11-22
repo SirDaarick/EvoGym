@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import type { Member } from '../domain/models';
+import type { Member } from './models';
 import {
   classifyPlanCategory,
   getMemberAnalytics,
-} from './memberAnalyticsSelector';
+} from './memberAnalytics';
 
 describe('memberAnalyticsSelector', () => {
   it('handles empty members array gracefully without NaN or errors', () => {

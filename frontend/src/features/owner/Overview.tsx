@@ -15,8 +15,8 @@ import {
 import { useDemo } from '../../demo/DemoProvider';
 import { defaultPeriod, ownerSummary } from '../../demo/ownerOperations';
 import { getAttendanceAnalytics } from '../../demo/attendanceAnalyticsSelector';
-import { getMemberAnalytics } from '../../demo/memberAnalyticsSelector';
-import { getInventoryAnalytics } from '../../demo/inventoryAnalyticsSelector';
+import { getMemberAnalytics } from '../../domain/memberAnalytics';
+import { getInventoryAnalytics } from '../../domain/inventoryAnalytics';
 import { getOperationalAlerts } from '../../demo/alertCenterSelector';
 import { getStoredConversations } from '../gimi/gimiStore';
 import type { DemoState } from '../../domain/models';
