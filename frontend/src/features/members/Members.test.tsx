@@ -661,7 +661,7 @@ describe('member workflow', () => {
       expect(await screen.findByRole('status', { name: 'Resultado de asistencia' })).toHaveTextContent('Entrada registrada.');
       unmountRecep();
 
-      // 2. OWNER: Zero DemoProvider mounted, /notes requested and displayed, can post new note
+      // 2. OWNER: /notes requested and displayed, can post new note
       requestedPaths.length = 0;
       render(
         <MemoryRouter initialEntries={[`/owner/members/${fixtureMember.id}`]}>

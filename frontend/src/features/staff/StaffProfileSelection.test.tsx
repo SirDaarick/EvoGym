@@ -162,7 +162,7 @@ describe('live StaffProfileSelection', () => {
     renderSelector(fetchImpl);
     expect(await screen.findByRole('heading', { name: 'Inicia sesión' })).toBeInTheDocument();
     expect(screen.queryByText(/No hay perfiles disponibles/)).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Modo Demo/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Modo Demo\b/ })).not.toBeInTheDocument();
   });
 
   it('shows Admin an unlinked roster card as disabled discovery, never as a PIN entry', async () => {

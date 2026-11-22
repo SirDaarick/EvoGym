@@ -9,17 +9,7 @@ import type { AttendanceVisit, GloveItem, GloveRentalRecord, LockerItem, LockerR
 import type { MemberPurchasePage, MemberReloadResponse, MemberSummary } from '../../api/memberReadsApi';
 import type { AuthenticatedRequest } from '../../api/membershipCheckoutApi';
 import type { MemberNoteDTO } from '../../api/membersApi';
-import { addMemberNote } from '../../demo/memberNotes';
 import { getMemberHabits } from '../../domain/memberAnalytics';
-import { useDemo } from '../../demo/DemoProvider';
-
-function useOptionalDemo() {
-  try {
-    return useDemo();
-  } catch {
-    return null;
-  }
-}
 import { getSelectedStaff } from '../staff/staffStore';
 import { getMemberStatusInfo, rentalStatus } from './memberDetailUtils';
 import { Badge, Button, EmptyState, Panel, TableRegion } from '../../shared/ui';
@@ -112,71 +102,6 @@ function RecordAttendanceCalendar({ memberId, now, visits, request }: { memberId
       </div>}
     </>}
   </div>;
-}
-
-function MemberNotes({ member, now }: { member: Member; now: string }) {
-  const demo = useOptionalDemo();
-  const selectedStaff = getSelectedStaff();
-  const activeStaff = selectedStaff || { id: 'recep-1', name: 'Valeria M.' };
-  const [noteBody, setNoteBody] = useState('');
-  const [isAddingNote, setIsAddingNote] = useState(false);
-  const notes = (demo?.state.memberNotes ?? []).filter(note => note.memberId === member.id);
-
-  return (
-    <Panel>
-      <div className="member-notes-header">
-        <div className="member-notes-title-wrap">
-          <h2>Nota</h2>
-          <span className="member-notes-counter" aria-label={`${notes.length} notas`}>
-            {notes.length}
-          </span>
-        </div>
-        <Button variant="secondary" className="member-notes-toggle-btn" onClick={() => setIsAddingNote(prev => !prev)}>
-          {isAddingNote ? 'Cancelar' : '+ Agregar nota'}
-        </Button>
-      </div>
-      {isAddingNote && (
-        <form className="member-note-form" onSubmit={event => {
-          event.preventDefault();
-          if (!noteBody.trim()) return;
-          const note = { memberId: member.id, body: noteBody.trim(), authorId: activeStaff.id, authorName: activeStaff.name, createdAt: now };
-          demo?.update(current => ({ ...current, memberNotes: addMemberNote(current.memberNotes ?? [], note) }));
-          setNoteBody('');
-          setIsAddingNote(false);
-        }}>
-          <div className="member-note-author-info">
-            Registrando como: <strong>{activeStaff.name}</strong>
-          </div>
-          <textarea id="member-note" aria-label="Nueva nota" value={noteBody} onChange={event => setNoteBody(event.target.value)} maxLength={1000} placeholder="Escribe la nota para el socio..." />
-          <p className="muted">Las notas se guardan solo en el estado en memoria.</p>
-          <div className="flow">
-            <Button type="submit" disabled={!noteBody.trim()}>Guardar nota</Button>
-            <Button type="button" variant="secondary" onClick={() => { setNoteBody(''); setIsAddingNote(false); }}>Cancelar</Button>
-          </div>
-        </form>
-      )}
-      {notes.length ? (
-        <div className="member-notes-list">
-          {notes.map(note => (
-            <article key={note.id} className="member-note-card">
-              <div className="member-note-header">
-                <div className="member-note-author">
-                  <span className="member-note-author-avatar" aria-hidden="true">
-                    {note.authorName.slice(0, 2).toUpperCase()}
-                  </span>
-                  <strong>{note.id === 'sample-note-demo-001' ? `${note.authorName}` : note.authorName}</strong>
-                </div>
-                <time dateTime={note.createdAt}>
-                  {new Intl.DateTimeFormat('es-MX', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Mexico_City' }).format(new Date(note.createdAt))}
-                </time>
-              </div>
-              <p className="member-note-body">{note.body}</p>
-            </article>
-          ))}
-        </div>
-      ) : <EmptyState title="Sin notas registradas">Todavía no hay notas para este socio.</EmptyState>}
-    </Panel>
-  );
 }
 
 function LiveAdminNotes({
@@ -649,7 +574,7 @@ export function MemberDetailSections({
               error={noteError}
             />
           ) : (
-            <MemberNotes member={member} now={now} />
+            <ReadOnlyMemberNotes note={liveNotes ?? null} />
           )}
         </div>
       </div>
@@ -846,7 +771,6 @@ export function MemberCounterView({
   onOpenLockerModal?: (options?: { action?: 'assign' | 'renew'; lockerId?: string }) => void;
   onOpenGloveModal?: (options?: { action?: 'rent' | 'return'; gloveId?: string }) => void;
 }) {
-  const demo = useOptionalDemo();
   const selectedStaff = getSelectedStaff();
   const activeStaff = selectedStaff || { id: 'recep-1', name: 'Valeria M.' };
   const [noteBody, setNoteBody] = useState('');
@@ -864,7 +788,7 @@ export function MemberCounterView({
     }));
   }, [liveNotesList, summary?.latest_note]);
 
-  const allNotes = liveNoteItems ?? (demo?.state.memberNotes ?? []).filter(note => note.memberId === member.id);
+  const allNotes = liveNoteItems ?? [];
   const latestNote = allNotes[0] ?? (summary?.latest_note?.body ? {
     id: summary.latest_note.id,
     memberId: member.id,
@@ -888,7 +812,7 @@ export function MemberCounterView({
   );
   const hasPendingBalance = pendingPayments.length > 0 || pendingRentals.length > 0;
   const isExpired = statusInfo.status === 'expired' || statusInfo.status === 'inactive';
-  const isExpiryToday = statusInfo.provisional || member.demoScenario === 'expiry-today';
+  const isExpiryToday = statusInfo.provisional;
 
   const activePeriod = reloadState?.active_periods?.find(period => period.is_current) ?? reloadState?.active_periods?.[0];
   const isAdmin = role === 'OWNER' || role === 'ADMIN';
@@ -958,30 +882,13 @@ export function MemberCounterView({
   const handleSaveNote = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!noteBody.trim() || noteSubmitting) return;
-    if (onAddLiveNote) {
-      try {
-        await onAddLiveNote(noteBody.trim());
-        setNoteBody('');
-        setIsAddingNote(false);
-      } catch {
-        // Handled by noteError prop
-      }
-      return;
-    }
-    if (demo) {
-      const newNote = {
-        memberId: member.id,
-        body: noteBody.trim(),
-        authorId: activeStaff.id,
-        authorName: activeStaff.name,
-        createdAt: now,
-      };
-      demo.update(current => ({
-        ...current,
-        memberNotes: addMemberNote(current.memberNotes ?? [], newNote),
-      }));
+    if (!onAddLiveNote) return;
+    try {
+      await onAddLiveNote(noteBody.trim());
       setNoteBody('');
       setIsAddingNote(false);
+    } catch {
+      // Handled by noteError prop
     }
   };
 

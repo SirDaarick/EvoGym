@@ -16,7 +16,7 @@ export function OperationalLogin({ onAuthenticated }: { onAuthenticated: () => v
   }
   return <main className="panel" style={{ maxWidth: 520, margin: '3rem auto', padding: '2rem' }}>
     <h1>Recepción operativa</h1>
-    <p>Acceso al backend en vivo. Esta pantalla no utiliza datos de demostración.</p>
+    <p>Acceso al backend en vivo.</p>
     <form onSubmit={submit}>
       <label htmlFor="operational-login">Usuario</label>
       <input id="operational-login" autoComplete="username" value={login} onChange={event => setLogin(event.target.value)} required />
