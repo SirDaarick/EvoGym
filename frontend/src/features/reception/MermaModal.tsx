@@ -6,8 +6,6 @@ import {
   type AuthenticatedRequest,
   type StockMovementItem,
 } from '../../api/inventoryApi';
-import { expectedStock } from '../../demo/inventoryOperations';
-import type { DemoState, Product } from '../../domain/models';
 import { Dialog } from '../../shared/components/ui';
 import { Button, FormField, Notice } from '../../shared/ui';
 
@@ -19,11 +17,6 @@ function TrashIcon() {
       <line x1="14" y1="11" x2="14" y2="17" />
     </svg>
   );
-}
-
-export interface WasteItem {
-  product: Product;
-  quantity: number;
 }
 
 export interface LiveWasteItem {
@@ -38,76 +31,21 @@ export interface LiveWasteItem {
 export interface MermaModalProps {
   isOpen: boolean;
   onClose: () => void;
-  products?: Product[];
-  items?: WasteItem[];
-  selectedProductId?: string;
-  state?: DemoState;
-  onConfirmWaste?: (
-    itemsOrProductId: WasteItem[] | string,
-    quantityOrReason?: number | string,
-    maybeReason?: string
-  ) => { status: 'ok' } | { status: 'error'; message: string };
-  apiRequest?: AuthenticatedRequest;
-  branchId?: string;
-  liveItems?: LiveWasteItem[];
+  apiRequest: AuthenticatedRequest;
+  branchId: string;
+  liveItems: LiveWasteItem[];
   onSuccess?: (result: { totalUnits: number; items: StockMovementItem[]; message: string }) => void;
 }
 
-interface DraftWasteItem {
-  productId: string;
-  name: string;
-  priceMinor: number;
-  costMinor: number;
-  availableStock: number;
-  quantity: number;
-  demoProduct?: Product;
-}
-
-function buildInitialDrafts(props: MermaModalProps): DraftWasteItem[] {
-  const { apiRequest, branchId, liveItems, items = [], products = [], selectedProductId, state } = props;
-  if (apiRequest && branchId) {
-    return (liveItems ?? [])
-      .filter(item => item.quantity > 0)
-      .map(item => ({ ...item }));
-  }
-
-  const demoStock = (id: string) => (state ? expectedStock(state, id) : 0);
-  if (items.length > 0) {
-    return items.map(item => ({
-      productId: item.product.id,
-      name: item.product.name,
-      priceMinor: item.product.priceMinor,
-      costMinor: item.product.costMinor ?? 0,
-      availableStock: demoStock(item.product.id),
-      quantity: item.quantity,
-      demoProduct: item.product,
-    }));
-  }
-
-  const fallbackProduct = selectedProductId
-    ? products.find(p => p.id === selectedProductId) ?? state?.products.find(p => p.id === selectedProductId)
-    : products[0];
-
-  if (!fallbackProduct) return [];
-  return [
-    {
-      productId: fallbackProduct.id,
-      name: fallbackProduct.name,
-      priceMinor: fallbackProduct.priceMinor,
-      costMinor: fallbackProduct.costMinor ?? 0,
-      availableStock: demoStock(fallbackProduct.id),
-      quantity: 1,
-      demoProduct: fallbackProduct,
-    },
-  ];
+function buildInitialDrafts(liveItems: LiveWasteItem[]): LiveWasteItem[] {
+  return liveItems.filter(item => item.quantity > 0).map(item => ({ ...item }));
 }
 
 export function MermaModal(props: MermaModalProps) {
-  const { isOpen, onClose, onConfirmWaste, apiRequest, branchId, onSuccess } = props;
-  const isLive = Boolean(apiRequest && branchId);
+  const { isOpen, onClose, apiRequest, branchId, liveItems, onSuccess } = props;
 
   const [step, setStep] = useState<1 | 2>(1);
-  const [draftItems, setDraftItems] = useState<DraftWasteItem[]>([]);
+  const [draftItems, setDraftItems] = useState<LiveWasteItem[]>([]);
   const [reason, setReason] = useState<string>('');
   const [errorMessage, setErrorMessage] = useState<string>('');
   const [reasonError, setReasonError] = useState<string>('');
@@ -124,7 +62,7 @@ export function MermaModal(props: MermaModalProps) {
   useEffect(() => {
     if (isOpen && !wasOpen.current) {
       setStep(1);
-      setDraftItems(buildInitialDrafts(props));
+      setDraftItems(buildInitialDrafts(liveItems));
       setReason('');
       setErrorMessage('');
       setReasonError('');
@@ -132,16 +70,7 @@ export function MermaModal(props: MermaModalProps) {
       pendingFingerprint.current = null;
     }
     wasOpen.current = isOpen;
-  }, [
-    isOpen,
-    props.apiRequest,
-    props.branchId,
-    props.liveItems,
-    props.items,
-    props.products,
-    props.selectedProductId,
-    props.state,
-  ]);
+  }, [isOpen, apiRequest, branchId, liveItems]);
 
   useEffect(() => {
     if (isOpen && step === 2) {
@@ -208,55 +137,40 @@ export function MermaModal(props: MermaModalProps) {
     }
     setReasonError('');
 
-    if (isLive && apiRequest && branchId) {
-      if (inFlight.current) return;
-      const payload = {
-        items: draftItems.map(item => ({ product_id: item.productId, quantity: item.quantity })),
-        reason: cleanReason,
-      };
-      const payloadFingerprint = JSON.stringify({ branchId, payload });
-      if (!pendingKey.current || pendingFingerprint.current !== payloadFingerprint) {
-        pendingKey.current = `waste-${Date.now().toString(36)}-${crypto.randomUUID().slice(0, 8)}`;
-        pendingFingerprint.current = payloadFingerprint;
-      }
-
-      inFlight.current = true;
-      setSubmitting(true);
-      setErrorMessage('');
-      try {
-        const res = await recordWasteBatch(apiRequest, branchId, payload, pendingKey.current);
-        pendingKey.current = null;
-        pendingFingerprint.current = null;
-        const successMessage = `Merma registrada: ${totalQuantity} unidad(es) descontada(s) del inventario.`;
-        onSuccess?.({ totalUnits: totalQuantity, items: res.items, message: successMessage });
-        onClose();
-      } catch (err) {
-        if (err instanceof InventoryApiError) {
-          if (err.status === 409) {
-            pendingKey.current = null;
-            pendingFingerprint.current = null;
-          }
-          setErrorMessage(err.message);
-        } else {
-          setErrorMessage('No se pudo confirmar si la merma se registró. Reintenta con los mismos datos.');
-        }
-      } finally {
-        inFlight.current = false;
-        setSubmitting(false);
-      }
-      return;
+    if (inFlight.current) return;
+    const payload = {
+      items: draftItems.map(item => ({ product_id: item.productId, quantity: item.quantity })),
+      reason: cleanReason,
+    };
+    const payloadFingerprint = JSON.stringify({ branchId, payload });
+    if (!pendingKey.current || pendingFingerprint.current !== payloadFingerprint) {
+      pendingKey.current = `waste-${Date.now().toString(36)}-${crypto.randomUUID().slice(0, 8)}`;
+      pendingFingerprint.current = payloadFingerprint;
     }
 
-    if (onConfirmWaste) {
-      const demoItems: WasteItem[] = draftItems
-        .filter((item): item is DraftWasteItem & { demoProduct: Product } => Boolean(item.demoProduct))
-        .map(item => ({ product: item.demoProduct, quantity: item.quantity }));
-      const result = onConfirmWaste(demoItems, cleanReason);
-      if (result.status === 'error') {
-        setErrorMessage(result.message);
+    inFlight.current = true;
+    setSubmitting(true);
+    setErrorMessage('');
+    try {
+      const res = await recordWasteBatch(apiRequest, branchId, payload, pendingKey.current);
+      pendingKey.current = null;
+      pendingFingerprint.current = null;
+      const successMessage = `Merma registrada: ${totalQuantity} unidad(es) descontada(s) del inventario.`;
+      onSuccess?.({ totalUnits: totalQuantity, items: res.items, message: successMessage });
+      onClose();
+    } catch (err) {
+      if (err instanceof InventoryApiError) {
+        if (err.status === 409) {
+          pendingKey.current = null;
+          pendingFingerprint.current = null;
+        }
+        setErrorMessage(err.message);
       } else {
-        onClose();
+        setErrorMessage('No se pudo confirmar si la merma se registró. Reintenta con los mismos datos.');
       }
+    } finally {
+      inFlight.current = false;
+      setSubmitting(false);
     }
   }
 
@@ -396,7 +310,7 @@ export function MermaModal(props: MermaModalProps) {
               {formatMoney(totalDisplayMinor)} MXN
             </strong>
           </div>
-          {!hasCostBasis && isLive && draftItems.length > 0 && (
+          {!hasCostBasis && draftItems.length > 0 && (
             <p className="muted merma-cost-note">
               Referencia a precio de venta (algunos productos no tienen costo base capturado).
             </p>

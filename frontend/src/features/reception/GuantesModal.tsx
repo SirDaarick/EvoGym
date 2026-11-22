@@ -29,7 +29,7 @@ import {
   type DepositEndErrors,
 } from './rentalPayments';
 
-/** Live-only: rentals are server-backed (no demo fallback). */
+/** Rentals are server-backed. */
 export interface GuantesModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -650,7 +650,6 @@ export function GuantesModal({
                   confirmActionLabel="Confirmar cobro y entregar"
                   step1ActionLabel={`Proceder al cobro · ${formatMoney(selectedGlove.priceMinor)} MXN →`}
                   step1ActionDisabled={!assignedMemberId}
-                  useLiveCardIntent
                   hasOpenShift={hasOpenShift}
                   statusMessage={depositNotice(depositMinor)}
                   statusType="warning"

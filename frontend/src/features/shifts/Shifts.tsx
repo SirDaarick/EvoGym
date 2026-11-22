@@ -13,9 +13,6 @@ import { HugeiconsIcon } from '@hugeicons/react';
 import { Cash01Icon, ChartBarBigIcon, CreditCardIcon, PackageIcon } from '@hugeicons/core-free-icons';
 import type { Role, ShiftWindow } from '../../domain/models';
 import { rolePath } from '../../app/navigation';
-import { useDemo } from '../../demo/DemoProvider';
-import { openShift, shiftSummary } from '../../demo/shiftOperations';
-import { shiftDashboard, type ShiftActivityRow, type ShiftInventoryRow } from '../../demo/shiftDashboard';
 import { Badge, Button, Field, Notice, PageHeader, Panel, SkeletonDetail, SkeletonTable, TableRegion } from '../../shared/ui';
 import { ShiftCloseDialog } from './ShiftCloseDialog';
 import { ShiftOpenModal } from './ShiftOpenModal';
@@ -44,7 +41,27 @@ const UNIT_LABELS: Record<string, string> = { piece: 'pza', pieces: 'pzas', unit
 const familyLabel = (family: string) => FAMILY_LABELS[family] ?? 'Otros';
 const unitLabel = (unit: string) => UNIT_LABELS[unit] ?? unit;
 const formatDateTime = (value: string) => new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City', dateStyle: 'short', timeStyle: 'short' }).format(new Date(value));
-type ShiftActivityViewRow = Omit<ShiftActivityRow, 'family'> & { family: string };
+interface ShiftActivityViewRow {
+  id: string;
+  family: string;
+  description: string;
+  actor?: string;
+  reference?: string;
+  method?: string;
+  status: 'confirmed' | 'pending' | 'recorded';
+  amountMinor?: number;
+  cashImpactMinor?: number;
+  quantity?: number;
+  recordedAt: string;
+  isOvertime?: boolean;
+}
+interface ShiftInventoryRow {
+  id: string;
+  movement: 'Reposición' | 'Merma' | 'Venta' | 'Devolución' | 'Ajuste de apertura' | 'Conteo físico';
+  product: string;
+  quantity: string;
+  recordedAt: string;
+}
 
 interface ShiftDashboardViewProps {
   role: Role;
@@ -80,7 +97,7 @@ interface ShiftDashboardViewProps {
     dataLoaded: boolean;
     paymentMethods: { method: 'cash' | 'card' | 'transfer' | 'credit'; count: number; amountMinor: number }[];
     activities: { family: string; count: number; amountMinor: number }[];
-    rows: (Omit<ShiftActivityRow, 'family'> & { family: string })[];
+    rows: ShiftActivityViewRow[];
     inventoryRows: ShiftInventoryRow[] | null;
   };
   message: string;
@@ -93,48 +110,9 @@ interface ShiftDashboardViewProps {
   membershipDialog?: ReactNode;
 }
 
-export function Shifts(props: { role: Role; apiRequest?: ApiRequest; actorId?: string; actorName?: string }) {
-  if (props.apiRequest) {
-    if (!props.actorId || !props.actorName) return <><PageHeader eyebrow="TURNO" title="Turno de trabajo" description="Resumen operativo del turno seleccionado." /><Panel><p role="alert">No se pudo identificar la sesión autenticada para administrar el turno.</p></Panel></>;
-    return <ApiShifts role={props.role} apiRequest={props.apiRequest} actorId={props.actorId} actorName={props.actorName} />;
-  }
-  return <DemoShifts role={props.role} />;
-}
-
-function DemoShifts({ role }: { role: Role }) {
-  const { state, transact } = useDemo();
-  const [selectedId, setSelectedId] = useState(state.currentShiftId);
-  const [message, setMessage] = useState('');
-  const [error, setError] = useState(false);
-  const [closingOpen, setClosingOpen] = useState(false);
-  const [openModalOpen, setOpenModalOpen] = useState(false);
-  const selected = role === 'RECEPTION' ? state.currentShiftId : selectedId;
-  const shift = state.shifts.find(item => item.id === selected);
-  const current = state.shifts.find(item => item.id === state.currentShiftId);
-  const summary = shiftSummary(state, selected);
-  const dashboard = shiftDashboard(state, selected);
-  const expectedCashBreakdown = {
-    openingMinor: shift?.openingCashMinor ?? 0,
-    receiptsMinor: state.ledger.filter(item => item.shiftId === selected && item.method === 'cash').reduce((total, item) => total + item.amountMinor, 0),
-    extrasMinor: (state.extras ?? []).filter(item => item.shiftId === selected).reduce((total, item) => total + item.amountMinor, 0),
-    expensesMinor: (state.expenses ?? []).filter(item => item.shiftId === selected).reduce((total, item) => total + item.amountMinor, 0),
-  };
-  const cash = (value: number | undefined) => value === undefined ? 'Sin registrar' : `${formatMoney(value)} MXN`;
-  if (!shift || !dashboard) return <><PageHeader eyebrow="TURNO" title="Turno de trabajo" description="Resumen operativo del turno seleccionado." /><Panel><p>No hay un turno disponible para mostrar.</p></Panel></>;
-  const shiftDate = new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City', day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date(shift.openedAt));
-  const shiftName = shift.window.startsWith('06:00') ? 'Matutino' : 'Vespertino';
-  const isCurrentOpenShift = shift.status === 'open' && selected === state.currentShiftId;
-  const closeDialog = () => { setClosingOpen(false); setTimeout(() => document.getElementById('shift-close-trigger')?.focus(), 0); };
-  return <ShiftDashboardView role={role} shift={shift} isCurrentOpenShift={isCurrentOpenShift} hasClosedCurrentShift={current?.status === 'closed'}
-    shiftOptions={role === 'OWNER' && <div className="field"><label htmlFor="shift-selection">Turno a consultar</label><select id="shift-selection" value={selectedId} onChange={event => { setSelectedId(event.target.value); setClosingOpen(false); }}>{state.shifts.map(item => <option key={item.id} value={item.id}>{item.window} · {item.status === 'open' ? 'Turno en curso' : 'Turno cerrado'}</option>)}</select></div>}
-    dashboard={{ confirmedMinor: dashboard.confirmedMinor, operationCount: dashboard.activities.reduce((total, item) => total + item.count, 0), pendingTransferMinor: dashboard.pendingTransferMinor, expenseMinor: dashboard.expenseMinor, expenseCount: dashboard.expenseCount, expectedCashMinor: dashboard.expectedCashMinor, dataLoaded: true, paymentMethods: dashboard.paymentMethods, activities: dashboard.activities, rows: dashboard.rows, inventoryRows: dashboard.inventoryRows }}
-    message={message} error={error} onOpen={() => setOpenModalOpen(true)} onClose={() => setClosingOpen(true)}
-    closeDialog={isCurrentOpenShift && closingOpen ? <ShiftCloseDialog key={shift.id} isOpen shiftId={shift.id} shiftName={shiftName} expectedCashMinor={summary.expectedCashMinor} expectedCashBreakdown={expectedCashBreakdown} onClose={closeDialog} onSuccess={() => { setClosingOpen(false); setError(false); setMessage('Cierre registrado.'); }} /> : null}
-    openDialog={openModalOpen ? <ShiftOpenModal isOpen state={state} onClose={() => setOpenModalOpen(false)} onConfirm={data => {
-      const id = `shift-${crypto.randomUUID()}`;
-      const result = transact(currentState => openShift(currentState, { id, window: data.window, openingCashMinor: data.openingCashMinor, cashDenominations: data.cashDenominations, openingCashDenominations: data.cashDenominations, responsibleStaffId: data.responsibleStaffId, responsibleStaffName: data.responsibleStaffName, stockAdjustments: data.stockAdjustments, counts: data.counts }));
-      setError(result.status === 'error'); setMessage(result.status === 'error' ? result.message : 'Turno abierto exitosamente.'); if (result.status === 'ok') setSelectedId(id);
-    }} /> : null} />;
+export function Shifts(props: { role: Role; apiRequest: ApiRequest; actorId?: string; actorName?: string }) {
+  if (!props.actorId || !props.actorName) return <><PageHeader eyebrow="TURNO" title="Turno de trabajo" description="Resumen operativo del turno seleccionado." /><Panel><p role="alert">No se pudo identificar la sesión autenticada para administrar el turno.</p></Panel></>;
+  return <ApiShifts role={props.role} apiRequest={props.apiRequest} actorId={props.actorId} actorName={props.actorName} />;
 }
 
 function ShiftDashboardView({ role, shift, isCurrentOpenShift, hasClosedCurrentShift, shiftOptions, contextControls, emptyMessage, canOpen = true, dashboard, message, error, onOpen, onClose, openDialog, closeDialog, onSellMembership, membershipDialog }: ShiftDashboardViewProps) {

@@ -34,7 +34,7 @@ import {
   type DepositEndErrors,
 } from './rentalPayments';
 
-/** Live-only: rentals are server-backed (no demo fallback). */
+/** Rentals are server-backed. */
 export interface CasillerosModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -949,7 +949,6 @@ export function CasillerosModal({
                     confirmActionLabel="Confirmar cobro y asignar"
                     step1ActionLabel={`Proceder al cobro · ${formatMoney(selectedLocker.monthlyPriceMinor)} MXN →`}
                     step1ActionDisabled={!assignedMemberId}
-                    useLiveCardIntent
                     hasOpenShift={hasOpenShift}
                     statusMessage={depositNotice(depositMinor)}
                     statusType="warning"
@@ -1036,7 +1035,6 @@ export function CasillerosModal({
                     step2Title="Cobro"
                     confirmActionLabel="Confirmar cobro y renovar"
                     step1ActionLabel={`Proceder al cobro · ${formatMoney(selectedLocker.monthlyPriceMinor)} MXN →`}
-                    useLiveCardIntent
                     hasOpenShift={hasOpenShift}
                     allowCredit
                     assignedMember={

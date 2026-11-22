@@ -994,7 +994,7 @@ export function LiveMembershipCheckout({
                 {error && <Notice tone="error">{error}</Notice>}
               </div>
 
-              {/* Right Column: CurrentPurchaseCard from Reception Demo */}
+              {/* Right Column: CurrentPurchaseCard */}
               <div className="guantes-sidebar-column">
                 <CurrentPurchaseCard
                   className="current-purchase-card--modal"

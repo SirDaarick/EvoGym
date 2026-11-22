@@ -1,8 +1,6 @@
 import { formatMoney, parseMoney } from '@/shared/formatters/money';
 import { EXPENSE_CATEGORIES } from '@/domain/expenses';
 import React, { useEffect, useRef, useState } from 'react';
-import { useDemo } from '../../demo/DemoProvider';
-import { registerExpense } from '../../demo/expenseOperations';
 import { Badge, Button, FormField, focusFirstInvalid, useFieldErrors } from '../../shared/ui';
 import SwipeToast from '../catalog/react-bits/SwipeToast';
 import { createBusinessExpense, createShiftExpense, listShiftExpenses, requestEvidenceUpload, uploadEvidence, voidExpense, ExpenseApiError, type ExpenseCategory, type ExpenseDTO, type ExpenseInput, type ExpenseMethod } from '../../api/expensesApi';
@@ -25,8 +23,6 @@ export interface GastoModalProps {
 const formatTime = (iso: string) => new Date(iso).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' });
 
 export function GastoModal({ isOpen, onClose, apiRequest, registerId, branchId, mode = 'shift', branches = [], onSaved, canVoid = false }: GastoModalProps) {
-  let demo: ReturnType<typeof useDemo> | null = null;
-  try { demo = useDemo(); } catch { /* Live mode does not mount DemoProvider. */ }
   const [liveExpenses, setLiveExpenses] = useState<ExpenseDTO[]>([]);
   const [category, setCategory] = useState<ExpenseCategory | ''>('');
   const [voucher, setVoucher] = useState('');
@@ -91,9 +87,7 @@ export function GastoModal({ isOpen, onClose, apiRequest, registerId, branchId, 
 
   if (!isOpen) return null;
 
-  const currentShiftExpenses = apiRequest && registerId
-    ? liveExpenses.map(item => ({ id: item.id, concept: item.concept, payeeName: item.payee_name, amountMinor: item.amount_minor, recordedAt: item.recorded_at, voided: Boolean(item.voided_at), category: item.category, voucherReference: item.voucher_reference, evidenceUrl: item.evidence_url }))
-    : (demo?.state.expenses ?? []).filter(e => e.shiftId === demo?.state.currentShiftId).map(item => ({ ...item, voided: false, evidenceUrl: null }));
+  const currentShiftExpenses = liveExpenses.map(item => ({ id: item.id, concept: item.concept, payeeName: item.payee_name, amountMinor: item.amount_minor, recordedAt: item.recorded_at, voided: Boolean(item.voided_at), category: item.category, voucherReference: item.voucher_reference, evidenceUrl: item.evidence_url }));
   const totalShiftExpensesMinor = currentShiftExpenses.reduce((acc, e) => acc + (e.voided ? 0 : e.amountMinor), 0);
   const enteredAmountMinor = Math.max(0, parseMoney(amountStr) ?? 0);
 
@@ -168,41 +162,6 @@ export function GastoModal({ isOpen, onClose, apiRequest, registerId, branchId, 
         }
         setToast({ open: true, title: 'Error al registrar', description: error instanceof Error ? error.message : 'No se pudo registrar el gasto.', type: 'error' });
       } finally { inFlight.current = false; setSubmitting(false); }
-      return;
-    }
-    if (!demo) return;
-    const expenseId = `expense-${crypto.randomUUID()}`;
-    const result = demo.transact(current =>
-      registerExpense(current, {
-        id: expenseId,
-        concept: concept.trim(),
-        payeeName: payeeName.trim(),
-        amountMinor,
-        category,
-        voucherReference: voucher.trim(),
-      })
-    );
-
-    if (result.status === 'recorded') {
-      const msg = `Gasto de ${formatMoney(amountMinor)} MXN registrado correctamente.`;
-      setConcept('');
-      setPayeeName('');
-      setAmountStr('');
-      setVoucher('');
-      setCategory('');
-      setToast({
-        open: true,
-        title: 'Gasto registrado',
-        description: msg,
-        type: 'success',
-      });
-    } else if (result.status === 'error') {
-      setToast({
-        open: true,
-        title: 'Error al registrar',
-        description: result.message,
-        type: 'error',
-      });
     }
   }
 

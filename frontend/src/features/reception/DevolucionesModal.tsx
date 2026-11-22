@@ -1,16 +1,7 @@
 import { formatMoney } from '@/shared/formatters/money';
 import React, { useEffect, useState } from 'react';
-import type { DemoState } from '../../domain/models';
-import { MemberAssignmentField } from './home/MemberAssignmentField';
 import { LiveMemberPicker } from './home/LiveMemberPicker';
 import type { SearchMember } from './home/useMemberSearch';
-import {
-  getEligibleReturnsForMember,
-  processReturn,
-  type EligibleReturnItem,
-  type ReturnOperationResult,
-  type ReturnTargetType,
-} from '../../demo/returnOperations';
 import { Badge, Button, FormField, Notice, type Tone } from '../../shared/ui';
 import { useIsDarkMode } from '../../shared/theme';
 import Stepper, { Step } from '../catalog/react-bits/Stepper';
@@ -25,14 +16,14 @@ import {
 export interface DevolucionesModalProps {
   isOpen: boolean;
   onClose: () => void;
-  state?: DemoState;
   initialMemberId?: string | null;
   onSuccess: (result: { message: string; refundedAmountMinor: number }) => void;
-  transact?: <T>(update: (state: DemoState) => { state: DemoState; result: T }) => T;
-  apiRequest?: AuthenticatedRequest;
-  registerId?: string;
+  apiRequest: AuthenticatedRequest;
+  registerId: string;
   actorId?: string;
 }
+
+type ReturnTargetType = 'product' | 'supplement' | 'membership' | 'locker' | 'glove';
 
 const TYPE_LABELS: Record<string, string> = {
   product: 'Producto',
@@ -61,17 +52,14 @@ interface DisplayItem {
 export function DevolucionesModal({
   isOpen,
   onClose,
-  state,
   initialMemberId,
   onSuccess,
-  transact,
   apiRequest,
   registerId,
   actorId,
 }: DevolucionesModalProps) {
   const dark = useIsDarkMode();
   const [step, setStep] = useState<1 | 2>(1);
-  const [memberSearch, setMemberSearch] = useState('');
   const [selectedMemberId, setSelectedMemberId] = useState<string>(initialMemberId ?? '');
   const [selectedTargetId, setSelectedTargetId] = useState<string>('');
   const [reason, setReason] = useState<string>('');
@@ -91,7 +79,6 @@ export function DevolucionesModal({
       setSelectedMemberId(initialMemberId ?? '');
       setSelectedTargetId('');
       setReason('');
-      setMemberSearch('');
       setErrorMessage('');
       setReasonError('');
       setDisposition('restock');
@@ -114,7 +101,7 @@ export function DevolucionesModal({
 
   // Live member lookup when initialMemberId is provided
   useEffect(() => {
-    if (!isOpen || !apiRequest || !initialMemberId || initialMemberId !== selectedMemberId) return;
+    if (!isOpen || !initialMemberId || initialMemberId !== selectedMemberId) return;
     let active = true;
     apiRequest(`/api/v1/members?search=${encodeURIComponent(initialMemberId)}`)
       .then(res => (res.ok ? res.json() : Promise.reject()))
@@ -137,7 +124,7 @@ export function DevolucionesModal({
 
   // Live eligible items fetch
   useEffect(() => {
-    if (!isOpen || !apiRequest || !registerId || !selectedMemberId) {
+    if (!isOpen || !selectedMemberId) {
       setLiveEligibleItems([]);
       return;
     }
@@ -160,29 +147,18 @@ export function DevolucionesModal({
   if (!isOpen) return null;
 
   // Selected member resolution
-  const demoMembers = state?.members ?? [];
-  const selectedMember = apiRequest
-    ? selectedLiveMember?.id === selectedMemberId ? selectedLiveMember : (selectedMemberId ? { id: selectedMemberId, name: selectedMemberId, phone: '' } : null)
-    : demoMembers.find(m => m.id === selectedMemberId);
+  const selectedMember = selectedLiveMember?.id === selectedMemberId ? selectedLiveMember : (selectedMemberId ? { id: selectedMemberId, name: selectedMemberId, phone: '' } : null);
   const pickerMember = selectedMember
     ? { id: selectedMember.id, full_name: selectedMember.name, phone: selectedMember.phone }
     : null;
-  const query = memberSearch.trim().toLocaleLowerCase('es-MX');
-  const displayedMembers = demoMembers
-    .filter(m => m.name.toLocaleLowerCase('es-MX').includes(query) || m.phone.includes(query))
-    .map(m => ({ id: m.id, full_name: m.name, phone: m.phone }));
 
-  const eligibleItems: DisplayItem[] = apiRequest
-    ? (Array.isArray(liveEligibleItems) ? liveEligibleItems : []).map(item => ({
-        id: item.order_item_id,
-        type: 'product',
-        title: `${item.product_name} (${item.quantity} ud${item.quantity > 1 ? 's' : ''})`,
-        amountMinor: item.line_total_minor,
-        originalMethod: item.original_payment_method === 'card' ? 'card' : 'cash',
-      }))
-    : selectedMemberId && state
-      ? (getEligibleReturnsForMember(state, selectedMemberId) as DisplayItem[])
-      : [];
+  const eligibleItems: DisplayItem[] = (Array.isArray(liveEligibleItems) ? liveEligibleItems : []).map(item => ({
+    id: item.order_item_id,
+    type: 'product',
+    title: `${item.product_name} (${item.quantity} ud${item.quantity > 1 ? 's' : ''})`,
+    amountMinor: item.line_total_minor,
+    originalMethod: item.original_payment_method === 'card' ? 'card' : 'cash',
+  }));
 
   const selectedItem = eligibleItems.find(i => i.id === selectedTargetId);
 
@@ -205,7 +181,6 @@ export function DevolucionesModal({
       setSelectedLiveMember(null);
       setSelectedTargetId('');
       setLiveEligibleItems([]);
-      setMemberSearch('');
     },
   };
 
@@ -242,54 +217,29 @@ export function DevolucionesModal({
     }
     setReasonError('');
 
-    if (apiRequest && registerId) {
-      setSubmitting(true);
-      try {
-        const key = crypto.randomUUID();
-        const res = await submitProductReturn(
-          apiRequest,
-          registerId,
-          {
-            order_item_id: selectedItem.id,
-            reason: reason.trim(),
-            disposition,
-            payout_method: refundMethod,
-          },
-          key
-        );
-        onSuccess({
-          message: `Devolución registrada por ${formatMoney(res.amount_minor)} MXN.`,
-          refundedAmountMinor: res.amount_minor,
-        });
-        onClose();
-      } catch (err) {
-        setErrorMessage(err instanceof Error ? err.message : 'No se pudo registrar la devolución.');
-      } finally {
-        setSubmitting(false);
-      }
-      return;
-    }
-
-    if (!transact || !state) return;
-    const opResult = transact<ReturnOperationResult>(current =>
-      processReturn(current, {
-        id: `ret-${crypto.randomUUID()}`,
-        targetType: selectedItem.type,
-        targetId: selectedItem.id,
-        memberId: selectedMember.id,
-        reason: reason.trim(),
-        refundMethod,
-      })
-    );
-
-    if (opResult.status === 'error') {
-      setErrorMessage(opResult.message);
-    } else {
+    setSubmitting(true);
+    try {
+      const key = crypto.randomUUID();
+      const res = await submitProductReturn(
+        apiRequest,
+        registerId,
+        {
+          order_item_id: selectedItem.id,
+          reason: reason.trim(),
+          disposition,
+          payout_method: refundMethod,
+        },
+        key
+      );
       onSuccess({
-        message: opResult.message,
-        refundedAmountMinor: opResult.refundedAmountMinor,
+        message: `Devolución registrada por ${formatMoney(res.amount_minor)} MXN.`,
+        refundedAmountMinor: res.amount_minor,
       });
       onClose();
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'No se pudo registrar la devolución.');
+    } finally {
+      setSubmitting(false);
     }
   }
 
@@ -355,9 +305,7 @@ export function DevolucionesModal({
         <form noValidate onSubmit={handleSubmit} className="devoluciones-form">
           {step === 1 && (
             <>
-              {apiRequest
-                ? <LiveMemberPicker {...memberPicker} request={apiRequest} actorId={actorId} />
-                : <MemberAssignmentField {...memberPicker} query={memberSearch} results={displayedMembers} onQueryChange={setMemberSearch} />}
+              <LiveMemberPicker {...memberPicker} request={apiRequest} actorId={actorId} />
 
               <div className="devoluciones-items-section">
                 <span id="devoluciones-items-label" className="op-flow-field-label">

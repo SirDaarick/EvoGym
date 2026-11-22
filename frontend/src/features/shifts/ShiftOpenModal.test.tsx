@@ -1,8 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ShiftOpenModal, type ShiftOpenConfirmData } from './ShiftOpenModal';
-import { createRichDemoState } from '../../demo/richDemoState';
+import { ShiftOpenModal } from './ShiftOpenModal';
 
 const originalShowModal = HTMLDialogElement.prototype.showModal;
 const originalClose = HTMLDialogElement.prototype.close;
@@ -22,7 +21,7 @@ afterEach(() => {
 });
 
 describe('ShiftOpenModal Stepper', () => {
-  const dummyState = createRichDemoState();
+  const liveInventory = { products: [{ id: 'water', name: 'Agua', expectedQuantity: 10, initialized: true }], window: '06:00–14:00' as const, openerName: 'Ana' };
 
   it('keeps an unknown live inventory baseline unknown until staff counts it', () => {
     render(<ShiftOpenModal isOpen liveInventory={{ products: [{ id: 'api-product', name: 'API Producto', expectedQuantity: null, initialized: false }], window: '06:00–14:00', openerName: 'Ana' }} onClose={vi.fn()} onConfirm={vi.fn()} />);
@@ -88,7 +87,7 @@ describe('ShiftOpenModal Stepper', () => {
     render(
       <ShiftOpenModal
         isOpen
-        state={dummyState}
+        liveInventory={liveInventory}
         onClose={handleClose}
         onConfirm={handleConfirm}
       />
@@ -124,7 +123,7 @@ describe('ShiftOpenModal Stepper', () => {
     render(
       <ShiftOpenModal
         isOpen
-        state={dummyState}
+        liveInventory={liveInventory}
         onClose={handleClose}
         onConfirm={handleConfirm}
       />
@@ -148,44 +147,22 @@ describe('ShiftOpenModal Stepper', () => {
     expect(screen.getByText('2. Inventario Inicial')).toBeInTheDocument();
   });
 
-  it('navigates through Step 2 (Inventory verification & waste adjustment) and Step 3 (Confirmation)', async () => {
-    const handleClose = vi.fn();
-    let confirmedData: ShiftOpenConfirmData | null = null;
-    const handleConfirm = (data: ShiftOpenConfirmData) => {
-      confirmedData = data;
-    };
-
-    render(
-      <ShiftOpenModal
-        isOpen
-        state={dummyState}
-        onClose={handleClose}
-        onConfirm={handleConfirm}
-      />
-    );
+  it('navigates through Step 2 (inventory verification) and Step 3 (confirmation)', async () => {
+    const onConfirm = vi.fn();
+    render(<ShiftOpenModal isOpen liveInventory={liveInventory} onClose={vi.fn()} onConfirm={onConfirm} />);
 
     // Step 1: Input cash ($500 x 1 = $500.00 MXN)
     await userEvent.type(screen.getByLabelText('Billete $500.00 · cantidad'), '1');
     await userEvent.click(screen.getByRole('button', { name: 'Continuar a Inventario →' }));
 
-    // Step 2: In inventory table
+    // Step 2: count one unit less than expected and give the reason
     expect(screen.getByText('2. Inventario Inicial')).toBeInTheDocument();
-    expect(screen.getByText('Toalla Microfibra Gym')).toBeInTheDocument();
     expect(screen.getByText('Agua')).toBeInTheDocument();
-
-    // Adjust a product: e.g. "Toalla Microfibra Gym" (expected 5) -> set physical to 4
-    const toallaInput = screen.getByLabelText('Stock físico de Toalla Microfibra Gym');
-    await userEvent.clear(toallaInput);
-    await userEvent.type(toallaInput, '4');
-
-    // Check waste badge and reason
+    fireEvent.change(screen.getByLabelText('Stock físico de Agua'), { target: { value: '9' } });
     expect(screen.getByText('Merma (-1)')).toBeInTheDocument();
-    expect(screen.getByLabelText('Motivo de merma para Toalla Microfibra Gym')).toHaveValue('Merma detectada al abrir');
+    await userEvent.selectOptions(screen.getByLabelText('Motivo de diferencia para Agua'), 'Merma detectada al abrir');
 
-    // Continue to Step 3
     await userEvent.click(screen.getByRole('button', { name: 'Continuar a Resumen →' }));
-
-    // Step 3: Resumen y Confirmación
     expect(screen.getByText('3. Resumen y Confirmación')).toBeInTheDocument();
     expect(screen.getByText('Recepcionista Responsable')).toBeInTheDocument();
     expect(screen.getByText('Fondo Inicial de Caja')).toBeInTheDocument();
@@ -197,23 +174,13 @@ describe('ShiftOpenModal Stepper', () => {
     // Back button allows going back to Step 2 to modify
     await userEvent.click(screen.getByRole('button', { name: '← Modificar' }));
     expect(screen.getByText('Stock Esperado')).toBeInTheDocument();
-
-    // Proceed again to step 3
     await userEvent.click(screen.getByRole('button', { name: 'Continuar a Resumen →' }));
 
-    // Confirm shift start
     await userEvent.click(screen.getByRole('button', { name: 'Confirmar e Iniciar Turno' }));
-
-    expect(confirmedData).not.toBeNull();
-    expect((confirmedData as unknown as ShiftOpenConfirmData).openingCashMinor).toBe(50000);
-    expect((confirmedData as unknown as ShiftOpenConfirmData).stockAdjustments).toEqual([
-      {
-        productId: 'demo-towel',
-        kind: 'waste',
-        quantity: 1,
-        reason: 'Merma detectada al abrir',
-      },
-    ]);
+    expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({
+      openingCashMinor: 50000,
+      counts: [{ productId: 'water', quantity: 9, reason: 'Merma detectada al abrir' }],
+    }));
   });
 
   it('closes dialog when cancel button is clicked', async () => {
@@ -221,7 +188,7 @@ describe('ShiftOpenModal Stepper', () => {
     render(
       <ShiftOpenModal
         isOpen
-        state={dummyState}
+        liveInventory={liveInventory}
         onClose={handleClose}
         onConfirm={vi.fn()}
       />
@@ -236,7 +203,7 @@ describe('ShiftOpenModal Stepper', () => {
     render(
       <ShiftOpenModal
         isOpen
-        state={dummyState}
+        liveInventory={liveInventory}
         onClose={vi.fn()}
         onConfirm={onConfirm}
       />

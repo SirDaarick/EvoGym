@@ -54,7 +54,7 @@ function postBody(apiRequest: ReturnType<typeof makeRequest>, urlPart: string) {
 }
 
 describe('GuantesModal (live only)', () => {
-  it('renders server gloves with available and rented states and no demo data', async () => {
+  it('renders server gloves with available and rented states', async () => {
     const request = makeRequest(
       [glove(), glove({ id: 'asset-2', code: '#02', color: 'Negro', ounces: 14, active_rental_id: 'rental-1' })],
       [rental()]

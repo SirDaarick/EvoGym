@@ -1,9 +1,7 @@
 import { formatMoney, parseMoney } from '@/shared/formatters/money';
 import { cashCountTotal, demoDenominations, parseCashQuantity } from '@/domain/cash';
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import type { CashDenominationCount, DemoState, ShiftWindow } from '../../domain/models';
-import { expectedStock } from '../../demo/inventoryOperations';
-import { getSelectedStaff, getStaffList } from '../staff/staffStore';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import type { CashDenominationCount, ShiftWindow } from '../../domain/models';
 import { Badge, Button, Notice } from '../../shared/ui';
 import { BillIcon, CoinIcon, billColors } from './ShiftCloseDialog';
 import './ShiftCloseDialog.css';
@@ -13,14 +11,6 @@ export interface ShiftOpenConfirmData {
   window: ShiftWindow;
   openingCashMinor: number;
   cashDenominations?: CashDenominationCount[];
-  responsibleStaffId?: string;
-  responsibleStaffName?: string;
-  stockAdjustments?: {
-    productId: string;
-    kind: 'waste' | 'restock';
-    quantity: number;
-    reason: string;
-  }[];
   counts?: {
     productId: string;
     quantity: number;
@@ -31,8 +21,7 @@ export interface ShiftOpenConfirmData {
 
 interface ShiftOpenModalProps {
   isOpen: boolean;
-  state?: DemoState;
-  liveInventory?: {
+  liveInventory: {
     products: { id: string; name: string; category?: string | null; expectedQuantity: number | null; initialized: boolean }[];
     window: ShiftWindow;
     openerName: string;
@@ -56,28 +45,15 @@ const PRESET_WASTE_REASONS = [
   'Otro motivo',
 ];
 
-export function ShiftOpenModal({ isOpen, state, liveInventory, onClose, onConfirm }: ShiftOpenModalProps) {
-  const products = state?.products ?? liveInventory?.products ?? [];
-  const expectedQuantity = (productId: string) => {
-    if (state) return expectedStock(state, productId);
-    return liveInventory?.products.find(item => item.id === productId)?.expectedQuantity ?? null;
-  };
+export function ShiftOpenModal({ isOpen, liveInventory, onClose, onConfirm }: ShiftOpenModalProps) {
+  const products = liveInventory.products;
+  const expectedQuantity = (productId: string) => products.find(item => item.id === productId)?.expectedQuantity ?? null;
   const dialogRef = useRef<HTMLDialogElement>(null);
   const submittingRef = useRef(false);
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // General configuration
-  const defaultWindow: ShiftWindow = new Date().getHours() < 14 ? '06:00–14:00' : '14:00–22:00';
-  const [windowChoice, setWindowChoice] = useState<ShiftWindow>(liveInventory?.window ?? defaultWindow);
-  
-  const staffList = useMemo(() => getStaffList().filter(s => s.active), []);
-  const initialStaff = getSelectedStaff();
-  const [staffId, setStaffId] = useState<string>(() => {
-    if (liveInventory) return '__authenticated_opener__';
-    if (initialStaff && staffList.some(s => s.id === initialStaff.id)) return initialStaff.id;
-    return staffList[0]?.id ?? '';
-  });
+  const windowChoice = liveInventory.window;
 
   // Step 1: Cash count
   const [mode, setMode] = useState<CountMode>('denominations');
@@ -98,7 +74,6 @@ export function ShiftOpenModal({ isOpen, state, liveInventory, onClose, onConfir
   useEffect(() => {
     if (!isOpen) return;
     setStep(1);
-    setWindowChoice(liveInventory?.window ?? (new Date().getHours() < 14 ? '06:00–14:00' : '14:00–22:00'));
     setMode('denominations');
     setEntryMode('units');
     setQuantities({});
@@ -114,19 +89,12 @@ export function ShiftOpenModal({ isOpen, state, liveInventory, onClose, onConfir
     for (const prod of products) {
       const expected = expectedQuantity(prod.id);
       if (expected !== null) initialCounts[prod.id] = expected;
-      initialReasons[prod.id] = liveInventory ? '' : PRESET_WASTE_REASONS[0];
+      initialReasons[prod.id] = '';
     }
     setPhysicalCounts(initialCounts);
     setWasteReasons(initialReasons);
     setCustomReasons({});
-
-    const currentStaff = getSelectedStaff();
-    if (currentStaff && staffList.some(s => s.id === currentStaff.id)) {
-      setStaffId(currentStaff.id);
-    } else if (staffList[0]) {
-      setStaffId(staffList[0].id);
-    }
-  }, [isOpen, state, staffList]);
+  }, [isOpen]);
 
   // Dialog native show/close
   useEffect(() => {
@@ -153,13 +121,12 @@ export function ShiftOpenModal({ isOpen, state, liveInventory, onClose, onConfir
   const denominationTotalMinor = cashCountTotal(counts);
   const parsedManualMinor = parseMoney(manualTotal);
   const calculatedOpeningCashMinor = mode === 'denominations' ? denominationTotalMinor : parsedManualMinor;
-  const expectedOpeningCashMinor = liveInventory?.expectedOpeningCashMinor ?? null;
+  const expectedOpeningCashMinor = liveInventory.expectedOpeningCashMinor ?? null;
   const openingCashDifference = (expectedOpeningCashMinor !== null && calculatedOpeningCashMinor !== null)
     ? calculatedOpeningCashMinor - expectedOpeningCashMinor
     : null;
 
-  const responsibleStaff = staffList.find(s => s.id === staffId);
-  const responsibleName = liveInventory?.openerName ?? responsibleStaff?.name ?? 'No asignado';
+  const responsibleName = liveInventory.openerName;
   const shiftLabel = windowChoice.startsWith('06:00') ? 'Matutino (06:00 – 14:00)' : 'Vespertino (14:00 – 22:00)';
 
   function increment(valueMinor: number) {
@@ -222,18 +189,16 @@ export function ShiftOpenModal({ isOpen, state, liveInventory, onClose, onConfir
   }
 
   function handleNextToSummary() {
-    if (liveInventory) {
-      const product = products.find(item => {
-        const expected = expectedQuantity(item.id);
-        const physical = physicalCounts[item.id];
-        const selected = wasteReasons[item.id] ?? '';
-        const reason = selected === 'Otro motivo' ? (customReasons[item.id] ?? '').trim() : selected.trim();
-        return expected !== null && physical !== undefined && physical !== expected && !reason;
-      });
-      if (product) {
-        setStep1Error(`Indica el motivo de la diferencia de ${product.name}.`);
-        return;
-      }
+    const product = products.find(item => {
+      const expected = expectedQuantity(item.id);
+      const physical = physicalCounts[item.id];
+      const selected = wasteReasons[item.id] ?? '';
+      const reason = selected === 'Otro motivo' ? (customReasons[item.id] ?? '').trim() : selected.trim();
+      return expected !== null && physical !== undefined && physical !== expected && !reason;
+    });
+    if (product) {
+      setStep1Error(`Indica el motivo de la diferencia de ${product.name}.`);
+      return;
     }
     setStep1Error('');
     setStep(3);
@@ -247,8 +212,6 @@ export function ShiftOpenModal({ isOpen, state, liveInventory, onClose, onConfir
       return;
     }
 
-    // Collect inventory adjustments
-    const adjustments: ShiftOpenConfirmData['stockAdjustments'] = [];
     const countRecords: ShiftOpenConfirmData['counts'] = [];
 
     for (const product of products) {
@@ -262,31 +225,13 @@ export function ShiftOpenModal({ isOpen, state, liveInventory, onClose, onConfir
       const diff = exp === null ? null : physical - exp;
       const selectedReason = wasteReasons[product.id] || '';
       const reasonText = selectedReason === 'Otro motivo' ? (customReasons[product.id] || '').trim() : selectedReason.trim();
-      if (liveInventory && diff !== null && diff !== 0 && !reasonText) {
+      if (diff !== null && diff !== 0 && !reasonText) {
         setStep1Error(`Indica el motivo de la diferencia de ${product.name}.`);
         setStep(2);
         return;
       }
       countRecords.push({ productId: product.id, quantity: physical, ...(diff && reasonText ? { reason: reasonText } : {}) });
 
-      if (!liveInventory && exp !== null && diff !== null && diff < 0) {
-        const diff = exp - physical;
-        const reasonText = selectedReason === 'Otro motivo' ? (customReasons[product.id] || 'Merma detectada al abrir') : selectedReason;
-        adjustments.push({
-          productId: product.id,
-          kind: 'waste',
-          quantity: diff,
-          reason: reasonText,
-        });
-      } else if (!liveInventory && exp !== null && diff !== null && diff > 0) {
-        const diff = physical - exp;
-        adjustments.push({
-          productId: product.id,
-          kind: 'restock',
-          quantity: diff,
-          reason: 'Ajuste inicial: Sobrante encontrado al abrir turno',
-        });
-      }
     }
 
     submittingRef.current = true;
@@ -296,9 +241,6 @@ export function ShiftOpenModal({ isOpen, state, liveInventory, onClose, onConfir
         window: windowChoice,
         openingCashMinor: calculatedOpeningCashMinor,
         cashDenominations: mode === 'denominations' ? counts.filter(c => c.quantity > 0) : undefined,
-        responsibleStaffId: responsibleStaff?.id,
-        responsibleStaffName: responsibleStaff?.name,
-        stockAdjustments: adjustments.length ? adjustments : undefined,
         counts: countRecords,
         notes: openingNotes.trim() || undefined,
       });
@@ -398,15 +340,10 @@ export function ShiftOpenModal({ isOpen, state, liveInventory, onClose, onConfir
                   <label htmlFor="shift-open-staff">Recepcionista Responsable</label>
                   <select
                     id="shift-open-staff"
-                    value={staffId}
-                    disabled={Boolean(liveInventory)}
-                    onChange={e => setStaffId(e.target.value)}
+                    value="__authenticated_opener__"
+                    disabled
                   >
-                    {liveInventory ? <option value="__authenticated_opener__">{liveInventory.openerName}</option> : staffList.map(st => (
-                      <option key={st.id} value={st.id}>
-                        {st.name} ({st.role === 'OWNER' ? 'Admin / Propietario' : 'Recepción'})
-                      </option>
-                    ))}
+                    <option value="__authenticated_opener__">{liveInventory.openerName}</option>
                   </select>
                 </div>
                 <div className="shift-open-field">
@@ -414,14 +351,13 @@ export function ShiftOpenModal({ isOpen, state, liveInventory, onClose, onConfir
                   <select
                     id="shift-open-window"
                     value={windowChoice}
-                    disabled={Boolean(liveInventory)}
-                    onChange={e => setWindowChoice(e.target.value as ShiftWindow)}
+                    disabled
                   >
                     <option value="06:00–14:00">Matutino (06:00 – 14:00)</option>
                     <option value="14:00–22:00">Vespertino (14:00 – 22:00)</option>
                   </select>
                 </div>
-                {liveInventory && (liveInventory.registers?.length ?? 0) > 1 && <div className="shift-open-field">
+                {(liveInventory.registers?.length ?? 0) > 1 && <div className="shift-open-field">
                   <label htmlFor="shift-open-register">Caja</label>
                   <select id="shift-open-register" value={liveInventory.registerId ?? ''} onChange={event => liveInventory.onRegisterChange?.(event.target.value)}>
                     {liveInventory.registers?.map(register => <option key={register.id} value={register.id}>{register.name}</option>)}
@@ -682,7 +618,7 @@ export function ShiftOpenModal({ isOpen, state, liveInventory, onClose, onConfir
                       const currentVal = physicalCounts[prod.id] ?? exp ?? '';
                       const counted = physicalCounts[prod.id];
                       const diff = exp === null || counted === undefined ? null : counted - exp;
-                      const reasonVal = liveInventory ? (wasteReasons[prod.id] ?? '') : (wasteReasons[prod.id] || PRESET_WASTE_REASONS[0]);
+                      const reasonVal = wasteReasons[prod.id] ?? '';
 
                       return (
                         <tr key={prod.id}>
@@ -704,8 +640,7 @@ export function ShiftOpenModal({ isOpen, state, liveInventory, onClose, onConfir
                               onChange={e => {
                                 const raw = e.target.value.trim();
                                 if (raw === '') {
-                                  if (liveInventory) setPhysicalCounts(prev => { const next = { ...prev }; delete next[prod.id]; return next; });
-                                  else setPhysicalCounts(prev => ({ ...prev, [prod.id]: 0 }));
+                                  setPhysicalCounts(prev => { const next = { ...prev }; delete next[prod.id]; return next; });
                                   return;
                                 }
                                 const val = parseInt(raw, 10);
@@ -726,13 +661,13 @@ export function ShiftOpenModal({ isOpen, state, liveInventory, onClose, onConfir
                               <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
                                 <select
                                   className="shift-inventory-reason-select"
-                                  aria-label={`${liveInventory ? 'Motivo de diferencia' : 'Motivo de merma'} para ${prod.name}`}
+                                  aria-label={`Motivo de diferencia para ${prod.name}`}
                                   value={reasonVal}
                                   onChange={e => {
                                     setWasteReasons(prev => ({ ...prev, [prod.id]: e.target.value }));
                                   }}
                                 >
-                                  {liveInventory && <option value="">Selecciona un motivo</option>}
+                                  <option value="">Selecciona un motivo</option>
                                   {PRESET_WASTE_REASONS.map(r => (
                                     <option key={r} value={r}>{r}</option>
                                   ))}
@@ -784,7 +719,7 @@ export function ShiftOpenModal({ isOpen, state, liveInventory, onClose, onConfir
                   <h4>Recepcionista Responsable</h4>
                   <div className="shift-open-summary-val">{responsibleName}</div>
                   <p className="shift-open-summary-detail">
-                    {liveInventory ? 'Apertura autenticada por esta persona' : responsibleStaff?.role === 'OWNER' ? 'Administrador / Propietario' : 'Recepción de turno'}
+                    Apertura autenticada por esta persona
                   </p>
                 </div>
 

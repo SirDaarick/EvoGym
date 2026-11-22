@@ -8,8 +8,6 @@ import Stepper, { Step } from '../catalog/react-bits/Stepper';
 import { CashTenderCalculator } from '../payments/CashTenderCalculator';
 import { PendingBalanceModal } from './PendingBalanceModal';
 import { OvertimeSaleToggle, isShiftTransitionOrOvertime } from './OvertimeSaleToggle';
-import { PointPaymentModal, type PointVoucher } from './PointPaymentModal';
-import { isDemoModeEnabled } from '../../demo/adapter';
 import './CurrentPurchaseCard.css';
 import './ReceptionProductCheckout.css';
 
@@ -23,7 +21,6 @@ export interface CheckoutPaymentBreakdown {
   mixedMethod2?: PaymentMethod;
   mixedAmount2Minor?: number;
   isOvertime?: boolean;
-  cardVoucher?: PointVoucher;
   /** Part of the total paid from the member's saldo a favor. */
   creditAppliedMinor?: number;
   /** Cash tendered above what is due that the member leaves as saldo a favor instead of change. */
@@ -37,7 +34,7 @@ export interface CurrentPurchaseCardProps {
   title?: string;
   step1Title?: string;
   step2Title?: string;
-  /** Live open-shift state; when set it decides overtime and the clock heuristic (demo) is ignored. */
+  /** Live open-shift state; when set it decides overtime and the clock heuristic is ignored. */
   hasOpenShift?: boolean;
   shiftWindow?: string;
   currentTime?: Date | string;
@@ -65,7 +62,6 @@ export interface CurrentPurchaseCardProps {
   /** Allows combining two payment methods; defaults to true. */
   allowMixed?: boolean;
   disabledMethods?: PaymentMethod[];
-  useLiveCardIntent?: boolean;
 }
 
 const methodNames: Record<PaymentMethod, string> = {
@@ -125,7 +121,6 @@ export function CurrentPurchaseCard({
   cashOnly = false,
   allowMixed = true,
   disabledMethods = [],
-  useLiveCardIntent = false,
   paymentMethod,
   onPaymentMethodChange,
 }: CurrentPurchaseCardProps) {
@@ -151,7 +146,6 @@ export function CurrentPurchaseCard({
   const [tenderedAmount, setTenderedAmount] = useState('');
   const [holdingMethod, setHoldingMethod] = useState<PaymentMethod | null>(null);
   const [isPendingModalOpen, setIsPendingModalOpen] = useState(false);
-  const [isPointModalOpen, setIsPointModalOpen] = useState(false);
   // Automatic Overtime classification: obligatory when selling during shift cut or transition
   const isOvertime = hasOpenShift === undefined ? isShiftTransitionOrOvertime(shiftWindow, currentTime) : !hasOpenShift;
   const [internalError, setInternalError] = useState<string | null>(null);
@@ -377,26 +371,6 @@ export function CurrentPurchaseCard({
         },
         forcePendingShortfall
       );
-      return;
-    }
-
-    if (singleMethod === 'card') {
-      // The Point terminal modal is a dev simulator; outside demo mode the card is charged on the physical terminal.
-      if (useLiveCardIntent || !isDemoModeEnabled()) {
-        onConfirmPayment?.(
-          {
-            mode: 'single',
-            method: 'card',
-            shortfallMinor: 0,
-            isOvertime,
-            creditAppliedMinor,
-            changeToCreditMinor: 0,
-          },
-          forcePendingShortfall
-        );
-        return;
-      }
-      setIsPointModalOpen(true);
       return;
     }
 
@@ -884,34 +858,6 @@ export function CurrentPurchaseCard({
           shortfallMinor={shortfall}
           memberName={assignedMember?.name ?? 'Socio'}
           disabled={disabled}
-        />
-      )}
-
-      {isPointModalOpen && (
-        <PointPaymentModal
-          isOpen={isPointModalOpen}
-          totalMinor={totalMinor}
-          terminalName="Terminal Mostrador 01"
-          onCancel={() => setIsPointModalOpen(false)}
-          onReject={(reason) => {
-            setIsPointModalOpen(false);
-            setInternalError(`Cobro en terminal rechazado: ${reason}. Intenta con otra tarjeta o cambia a efectivo.`);
-          }}
-          onConfirm={(voucher) => {
-            setIsPointModalOpen(false);
-            onConfirmPayment?.(
-              {
-                mode: 'single',
-                method: 'card',
-                shortfallMinor: 0,
-                isOvertime,
-                cardVoucher: voucher,
-                creditAppliedMinor,
-                changeToCreditMinor: 0,
-              },
-              false
-            );
-          }}
         />
       )}
     </Panel>

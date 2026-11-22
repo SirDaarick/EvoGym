@@ -2,7 +2,6 @@ import { formatMoney, parseMoney } from '@/shared/formatters/money';
 import { cashCountTotal, demoDenominations, parseCashQuantity } from '@/domain/cash';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react';
 import type { CashDenominationCount } from '../../domain/models';
-import { useDemo } from '../../demo/DemoProvider';
 import { Button, Notice } from '../../shared/ui';
 import {
   closeShift as closeApiShift,
@@ -25,15 +24,6 @@ import './ShiftCloseDialog.css';
 
 type CountMode = 'denominations' | 'manual';
 type CloseDraft = Record<string, string>;
-interface ShiftCloseDialogProps {
-  isOpen: boolean;
-  shiftId: string;
-  shiftName: string;
-  expectedCashMinor: number;
-  expectedCashBreakdown?: { openingMinor: number; receiptsMinor: number; extrasMinor: number; expensesMinor: number };
-  onClose: () => void;
-  onSuccess: () => void;
-}
 interface CloseReview { countedCashMinor: number; expectedCashMinor: number; revision: number; denominations?: CashDenominationCount[] }
 
 interface ApiShiftCloseDialogProps {
@@ -78,7 +68,6 @@ interface CloseDialogViewProps {
   onBackToCount: () => void;
 }
 
-const initialDraft: CloseDraft = { mode: 'denominations', manualTotal: '', closingNotes: '', entryMode: 'units' };
 const countLabel = (value: number) => `${formatMoney(value)} MXN`;
 
 export const billColors: Record<number, string> = {
@@ -116,12 +105,7 @@ export function CoinIcon({ value, isBimetallic = true }: { value: string; isBime
   );
 }
 
-export function ShiftCloseDialog(props: ShiftCloseDialogProps | ApiShiftCloseDialogProps) {
-  if ('apiRequest' in props) return <ApiShiftCloseDialog {...props} />;
-  return <DemoShiftCloseDialog {...props} />;
-}
-
-function ApiShiftCloseDialog({ isOpen, shiftId, shiftName, expectedCashMinor, expectedCashBreakdown, apiRequest, initialDraft: serverDraft, onDraftSaved, onClose, onSuccess }: ApiShiftCloseDialogProps) {
+export function ShiftCloseDialog({ isOpen, shiftId, shiftName, expectedCashMinor, expectedCashBreakdown, apiRequest, initialDraft: serverDraft, onDraftSaved, onClose, onSuccess }: ApiShiftCloseDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const initialResolution = useMemo(() => resolveInitialCloseDraft(shiftId, serverDraft), [shiftId, serverDraft]);
   const [draft, setDraft] = useState<CloseDraft>(() => initialResolution.draft);
@@ -352,197 +336,6 @@ function ApiShiftCloseDialog({ isOpen, shiftId, shiftName, expectedCashMinor, ex
     onUpdateDraft={updateDraft} onSetEntryMode={setEntryMode} onChangeDenomination={changeDenomination} onIncrement={increment} onDecrement={decrement}
     onConfirm={() => void confirmClose()} onBackToCount={() => { setReview(null); setFormError(''); }} />;
 }
-
-function DemoShiftCloseDialog({ isOpen, shiftId, shiftName, expectedCashMinor, expectedCashBreakdown = { openingMinor: 0, receiptsMinor: 0, extrasMinor: 0, expensesMinor: 0 }, onClose, onSuccess }: ShiftCloseDialogProps) {
-  const demo = useDemo();
-  const dialogRef = useRef<HTMLDialogElement>(null);
-  const initialized = useRef(false);
-  const focused = useRef(false);
-  const [draft, setDraft] = useState<CloseDraft | null>(null);
-  const [draftSaved, setDraftSaved] = useState(false);
-  const [review, setReview] = useState<CloseReview | null>(null);
-  const [formError, setFormError] = useState('');
-  const mode: CountMode = draft?.mode === 'manual' ? 'manual' : 'denominations';
-  const entryMode: 'units' | 'amount' = draft?.entryMode === 'amount' ? 'amount' : 'units';
-
-  const counts = useMemo(() => demoDenominations.map(item => ({
-    valueMinor: item.valueMinor,
-    quantity: draft?.[`quantity-${item.valueMinor}`] === undefined ? 0 : parseCashQuantity(draft[`quantity-${item.valueMinor}`]) ?? Number.NaN,
-  })), [draft]);
-  const denominationTotal = cashCountTotal(counts);
-  const manualTotal = draft ? parseMoney(draft.manualTotal ?? '') : null;
-  const actualTotal = mode === 'manual' ? manualTotal : denominationTotal;
-  const difference = actualTotal === null ? null : actualTotal - expectedCashMinor;
-  const persistenceReady = demo.persistenceStatus === 'ready';
-  const persistenceUnsafe = ['blocked', 'unavailable', 'recovery-required', 'error'].includes(demo.persistenceStatus);
-
-  useEffect(() => {
-    if (!isOpen || (!persistenceReady && demo.persistenceStatus !== 'error') || initialized.current) return;
-    const existing = demo.getDraft(shiftId);
-    if (!persistenceReady && !existing) return;
-    const loaded = existing ? { ...initialDraft, ...existing } : { ...initialDraft };
-    setDraft(loaded);
-    initialized.current = true;
-    if (existing) setDraftSaved(persistenceReady);
-    else setDraftSaved(demo.saveDraft(shiftId, loaded));
-  }, [demo, isOpen, persistenceReady, shiftId]);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!isOpen || !dialog || dialog.open) return;
-    dialog.showModal();
-  }, [isOpen]);
-
-  useEffect(() => {
-    if (!isOpen || !dialogRef.current?.open || !draft || focused.current) return;
-    const target = mode === 'manual' ? 'shift-counted' : `cash-${demoDenominations[0].valueMinor}`;
-    document.getElementById(target)?.focus();
-    focused.current = true;
-  }, [draft, isOpen, mode]);
-
-  useEffect(() => {
-    if (isOpen) return;
-    initialized.current = false;
-    focused.current = false;
-    setReview(null);
-    setFormError('');
-  }, [isOpen]);
-
-  if (!isOpen) return null;
-
-  function closeDialog() {
-    if (dialogRef.current?.open) dialogRef.current.close();
-    onClose();
-  }
-
-  function updateDraft(field: string, value: string) {
-    if (!draft) return;
-    const next = { ...draft, [field]: value };
-    setDraft(next);
-    setReview(null);
-    setFormError('');
-    setDraftSaved(demo.saveDraft(shiftId, next));
-  }
-
-  function setEntryMode(nextMode: 'units' | 'amount') {
-    if (!draft) return;
-    const nextDraft: CloseDraft = { ...draft, entryMode: nextMode };
-    for (const item of demoDenominations) {
-      const q = parseCashQuantity(draft[`quantity-${item.valueMinor}`] ?? '0') ?? 0;
-      nextDraft[`quantity-${item.valueMinor}`] = q.toString();
-      nextDraft[`amount-${item.valueMinor}`] = q > 0 ? (q * item.valueMinor / 100).toString() : '';
-    }
-    setDraft(nextDraft);
-    setDraftSaved(demo.saveDraft(shiftId, nextDraft));
-  }
-
-  function updateDenominationQuantity(valueMinor: number, quantity: number) {
-    if (!draft) return;
-    const qtyStr = quantity.toString();
-    const amountStr = quantity > 0 ? (quantity * valueMinor / 100).toString() : '';
-    const next = {
-      ...draft,
-      [`quantity-${valueMinor}`]: qtyStr,
-      [`amount-${valueMinor}`]: amountStr,
-    };
-    setDraft(next);
-    setReview(null);
-    setFormError('');
-    setDraftSaved(demo.saveDraft(shiftId, next));
-  }
-
-  function increment(valueMinor: number) {
-    const currentVal = counts.find(c => c.valueMinor === valueMinor)?.quantity ?? 0;
-    const nextQuantity = Math.max(0, (Number.isNaN(currentVal) ? 0 : currentVal) + 1);
-    updateDenominationQuantity(valueMinor, nextQuantity);
-  }
-
-  function decrement(valueMinor: number) {
-    const currentVal = counts.find(c => c.valueMinor === valueMinor)?.quantity ?? 0;
-    const nextQuantity = Math.max(0, (Number.isNaN(currentVal) ? 0 : currentVal) - 1);
-    updateDenominationQuantity(valueMinor, nextQuantity);
-  }
-
-  function retryDraftSave() {
-    if (draft) setDraftSaved(demo.saveDraft(shiftId, draft));
-  }
-
-  function prepareReview(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!draft) return;
-    if (!persistenceReady || !draftSaved) {
-      setFormError('Guarda el conteo antes de revisar el cierre.');
-      return;
-    }
-    if (actualTotal === null) {
-      setFormError(mode === 'manual'
-        ? 'Escribe un importe válido, con hasta dos decimales.'
-        : 'Revisa las cantidades: solo enteros no negativos dentro del límite permitido.');
-      return;
-    }
-    setReview({ countedCashMinor: actualTotal, expectedCashMinor, revision: demo.state.revision,
-      ...(mode === 'denominations' ? { denominations: counts } : {}) });
-    setFormError('');
-  }
-
-  function confirmClose() {
-    if (!review || !persistenceReady || !draftSaved) return;
-    if (demo.state.revision !== review.revision) {
-      setFormError('Los registros cambiaron. Revisa el cierre de nuevo.');
-      setReview(null);
-      return;
-    }
-    const result = demo.commitShiftClose({ shiftId, expectedRevision: review.revision, countedCashMinor: review.countedCashMinor,
-      denominations: review.denominations, closingNotes: draft?.closingNotes });
-    if (result.status === 'error') {
-      setFormError(result.message ?? 'No se pudo registrar el cierre. El conteo permanece guardado para intentarlo de nuevo.');
-      return;
-    }
-    if (dialogRef.current?.open) dialogRef.current.close();
-    onSuccess();
-  }
-
-  const isBlocked = demo.persistenceStatus === 'blocked';
-  const storageMessage = !persistenceReady
-    ? demo.persistenceStatus === 'error'
-      ? 'No se pudo guardar el conteo. ' + (demo.persistenceError ?? 'El cierre está deshabilitado.')
-      : isBlocked
-        ? 'Otra pestaña de EvoGym tiene el control del almacenamiento. Cierra las otras pestañas o toma el control aquí para guardar y cerrar el turno.'
-        : persistenceUnsafe
-          ? demo.persistenceError ?? 'No es seguro guardar en esta pestaña. El cierre está deshabilitado.'
-          : 'Esperando acceso al almacenamiento seguro.'
-    : !draftSaved
-      ? 'No se pudo guardar el conteo. ' + (demo.persistenceError ?? 'El cierre está deshabilitado.')
-      : '';
-
-  return <ShiftCloseDialogView
-    isOpen={isOpen} shiftName={shiftName} expectedCashMinor={expectedCashMinor} expectedCashBreakdown={expectedCashBreakdown}
-    dialogRef={dialogRef} draft={draft} mode={mode} entryMode={entryMode} counts={counts} actualTotal={actualTotal} difference={difference}
-    review={review} formError={formError} canSubmit={persistenceReady && draftSaved}
-    storageNotice={storageMessage ? <div role="alert" className="shift-close-storage-alert"><Notice tone="error">{storageMessage}</Notice>{draft && demo.persistenceStatus === 'error' && <Button type="button" variant="secondary" onClick={retryDraftSave}>Reintentar guardado</Button>}{isBlocked && <div className="shift-close-blocked-actions"><Button type="button" variant="secondary" onClick={async () => { const ok = await demo.retryPersistence({ force: true }); if (ok && draft) setDraftSaved(demo.saveDraft(shiftId, draft)); }}>Tomar control de esta pestaña</Button><Button type="button" variant="secondary" onClick={async () => { const ok = await demo.retryPersistence({ force: false }); if (ok && draft) setDraftSaved(demo.saveDraft(shiftId, draft)); }}>Reintentar</Button></div>}</div> : draftSaved && persistenceReady ? <p role="status">Guardado</p> : null}
-    onClose={closeDialog} onSubmit={prepareReview} onUpdateDraft={updateDraft} onSetEntryMode={setEntryMode}
-    onChangeDenomination={(valueMinor: number, value: string, currentMode: 'units' | 'amount') => {
-      if (!draft) return;
-      const next = { ...draft };
-      if (currentMode === 'amount') {
-        next[`amount-${valueMinor}`] = value;
-        if (value.trim() === '') next[`quantity-${valueMinor}`] = '0';
-        else {
-          const parsed = parseMoney(value);
-          if (parsed === null || parsed < 0) next[`quantity-${valueMinor}`] = 'invalid';
-          else next[`quantity-${valueMinor}`] = parsed % valueMinor === 0 ? String(parsed / valueMinor) : 'invalid';
-        }
-      } else {
-        next[`quantity-${valueMinor}`] = value;
-        const quantity = parseCashQuantity(value);
-        if (quantity !== null) next[`amount-${valueMinor}`] = quantity > 0 ? (quantity * valueMinor / 100).toString() : '';
-      }
-      setDraft(next); setReview(null); setFormError(''); setDraftSaved(demo.saveDraft(shiftId, next));
-    }}
-    onIncrement={increment} onDecrement={decrement} onConfirm={confirmClose} onBackToCount={() => { setReview(null); setFormError(''); }}
-  />;
-}
-
 
 function ShiftCloseDialogView({ isOpen, shiftName, expectedCashMinor, expectedCashBreakdown, dialogRef, draft, mode, entryMode, counts, actualTotal, difference, review, formError, canSubmit, savingDraft, storageNotice, onSaveDraft, onClose, onSubmit, onUpdateDraft, onSetEntryMode, onChangeDenomination, onIncrement, onDecrement, onConfirm, onBackToCount }: CloseDialogViewProps) {
   if (!isOpen) return null;

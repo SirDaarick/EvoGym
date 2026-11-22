@@ -1,8 +1,5 @@
 import { formatMoney, parseMoney } from '@/shared/formatters/money';
 import React, { useEffect, useRef, useState } from 'react';
-import type { ExtraRecord } from '../../domain/models';
-import { useDemo } from '../../demo/DemoProvider';
-import { registerExtra } from '../../demo/extraOperations';
 import { Button, FormField, focusFirstInvalid, useFieldErrors } from '../../shared/ui';
 import SwipeToast from '../catalog/react-bits/SwipeToast';
 import { createCashContribution, listCashContributions, ExpenseApiError, type CashContributionDTO, type CashContributionInput } from '../../api/expensesApi';
@@ -18,8 +15,6 @@ export interface ExtraModalProps {
 const formatTime = (iso: string) => new Date(iso).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' });
 
 export function ExtraModal({ isOpen, onClose, apiRequest, registerId }: ExtraModalProps) {
-  let demo: ReturnType<typeof useDemo> | null = null;
-  try { demo = useDemo(); } catch { /* Live mode does not mount DemoProvider. */ }
   const [liveExtras, setLiveExtras] = useState<CashContributionDTO[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [view, setView] = useState<'form' | 'history'>('form');
@@ -72,9 +67,7 @@ export function ExtraModal({ isOpen, onClose, apiRequest, registerId }: ExtraMod
 
   if (!isOpen) return null;
 
-  const currentShiftExtras = apiRequest && registerId
-    ? liveExtras.map(item => ({ id: item.id, concept: item.concept, staffName: item.contributor_name, amountMinor: item.amount_minor, recordedAt: item.recorded_at }))
-    : (demo?.state.extras ?? []).filter(e => e.shiftId === demo?.state.currentShiftId);
+  const currentShiftExtras = liveExtras.map(item => ({ id: item.id, concept: item.concept, staffName: item.contributor_name, amountMinor: item.amount_minor, recordedAt: item.recorded_at }));
   const totalShiftExtrasMinor = currentShiftExtras.reduce((acc, e) => acc + e.amountMinor, 0);
   const enteredAmountMinor = Math.max(0, parseMoney(amountStr) ?? 0);
 
@@ -124,37 +117,6 @@ export function ExtraModal({ isOpen, onClose, apiRequest, registerId }: ExtraMod
         if (error instanceof ExpenseApiError && [401, 403, 422].includes(error.status)) { pendingKey.current = null; pendingBody.current = null; pendingRegister.current = null; }
         setToast({ open: true, title: 'Error al registrar', description: error instanceof Error ? error.message : 'No se pudo registrar el extra.', type: 'error' });
       } finally { inFlight.current = false; setSubmitting(false); }
-      return;
-    }
-    if (!demo) return;
-    const extraId = `extra-${crypto.randomUUID()}`;
-    const result = demo.transact(current =>
-      registerExtra(current, {
-        id: extraId,
-        concept: concept.trim(),
-        staffName: staffName.trim(),
-        amountMinor,
-      })
-    );
-
-    if (result.status === 'recorded') {
-      const msg = `Extra de ${formatMoney(amountMinor)} MXN registrado correctamente.`;
-      setConcept('');
-      setStaffName('');
-      setAmountStr('');
-      setToast({
-        open: true,
-        title: 'Extra registrado',
-        description: msg,
-        type: 'success',
-      });
-    } else if (result.status === 'error') {
-      setToast({
-        open: true,
-        title: 'Error al registrar',
-        description: result.message,
-        type: 'error',
-      });
     }
   }
 

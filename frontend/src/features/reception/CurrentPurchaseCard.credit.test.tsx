@@ -88,7 +88,7 @@ describe('CurrentPurchaseCard saldo a favor', () => {
   });
 
   it('prevents mixed payment selection and hides mixed hints when allowMixed is false', () => {
-    const onConfirm = renderStep2({ allowMixed: false, disabledMethods: ['transfer'], useLiveCardIntent: true });
+    const onConfirm = renderStep2({ allowMixed: false, disabledMethods: ['transfer'] });
     expect(screen.getByRole('radio', { name: 'Transferencia' })).toBeDisabled();
     expect(screen.queryByText(/Mantén presionado/)).not.toBeInTheDocument();
 
@@ -97,6 +97,14 @@ describe('CurrentPurchaseCard saldo a favor', () => {
     expect(screen.queryByLabelText(/Parte 1/)).not.toBeInTheDocument();
     confirm();
     expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ mode: 'single', method: 'card' }), false);
+  });
+
+  it('charges a card on the physical terminal without opening a simulator dialog', () => {
+    const onConfirm = renderStep2();
+    fireEvent.click(screen.getByRole('radio', { name: 'Tarjeta' }));
+    confirm();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ mode: 'single', method: 'card', shortfallMinor: 0 }), false);
   });
 });
 
