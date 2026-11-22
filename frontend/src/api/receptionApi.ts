@@ -36,10 +36,12 @@ export class OperationalApiNetworkError extends NetworkError {
 }
 
 export function getReceptionConfig(env: Partial<ImportMetaEnv> = import.meta.env): ReceptionConfig {
-  const rawOrigin = env.VITE_API_BASE_URL?.trim();
-  const branchId = env.VITE_BRANCH_ID?.trim();
-  if (!rawOrigin || !branchId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(branchId)) {
-    throw new Error('La recepción operativa requiere configurar VITE_API_BASE_URL y un VITE_BRANCH_ID UUID válido.');
+  // Production serves the API same-origin through the Pages proxy, so the page origin is the default.
+  const rawOrigin = env.VITE_API_BASE_URL?.trim() || (typeof window !== 'undefined' ? window.location.origin : '');
+  // The branch normally comes from the signed-in employee; VITE_BRANCH_ID is only an optional fallback.
+  const branchId = env.VITE_BRANCH_ID?.trim() ?? '';
+  if (!rawOrigin || (branchId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(branchId))) {
+    throw new Error('La recepción operativa requiere un origen de API y, si se configura, un VITE_BRANCH_ID UUID válido.');
   }
   let url: URL;
   try { url = new URL(rawOrigin); } catch { throw new Error('VITE_API_BASE_URL debe ser una URL válida.'); }
