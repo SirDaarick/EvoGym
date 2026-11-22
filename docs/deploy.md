@@ -44,6 +44,24 @@ Comprobación (debe responder `{"status":"ok"}`; sin el header responde 403):
 curl -H "X-Origin-Auth: <ORIGIN_SECRET>" https://api.tudominio.com/health/ready
 ```
 
+### Crear la cuenta del dueño (una sola vez)
+
+```bash
+docker compose -f docker-compose.prod.yml --env-file .env.production run --rm api python -m app.cli.bootstrap_owner --production
+```
+
+Pide correo de acceso, correo de recuperación (dos veces), la frase `CREAR DUENO` y la contraseña (mínimo 14 caracteres).
+
+### Primer inicio de sesión del dueño en cada equipo
+
+Cada equipo nuevo del dueño queda pendiente de aprobación hasta abrir un enlace (válido 30 minutos). Con `EVOGYM_ADMIN_APPROVAL_DELIVERY=smtp` (recomendado) el enlace llega por correo al correo de recuperación, usando las variables `EVOGYM_SMTP_*` (cualquier proveedor SMTP con STARTTLS). Sin proveedor de correo, `operator_log` escribe el enlace en el log de la API:
+
+```bash
+docker logs evogym-api 2>&1 | grep "OPERATOR AUTH"
+```
+
+Abre el enlace `...?approval_token=...` (válido 30 minutos) y el inicio de sesión pendiente se completa. Los enlaces de recuperación de contraseña aparecen igual. Quien pueda leer ese log puede aprobar equipos del dueño o restablecer su contraseña: limita el acceso al VPS y la retención de logs. Cuando exista un proveedor de correo, se sustituye esta entrega.
+
 ## 4. Cloudflare Pages (frontend)
 
 Workers & Pages → Create → Pages → conectar el repositorio:
@@ -75,7 +93,13 @@ docker exec evogym-postgres-prod pg_dump -U evogym -Fc evogym_prod > evogym_$(da
 
 Prográmalo con `cron` y copia el archivo fuera del VPS (por ejemplo, a Cloudflare R2).
 
+## 7. Mercado Pago
+
+- **Terminal Point (cobro con tarjeta en recepción):** la API usa la Orders API (`POST /v1/orders`, `type: point`). Configura `EVOGYM_MERCADO_PAGO_ACCESS_TOKEN` (token de producción `APP_USR-...`), pon la terminal en modo **PDV** y registra en la caja el `id` exacto que devuelve `GET /terminals/v1/list`. Verificación desde `api/` en tu equipo, con el token en `EVOGYM_MERCADO_PAGO_ACCESS_TOKEN`: `python check_point_terminal.py --test-intent` envía $1.00 a la terminal y lo cancela.
+- **Links de pago de Gimi (Checkout Pro):** en Mercado Pago → Tus integraciones → Webhooks, configura la URL `https://app.tudominio.com/api/v1/payments/mercadopago/webhook` con el evento **Pagos**, y copia la clave secreta a `EVOGYM_MERCADO_PAGO_WEBHOOK_SECRET`. La API valida la firma `x-signature`, consulta el pago real en Mercado Pago y, si está aprobado, deja un aviso en Gimi AI → Notificaciones con el socio y el monto (una sola vez aunque Mercado Pago reintente). Recepción confirma y registra la renovación; la membresía no cambia automáticamente. Sin token configurado, Gimi responde que los pagos en línea no están disponibles (nunca entrega enlaces de prueba).
+
 ## Pendiente antes de operar
 
-- **Login del dueño:** la API de producción no tiene servicio de correo, y aprobar un dispositivo nuevo del administrador lo requiere (`api/app/auth/admin.py`). Además, `app/cli/bootstrap_owner.py` solo acepta bases de datos de prueba. Sin esto no se puede crear ni usar la cuenta del dueño en producción.
+- **Correo:** configura `EVOGYM_SMTP_*` con tu proveedor; solo sin correo se usa `operator_log` (ver paso 3).
+- **Terminal Point física:** ejecuta la verificación de la sección 7 con la terminal real antes del primer día.
 - **Fotos de gastos:** configurar las variables `EVOGYM_EVIDENCE_*` con un bucket de Cloudflare R2 y su política CORS.
