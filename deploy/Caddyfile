@@ -1,0 +1,12 @@
+{$API_DOMAIN} {
+	# Only the Cloudflare Pages Function knows this secret; direct hits are rejected,
+	# so the client IP it forwards can be trusted by the API rate limiters.
+	@direct not header X-Origin-Auth {$ORIGIN_SECRET}
+	respond @direct 403
+
+	reverse_proxy api:8000 {
+		header_up X-Forwarded-For {http.request.header.X-Client-IP}
+		header_up -X-Origin-Auth
+		header_up -X-Client-IP
+	}
+}

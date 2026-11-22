@@ -1,6 +1,7 @@
 services:
   postgres_prod:
-    image: postgres:16-alpine
+    # pgvector is required: migration 0056 runs CREATE EXTENSION vector.
+    image: pgvector/pgvector:pg16
     container_name: evogym-postgres-prod
     restart: always
     environment:
@@ -10,7 +11,7 @@ services:
     volumes:
       - evogym_postgres_prod_data:/var/lib/postgresql/data
     ports:
-      # In production, bind only to loopback or access via internal docker network
+      # Loopback only: reachable through an SSH tunnel for backups, never from the internet.
       - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-evogym} -d ${POSTGRES_DB:-evogym_prod}"]
@@ -18,6 +19,38 @@ services:
       timeout: 5s
       retries: 5
 
+  api:
+    build: ./api
+    container_name: evogym-api
+    restart: always
+    env_file: .env.production
+    environment:
+      EVOGYM_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-evogym}:${POSTGRES_PASSWORD}@postgres_prod:5432/${POSTGRES_DB:-evogym_prod}
+    depends_on:
+      postgres_prod:
+        condition: service_healthy
+
+  caddy:
+    image: caddy:2.10-alpine
+    container_name: evogym-caddy
+    restart: always
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      API_DOMAIN: ${API_DOMAIN:?API domain must be provided}
+      ORIGIN_SECRET: ${ORIGIN_SECRET:?Origin secret must be provided}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - evogym_caddy_data:/data
+      - evogym_caddy_config:/config
+    depends_on:
+      - api
+
 volumes:
   evogym_postgres_prod_data:
     name: evogym_postgres_prod_data
+  evogym_caddy_data:
+    name: evogym_caddy_data
+  evogym_caddy_config:
+    name: evogym_caddy_config
