@@ -43,7 +43,7 @@ def test_close_freezes_expected_cash_from_sale_expense_contribution_and_refund(t
             assert refund.status_code == 201, refund.text
 
             expected = 200 + 3200 - 300 + 500 - 800
-            closed = client.post(f"/api/v1/shifts/{shift_id}/close", headers=auth, json={"counted_cash_minor": expected + 100})
+            closed = client.post(f"/api/v1/shifts/{shift_id}/close", headers=auth, json={"counted_cash_minor": expected + 100, "closing_notes": "Sobrante de 1 peso."})
             assert closed.status_code == 201, closed.text
             assert closed.json()["status"] == "closed"
             assert closed.json()["expected_cash_at_close_minor"] == expected
@@ -89,7 +89,7 @@ def test_http_open_links_pending_overtime_orders_to_the_new_shift(tmp_path):
         with TestClient(create_app(configured_settings(url))) as client:
             opened = client.post("/api/v1/shifts/open", headers={"Authorization": f"Bearer {token}"}, json={
                 "cash_register_id": str(register_id), "inventory_snapshot_id": str(snapshot_id),
-                "denomination_counts": [{"denomination_minor": 100, "quantity": 2}],
+                "denomination_counts": [{"denomination_minor": 100, "quantity": 2}], "notes": "Incluye venta en overtime.",
                 "inventory_observations": [{"product_id": str(product_id), "physical_quantity": 2}]})
             assert opened.status_code == 201, opened.text
             new_shift_id = opened.json()["id"]

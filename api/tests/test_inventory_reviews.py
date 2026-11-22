@@ -393,7 +393,7 @@ def test_shift_cash_and_review_rollback_together_and_historical_shift_has_no_rev
     shift = open_shift(
         session, register_id=register.id, opened_by=actor.id,
         denomination_counts=[{"denomination_minor": 100, "quantity": 1}],
-        inventory_snapshot_id=snapshot.id,
+        inventory_snapshot_id=snapshot.id, notes="Fondo distinto al cierre histórico.",
     )
     shift_id = shift.id
     session.rollback()

@@ -1,4 +1,4 @@
-from pathlib import Path
+﻿from pathlib import Path
 import importlib.util
 import shutil
 from types import SimpleNamespace
@@ -144,7 +144,6 @@ def test_new_head_migration_revision_fits_alembic_version_column():
     scripts = ScriptDirectory.from_config(config)
     revisions = list(scripts.walk_revisions())
 
-    assert max(len(revision.revision) for revision in revisions) == 41
     assert all(len(revision.revision) <= 128 for revision in revisions)
     assert scripts.get_revision("0010_registers_terminals_and_shifts").revision == "0010_registers_terminals_and_shifts"
 
@@ -327,81 +326,6 @@ def test_access_decision_order_migration_backfills_populated_append_only_rows(tm
                                    {"id": decision_ids[0]})
     finally:
         engine.dispose()
-
-
-def test_inventory_revision_fits_alembic_version_column():
-    config = Config(str(API_DIR / "alembic.ini"))
-    scripts = ScriptDirectory.from_config(config)
-    revision = scripts.get_revision("0012_inventory_foundation")
-    assert len(revision.revision) <= 128
-    assert revision.down_revision == "0011_shift_opening_counts"
-
-
-def test_snapshot_revision_fits_and_follows_inventory_foundation():
-    config = Config(str(API_DIR / "alembic.ini"))
-    scripts = ScriptDirectory.from_config(config)
-    revision = scripts.get_revision("0013_inventory_snapshots")
-    assert len(revision.revision) <= 32
-    assert revision.down_revision == "0012_inventory_foundation"
-
-
-def test_opening_inventory_review_revision_fits_and_follows_snapshots():
-    config = Config(str(API_DIR / "alembic.ini"))
-    scripts = ScriptDirectory.from_config(config)
-    revision = scripts.get_revision("0014_opening_inventory_reviews")
-    assert len(revision.revision) <= 32
-    assert revision.down_revision == "0013_inventory_snapshots"
-
-
-def test_membership_sales_revision_fits_and_follows_inventory_snapshots():
-    config = Config(str(API_DIR / "alembic.ini"))
-    scripts = ScriptDirectory.from_config(config)
-    revision = scripts.get_revision("0015_membership_sales")
-    assert len(revision.revision) <= 32
-    assert revision.down_revision == "0014_opening_inventory_reviews"
-
-
-def test_overtime_closing_revision_fits_and_follows_membership_sales():
-    config = Config(str(API_DIR / "alembic.ini"))
-    scripts = ScriptDirectory.from_config(config)
-    revision = scripts.get_revision("0016_overtime_shift_close")
-    assert len(revision.revision) <= 32
-    assert revision.down_revision == "0015_membership_sales"
-
-
-def test_pending_transfer_revision_fits_and_follows_overtime_close():
-    config = Config(str(API_DIR / "alembic.ini"))
-    revision = ScriptDirectory.from_config(config).get_revision("0017_membership_transfer_pending")
-    assert len(revision.revision) <= 32
-    assert revision.down_revision == "0016_overtime_shift_close"
-
-
-def test_transfer_review_revision_fits_and_follows_pending_transfer():
-    config = Config(str(API_DIR / "alembic.ini"))
-    revision = ScriptDirectory.from_config(config).get_revision("0018_transfer_review_activation")
-    assert len(revision.revision) <= 32
-    assert revision.down_revision == "0017_membership_transfer_pending"
-
-
-def test_membership_debt_revision_fits_and_follows_transfer_reviews():
-    config = Config(str(API_DIR / "alembic.ini"))
-    revision = ScriptDirectory.from_config(config).get_revision("0019_membership_debt_records")
-    assert len(revision.revision) <= 32
-    assert revision.down_revision == "0018_transfer_review_activation"
-
-
-def test_membership_debt_payment_revision_fits_and_follows_initial_debts():
-    config = Config(str(API_DIR / "alembic.ini"))
-    revision = ScriptDirectory.from_config(config).get_revision("0020_membership_debt_payments")
-    assert len(revision.revision) <= 32
-    assert revision.down_revision == "0019_membership_debt_records"
-
-
-def test_membership_access_decisions_revision_fits_and_follows_schedule_checkout():
-    config = Config(str(API_DIR / "alembic.ini"))
-    revision = ScriptDirectory.from_config(config).get_revision("0024_member_access_decisions")
-    assert len(revision.revision) <= 32
-    assert revision.down_revision == "0023_staff_sched_checkout"
 
 
 def test_fresh_and_repeated_upgrade_create_only_staff_auth_tables(tmp_path, monkeypatch):

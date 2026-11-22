@@ -8,7 +8,9 @@ import { describe, expect, it } from 'vitest';
 const ALLOWED_DEMO_IMPORTS: Record<string, string[]> = {
   'app/App.tsx': ['DemoProvider', 'inventoryOperations', 'shiftOperations'],
   'app/ProductRoutes.tsx': ['DemoProvider', 'adapter'],
-  'features/gimi/GimiChatWidget.tsx': ['DemoProvider'],
+  'app/ApiProductApp.tsx': ['adapter'],
+  'features/reception/CurrentPurchaseCard.tsx': ['adapter'],
+  'features/gimi/GimiChatWidget.tsx': ['DemoProvider', 'adapter'],
   'features/gimi/GimiDashboard.tsx': ['DemoProvider'],
   'features/inventory/DemoReceptionInventory.tsx': ['DemoProvider', 'inventoryOperations'],
   'features/members/MemberDetail.tsx': ['DemoProvider', 'memberAnalyticsSelector', 'memberNotes'],

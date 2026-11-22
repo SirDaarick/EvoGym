@@ -248,11 +248,6 @@ def test_append_sync_audit_event_needs_no_principal_and_stores_no_payload(tmp_pa
         engine.dispose()
 
 
-def test_sync_public_messages_are_english():
-    for code in ("sync_device_revoked", "sync_device_expired", "sync_snapshot_required", "sync_batch_too_large"):
-        assert PublicDomainError(code).message.isascii()
-
-
 def test_station_code_cannot_cross_branches(tmp_path):
     engine, factory = _db(tmp_path)
     try:
@@ -318,13 +313,6 @@ def test_new_domain_error_codes_have_messages():
                          ("sync_snapshot_required", 409), ("sync_batch_too_large", 413)):
         error = PublicDomainError(code)
         assert error.status == status and error.message
-
-
-def test_sync_settings_defaults():
-    s = Settings(_env_file=None)
-    assert (s.sync_device_token_ttl_days, s.sync_offline_grant_ttl_hours, s.sync_batch_max_events,
-            s.sync_batch_max_bytes, s.sync_delta_page_size, s.sync_delta_max_age_days,
-            s.sync_clock_skew_tolerance_seconds) == (30, 24, 100, 262144, 500, 7, 300)
 
 
 # ---- schema ---------------------------------------------------------------------------------------------

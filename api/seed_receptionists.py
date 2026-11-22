@@ -11,7 +11,7 @@ if str(api_dir) not in sys.path:
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 
-from app.api.staff_schedules import _load_zone
+from app.staff.schedules import _load_zone
 from app.auth.hashing import hash_pin
 from app.db.models import (
     Branch,
