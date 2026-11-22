@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { listCashRegisters, SHIFT_CHANGED_EVENT, type ApiRequest, type CashRegisterDTO } from '../api/shiftsApi';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router';
-import { isDemoModeEnabled } from '../demo/adapter';
 import { useProductAccess } from '../features/auth/ProductAccessProvider';
 import { useAdminSession } from '../features/auth/AdminSessionProvider';
 import { MemberSearch } from '../features/members/MemberSearch';
@@ -76,7 +75,6 @@ const pageTitles: Record<string, string> = {
   '/owner/history': 'Historial de movimientos',
   '/owner/plans': 'Catálogo de planes',
   '/owner/gimi': 'Monitor y Conocimiento de Gimi',
-  '/components': 'Sistema de componentes',
 };
 
 export function ApiProductApp() {
@@ -105,16 +103,11 @@ export function ApiProductApp() {
   if (isOwner) items.push({ label: 'Permisos', to: '/owner/permissions', icon: 'components' });
 
   const shellItems: ProductNavigationItem[] = items.map(item => item);
-  // The component catalog is a demo showcase; hide it unless demo mode is enabled.
-  const sidebarBottomItems: ProductNavigationItem[] = isDemoModeEnabled()
-    ? [{ label: 'Sistema de componentes', to: '/components', icon: 'components' }]
-    : [];
 
   async function signOut() {
     try {
       await access.leaveProfile();
     } finally {
-      if (typeof window !== 'undefined') window.sessionStorage.removeItem('evogym:demo-mode');
       navigate('/profiles');
     }
   }
@@ -136,7 +129,6 @@ export function ApiProductApp() {
   const appSidebarItems = [
     { label: 'Cambiar perfil', icon: 'switch' as const, onClick: () => void switchProfile() },
     { label: 'Cerrar sesión', icon: 'logout' as const, onClick: () => void signOut() },
-    ...sidebarBottomItems,
   ];
 
   const pathname = location.pathname;

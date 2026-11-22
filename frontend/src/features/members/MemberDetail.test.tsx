@@ -20,7 +20,6 @@ import { AttendanceCalendar } from '../attendance/AttendanceCalendar';
 import { MemberCounterView, MemberDetailSections } from './MemberDetail';
 import type { MemberReloadResponse } from '../../api/memberReadsApi';
 import { rentalStatus } from './memberDetailUtils';
-import { App } from '../../app/App';
 import { DemoProvider } from '../../demo/DemoProvider';
 import { MemoryRouter, useLocation } from 'react-router';
 import { setSelectedStaff } from '../staff/staffStore';
@@ -31,24 +30,7 @@ function RouteProbe() {
 }
 
 describe('member detail presentation', () => {
-  it('navigates back from a member detail route to the members list', async () => {
-    render(<MemoryRouter initialEntries={['/reception/members/demo-001']}><DemoProvider><><App /><RouteProbe /></></DemoProvider></MemoryRouter>);
-    await waitFor(() => expect(screen.queryByRole('status', { name: 'Cargando pantalla' })).not.toBeInTheDocument(), { timeout: 10000 });
 
-    await userEvent.click(screen.getByRole('link', { name: 'Volver a socios' }));
-
-    expect(screen.getByTestId('current-route')).toHaveTextContent('/reception/members');
-  }, 12000);
-
-  it('opens and closes the note editor from the notes section', async () => {
-    render(<MemoryRouter initialEntries={['/reception/members/demo-001']}><DemoProvider><App /></DemoProvider></MemoryRouter>);
-    await waitFor(() => expect(screen.queryByRole('status', { name: 'Cargando pantalla' })).not.toBeInTheDocument(), { timeout: 10000 });
-    await userEvent.click(screen.getByRole('button', { name: '+ Agregar nota' }));
-    expect(screen.getByLabelText('Nueva nota')).toBeVisible();
-    const noteForm = screen.getByLabelText('Nueva nota').closest('form')!;
-    await userEvent.click(within(noteForm).getByRole('button', { name: 'Cancelar' }));
-    expect(screen.queryByLabelText('Nueva nota')).not.toBeInTheDocument();
-  });
 
 
 
@@ -254,31 +236,6 @@ describe('member detail presentation', () => {
     expect(screen.getByRole('note', { name: 'Estrategia de retención' })).toBeVisible();
   });
 
-  it('renders front-desk bento by default and switches between Mostrador and Expediente tabs', async () => {
-    render(<MemoryRouter initialEntries={['/reception/members/demo-active']}><DemoProvider><App /></DemoProvider></MemoryRouter>);
-    await waitFor(() => expect(screen.queryByRole('status', { name: 'Cargando pantalla' })).not.toBeInTheDocument(), { timeout: 10000 });
-
-    const mostradorTab = screen.getByRole('tab', { name: 'Mostrador' });
-    const expedienteTab = screen.getByRole('tab', { name: 'Expediente' });
-    expect(mostradorTab).toHaveAttribute('aria-selected', 'true');
-    expect(expedienteTab).toHaveAttribute('aria-selected', 'false');
-
-    expect(screen.getByRole('heading', { name: 'Membresía' })).toBeVisible();
-    expect(screen.getByRole('heading', { name: 'Asistencia previa' })).toBeVisible();
-    expect(screen.getByRole('heading', { name: 'Rentas actuales' })).toBeVisible();
-    expect(screen.getByRole('heading', { name: 'Atención al socio' })).toBeVisible();
-    expect(document.querySelector('.member-counter-view .counter-card-footer')).not.toBeInTheDocument();
-
-    await userEvent.click(expedienteTab);
-    expect(expedienteTab).toHaveAttribute('aria-selected', 'true');
-    expect(mostradorTab).toHaveAttribute('aria-selected', 'false');
-    expect(screen.getByRole('region', { name: 'Historial de membresías' })).toBeVisible();
-    expect(screen.getByRole('heading', { name: 'Historial de compras' })).toBeVisible();
-
-    await userEvent.click(mostradorTab);
-    expect(mostradorTab).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByRole('heading', { name: 'Atención al socio' })).toBeVisible();
-  });
 });
 
 describe('member reload contract consumption (P2.4)', () => {

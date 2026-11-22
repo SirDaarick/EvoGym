@@ -13,7 +13,6 @@ const adminId = '223e4567-e89b-42d3-a456-426614174000';
 describe('RootApp product access boundary', () => {
   beforeEach(() => {
     vi.unstubAllGlobals(); vi.unstubAllEnvs();
-    vi.stubEnv('VITE_DEMO_MODE', 'false');
     vi.stubEnv('VITE_API_BASE_URL', 'https://api.example.test');
     window.history.replaceState({}, '', '/');
   });
@@ -28,7 +27,6 @@ describe('RootApp product access boundary', () => {
     render(<MemoryRouter><RootApp /></MemoryRouter>);
     expect(await screen.findByRole('heading', { name: 'Elige tu perfil' })).toBeInTheDocument();
     expect(await screen.findByRole('button', { name: /Ana Perez/ })).toBeInTheDocument();
-    expect(screen.queryByTestId('demo-provider')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Mikel/ })).not.toBeInTheDocument();
   });
 
@@ -63,6 +61,7 @@ describe('RootApp product access boundary', () => {
     expect(screen.getByRole('link', { name: 'Personal' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Alertas' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Permisos' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Sistema de componentes' })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Turno/ })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Turno · No disponible' })).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/PIN de seis dígitos para Admin/)).not.toBeInTheDocument();
@@ -165,21 +164,6 @@ describe('RootApp product access boundary', () => {
     expect(calls.find(call => call.path === '/api/v1/auth/profile-access/sessions')?.init).toEqual(expect.objectContaining({ method: 'POST', credentials: 'include', body: JSON.stringify({ profile_id: id, branch_id: id, pin: '123456' }) }));
   });
 
-  it('allows seamless access to demo mode from StaffProfileSelection without a live backend', async () => {
-    vi.stubEnv('VITE_DEMO_MODE', 'true');
-    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
-      const path = new URL(String(input)).pathname;
-      if (path === '/api/v1/auth/refresh') return response(401);
-      if (path === '/api/v1/auth/profile-access/context') return response(401);
-      throw new Error(`Unexpected request: ${path}`);
-    }));
-    render(<MemoryRouter><RootApp /></MemoryRouter>);
-    expect(await screen.findByRole('heading', { name: 'Elige tu perfil' })).toBeInTheDocument();
-    const demoButton = screen.getByRole('button', { name: 'Continuar con datos locales (Modo Demo)' });
-    expect(demoButton).toBeInTheDocument();
-    fireEvent.click(demoButton);
-    expect(screen.queryByText('Productos disponibles')).not.toBeInTheDocument();
-  });
 
   it('preserves explicit Admin email-link handling without exposing the URL token', async () => {
     const token = 'a'.repeat(43);

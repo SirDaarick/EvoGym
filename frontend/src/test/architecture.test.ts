@@ -6,15 +6,11 @@ import { describe, expect, it } from 'vitest';
  * This must only shrink: pure business helpers live in shared/formatters and domain.
  */
 const ALLOWED_DEMO_IMPORTS: Record<string, string[]> = {
-  'app/App.tsx': ['DemoProvider', 'inventoryOperations', 'shiftOperations'],
-  'app/ProductRoutes.tsx': ['DemoProvider', 'adapter'],
-  'app/ApiProductApp.tsx': ['adapter'],
   'features/reception/CurrentPurchaseCard.tsx': ['adapter'],
   'features/gimi/GimiChatWidget.tsx': ['DemoProvider', 'adapter'],
   'features/gimi/GimiDashboard.tsx': ['DemoProvider'],
   'features/inventory/DemoReceptionInventory.tsx': ['DemoProvider', 'inventoryOperations'],
   'features/members/MemberDetail.tsx': ['DemoProvider', 'memberAnalyticsSelector', 'memberNotes'],
-  'features/members/MemberSearch.tsx': ['DemoProvider'],
   'features/members/Members.tsx': ['DemoProvider', 'attendanceOperations', 'operations'],
   'features/members/NewMemberRegistration.tsx': ['DemoProvider', 'newMemberRegistration', 'plans'],
   'features/owner/AlertCenter.tsx': ['DemoProvider', 'alertCenterSelector'],
@@ -40,7 +36,6 @@ const ALLOWED_DEMO_IMPORTS: Record<string, string[]> = {
   'features/shifts/ShiftOpenModal.tsx': ['inventoryOperations'],
   'features/shifts/Shifts.tsx': ['DemoProvider', 'shiftDashboard', 'shiftOperations'],
   'features/staff/DevicePairingView.tsx': ['adapter'],
-  'features/staff/StaffProfileSelection.tsx': ['adapter'],
   'features/staff/staffStore.ts': ['adapter', 'expenseReportSelector'],
 };
 

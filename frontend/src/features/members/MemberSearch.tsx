@@ -1,9 +1,8 @@
-import { memberSearchGroups, memberStatus, memberStatusLabels, type MemberStatus } from '@/domain/membership';
+import { memberStatusLabels, type MemberStatus } from '@/domain/membership';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import type { Role } from '../../domain/models';
 import { listMembers, type AuthenticatedRequest, type MemberListItemDTO } from '../../api/membersApi';
-import { useDemo } from '../../demo/DemoProvider';
 import { rolePath } from '../../app/navigation';
 import AnimatedList from '../catalog/react-bits/AnimatedList';
 import JellyRadio, { type JellyRadioItem } from '../catalog/react-bits/JellyRadio';
@@ -23,40 +22,7 @@ interface SearchGroup {
   items: SearchEntry[];
 }
 
-export function MemberSearch({ role, request }: { role: Role; request?: AuthenticatedRequest }) {
-  if (request) return <LiveMemberSearch role={role} request={request} />;
-  return <DemoMemberSearch role={role} />;
-}
 
-function DemoMemberSearch({ role }: { role: Role }) {
-  const { state } = useDemo();
-  const [query, setQuery] = useState('');
-  const [open, setOpen] = useState(false);
-
-  const groups: SearchGroup[] = useMemo(
-    () =>
-      memberSearchGroups(state.members, query, undefined, true).map(group => ({
-        status: group.status,
-        items: group.members.map(member => ({
-          id: member.id,
-          title: member.name,
-          description: memberStatus(member).label,
-        })),
-      })),
-    [state.members, query],
-  );
-
-  return (
-    <MemberSearchCombobox
-      role={role}
-      query={query}
-      onQueryChange={setQuery}
-      open={open}
-      onOpenChange={setOpen}
-      groups={groups}
-    />
-  );
-}
 
 function resolveLiveStatus(item: MemberListItemDTO): 'active' | 'expired' | 'inactive' {
   const raw = item.membership_status ?? item.status;
@@ -70,7 +36,7 @@ function formatLiveDescription(item: MemberListItemDTO, status: 'active' | 'expi
   return item.member_number ? `${item.member_number} · ${statusLabel}` : statusLabel;
 }
 
-function LiveMemberSearch({ role, request }: { role: Role; request: AuthenticatedRequest }) {
+export function MemberSearch({ role, request }: { role: Role; request: AuthenticatedRequest }) {
   const location = useLocation();
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);

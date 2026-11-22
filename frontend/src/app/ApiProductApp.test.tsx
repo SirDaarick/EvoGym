@@ -83,7 +83,6 @@ describe('API product routes', () => {
       '/api/v1/members?page=1&limit=50&sort_by=full_name&sort_dir=asc',
       expect.objectContaining({ headers: { Accept: 'application/json' }, signal: expect.any(AbortSignal) }),
     );
-    expect(screen.queryByTestId('demo-provider')).not.toBeInTheDocument();
     expect(screen.getByText('M-100')).toBeInTheDocument();
     expect(screen.getByText('Activo')).toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: 'Buscar socio' })).toBeInTheDocument();
@@ -116,7 +115,6 @@ describe('API product routes', () => {
     expect(admin.request).toHaveBeenCalledWith('/api/v1/registers', undefined);
     await waitFor(() => expect(admin.request).toHaveBeenCalledWith('/api/v1/shifts?register_id=register-1&offset=0&limit=100', undefined));
     await waitFor(() => expect(admin.request).toHaveBeenCalledWith('/api/v1/shifts/current?register_id=register-1', undefined));
-    expect(screen.queryByTestId('demo-provider')).not.toBeInTheDocument();
   });
 
   it('renders opening inventory baselines from the shift snapshot without implying current stock', async () => {

@@ -151,8 +151,8 @@ describe('live StaffProfileSelection', () => {
     expect(screen.queryByRole('button', { name: /Ana Perez/ })).not.toBeInTheDocument();
   });
 
-  it('hides local demo entry unless the explicit demo flag is enabled', async () => {
-    vi.stubEnv('VITE_DEMO_MODE', 'false');
+  it('never offers a local demo entry', async () => {
+    vi.stubEnv('VITE_DEMO_MODE', 'true');
     const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
       const path = new URL(String(input)).pathname;
       if (path === '/api/v1/auth/refresh') return response(401);
