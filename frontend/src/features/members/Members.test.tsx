@@ -1,6 +1,6 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router';
+import { Link, MemoryRouter } from 'react-router';
 import Dexie from 'dexie';
 import { describe, expect, it, vi } from 'vitest';
 import * as memberReadsApi from '../../api/memberReadsApi';
@@ -201,6 +201,8 @@ describe('member workflow', () => {
     expect(screen.getByText(/Operación registrada localmente\. No activa acceso/)).toBeVisible();
     await userEvent.click(screen.getByRole('link', { name: 'Ver socio' }));
     expect(screen.queryByText('Pagado · fechas por definir')).not.toBeInTheDocument();
+    // Payment history lives in the record tab; the counter tab only shows the access verdict.
+    await userEvent.click(screen.getByRole('tab', { name: 'Expediente' }));
     expect(screen.getAllByText('Pagado').length).toBeGreaterThan(0);
   });
   it('does not present a transfer as paid', async () => {
@@ -424,6 +426,20 @@ describe('member workflow', () => {
       expect(screen.getByRole('button', { name: 'Registrar entrada' })).toBeDisabled();
     });
 
+    it('does not label a non-current period eligible or send a check-in', async () => {
+      const onCheckIn = vi.fn();
+      render(<MemoryRouter><MemberDetail role="RECEPTION" liveData={{
+        member: mockDetailMember,
+        reload: { ...mockReload, active_periods: mockReload.active_periods.map(period => ({ ...period, is_current: false })) },
+        notes: null, status: 'inactive', isAdmin: false, onCheckIn,
+      }} /></MemoryRouter>);
+      const button = screen.getByRole('button', { name: 'Registrar entrada' });
+      expect(button).toBeDisabled();
+      expect(screen.queryByText('Elegible')).not.toBeInTheDocument();
+      await userEvent.click(button);
+      expect(onCheckIn).not.toHaveBeenCalled();
+    });
+
     it('records check-in via ApiMemberDetail and reuses idempotency key on retry', async () => {
       let callCount = 0;
       const idempotencyKeysUsed: string[] = [];
@@ -501,32 +517,76 @@ describe('member workflow', () => {
       expect(idempotencyKeysUsed[0]).toMatch(/^checkin-/);
     });
 
-    it.each([true, false])('asks before admitting a member with a balance (confirmation: %s)', async accepted => {
-      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(accepted);
+    it.each(['accept', 'cancel', 'blocked'])('verifies access before admitting a member with a balance (%s)', async decision => {
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
       const requests: RequestInit[] = [];
+      const reloadWithDebt = {
+        ...mockReload,
+        active_periods: mockReload.active_periods.map(period => ({ ...period, access_status: 'restricted_unpaid' })),
+        financial: { ...mockReload.financial, has_pending_balance: true },
+      };
       const request = vi.fn(async (path: string, init?: RequestInit) => {
         if (path === '/api/v1/members/member-f05') return new Response(JSON.stringify({ ...mockDetailMember, member_number: 'SOC-F05', full_name: 'Carlos Santana', status: 'active', credit_balance_minor: 0 }));
-        if (path === '/api/v1/members/member-f05/reload?visit_limit=12') return new Response(JSON.stringify(mockReload));
+        if (path === '/api/v1/members/member-f05/reload?visit_limit=12') return Response.json(reloadWithDebt);
         if (path.startsWith('/api/v1/member-check-ins/branches/')) {
           requests.push(init ?? {});
+          if (decision === 'blocked') {
+            return Response.json({ error: { code: 'membership_access_denied', metadata: { reason: 'transfer_missing_funds' } } }, { status: 409 });
+          }
           return requests.length === 1
             ? new Response(JSON.stringify({ error: { code: 'debt_confirmation_required' } }), { status: 409 })
-            : new Response('{}', { status: 201 });
+            : Response.json({ access_warnings: ['outstanding_balance', 'outstanding_balance_confirmed'] }, { status: 201 });
         }
         return new Response('{}');
       });
       try {
         render(<MemoryRouter initialEntries={['/reception/members/member-f05']}><ApiMemberDetail role="RECEPTION" request={request} isAdmin={false} /></MemoryRouter>);
+        expect(await screen.findByText('Adeudo pendiente · verificar acceso')).toBeVisible();
         await userEvent.click(await screen.findByRole('button', { name: 'Registrar entrada' }));
-        expect(confirm).toHaveBeenCalledOnce();
-        if (accepted) {
-          expect(await screen.findByRole('status', { name: 'Resultado de asistencia' })).toHaveTextContent('Entrada registrada.');
+        if (decision === 'blocked') {
+          expect(await screen.findByRole('alert', { name: 'Resultado de asistencia' })).toHaveTextContent('La transferencia está pendiente');
+          expect(screen.queryByRole('dialog', { name: 'Confirmar entrada con adeudo' })).not.toBeInTheDocument();
+          expect(requests).toHaveLength(1);
+          return;
+        }
+        const dialog = await screen.findByRole('dialog', { name: 'Confirmar entrada con adeudo' });
+        expect(confirm).not.toHaveBeenCalled();
+        expect(requests).toHaveLength(1);
+        await userEvent.click(within(dialog).getByRole('button', { name: decision === 'accept' ? 'Registrar entrada' : 'Cancelar' }));
+        if (decision === 'accept') {
+          expect(await screen.findByRole('status', { name: 'Resultado de asistencia' })).toHaveTextContent('Entrada registrada con adeudo. Se generó una alerta para administración.');
           expect(JSON.parse(String(requests[1].body))).toEqual({ confirm_outstanding_balance: true });
+          expect(new Headers(requests[1].headers).get('Idempotency-Key')).toBe(new Headers(requests[0].headers).get('Idempotency-Key'));
         } else {
           expect(await screen.findByRole('alert', { name: 'Resultado de asistencia' })).toHaveTextContent('Entrada cancelada.');
           expect(requests).toHaveLength(1);
         }
       } finally { confirm.mockRestore(); }
+    });
+
+    it('dismisses debt confirmation when moving to a member without a plan, without replaying the entry', async () => {
+      const request = vi.fn(async (path: string) => {
+        if (path === '/api/v1/members/member-f05') return Response.json({ ...mockDetailMember, full_name: mockDetailMember.name, status: 'active' });
+        if (path === '/api/v1/members/member-f05/reload?visit_limit=12') return Response.json(mockReload);
+        if (path === '/api/v1/members/no-plan') return Response.json({ ...mockDetailMember, id: 'no-plan', full_name: 'Socio sin plan', status: 'active' });
+        if (path === '/api/v1/members/no-plan/reload?visit_limit=12') return Response.json({ ...mockReload, profile: { ...mockReload.profile, id: 'no-plan' }, active_periods: [] });
+        if (path.startsWith('/api/v1/member-check-ins/branches/')) {
+          return Response.json({ error: { code: 'debt_confirmation_required' } }, { status: 409 });
+        }
+        return Response.json({});
+      });
+      render(<MemoryRouter initialEntries={['/reception/members/member-f05']}>
+        <Link to="/reception/members/no-plan">Abrir otro socio</Link>
+        <ApiMemberDetail role="RECEPTION" request={request} isAdmin={false} />
+      </MemoryRouter>);
+      await userEvent.click(await screen.findByRole('button', { name: 'Registrar entrada' }));
+      expect(await screen.findByRole('dialog', { name: 'Confirmar entrada con adeudo' })).toBeVisible();
+      fireEvent.click(screen.getByText('Abrir otro socio'));
+      expect(await screen.findByRole('heading', { name: 'Socio sin plan' })).toBeVisible();
+      expect(screen.queryByRole('dialog', { name: 'Confirmar entrada con adeudo' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Registrar entrada' })).toBeDisabled();
+      expect(screen.queryByText('Elegible')).not.toBeInTheDocument();
+      expect(request.mock.calls.filter(([path]) => path.startsWith('/api/v1/member-check-ins/branches/'))).toHaveLength(1);
     });
 
     it('preserves the online idempotency key when a network failure queues the entry', async () => {
@@ -868,10 +928,10 @@ describe('member workflow', () => {
       expect(screen.getByText('Nota existente de dirección')).toBeVisible();
       expect(screen.getByText('Socio habitual')).toBeVisible();
       expect(screen.getByText('Agua fría')).toBeVisible();
-      expect(screen.getByText(/Adeudo:.*15/)).toBeVisible();
+      expect(within(screen.getByRole('region', { name: 'Balance del socio' })).getByText('$15.00')).toBeVisible();
       await userEvent.click(screen.getByRole('tab', { name: 'Expediente' }));
       expect(await screen.findByText('Agua')).toBeVisible();
-      expect(screen.getByRole('grid', { name: 'Calendario de asistencias' })).toBeVisible();
+      expect(screen.getByRole('group', { name: 'Calendario de asistencias' })).toBeVisible();
       await userEvent.click(screen.getByRole('tab', { name: 'Mostrador' }));
 
       // Check-in still works (F05 preservation)
@@ -1044,7 +1104,7 @@ describe('member workflow', () => {
         expect(screen.getAllByText('Elegible').length).toBeGreaterThanOrEqual(1);
       });
       expect(screen.getByRole('button', { name: 'Registrar entrada' })).toBeEnabled();
-      expect(screen.getByText(/2026-11-01 al 2026-11-30/)).toBeInTheDocument();
+      expect(screen.getByText(/Vence 30\/11\/2026/)).toBeInTheDocument();
     });
 
     it('blocks checkout when no register has an open shift, and displays warning notice and debt badge on partial cash sale', async () => {
@@ -1171,9 +1231,9 @@ describe('member workflow', () => {
       // Close modal
       await userEvent.click(screen.getByRole('button', { name: 'Cerrar' }));
 
-      // Verify pending balance alert appears in MemberCounterView
-      expect(await screen.findByTestId('balance-warning-alert')).toBeVisible();
-      expect(screen.getByText(/Saldo pendiente registrado/)).toBeVisible();
+      const balance = await screen.findByRole('region', { name: 'Balance del socio' });
+      expect(await within(balance).findByRole('button', { name: 'Abonar a la deuda' })).toBeVisible();
+      expect(screen.queryByText(/Saldo pendiente registrado/)).not.toBeInTheDocument();
     });
 
     it('F06: opens Liquidar adeudo from member detail, posts cash debt payment, and clears pending balance warning after reload', async () => {
@@ -1214,6 +1274,16 @@ describe('member workflow', () => {
       let currentMember = memberWithDebt;
 
       const mockRequest = vi.fn(async (path: string, init?: RequestInit) => {
+        if (path.endsWith('/summary')) {
+          return new Response(JSON.stringify({
+            financial: {
+              has_pending_balance: currentMember.has_pending_balance,
+              pending_balance_minor: currentMember.pending_balance_minor,
+              unpaid_order_id: currentMember.has_pending_balance ? 'order-f06-1' : null,
+            },
+            habits: {},
+          }));
+        }
         if (path.includes('/reload')) {
           return new Response(JSON.stringify(currentReload));
         }
@@ -1271,8 +1341,14 @@ describe('member workflow', () => {
         </MemoryRouter>,
       );
 
-      expect(await screen.findByTestId('balance-warning-alert')).toBeVisible();
-      const payDebtBtn = screen.getByRole('button', { name: 'Liquidar adeudo' });
+      const counter = await screen.findByRole('region', { name: 'Vista operativa de mostrador' });
+      const membership = within(counter).getByRole('heading', { name: 'Membresía' });
+      const balance = within(counter).getByRole('region', { name: 'Balance del socio' });
+      expect(membership.closest('.counter-card')?.nextElementSibling).toBe(balance);
+      expect(await within(balance).findByText('$200.00')).toBeVisible();
+      const payDebtBtn = within(balance).getByRole('button', { name: 'Abonar a la deuda' });
+      expect(within(counter).queryByText(/Saldo pendiente registrado/)).not.toBeInTheDocument();
+      expect(within(balance).getByRole('button', { name: 'Agregar saldo a favor' })).toBeVisible();
       await userEvent.click(payDebtBtn);
 
       expect(await screen.findByRole('heading', { name: /Liquidar adeudo · Sofía Abono/i })).toBeVisible();
@@ -1285,7 +1361,8 @@ describe('member workflow', () => {
 
       await userEvent.click(screen.getByRole('button', { name: 'Cerrar' }));
       await waitFor(() => {
-        expect(screen.queryByTestId('balance-warning-alert')).not.toBeInTheDocument();
+        expect(within(balance).queryByRole('button', { name: 'Abonar a la deuda' })).not.toBeInTheDocument();
+        expect(within(balance).getByText('Sin saldo pendiente')).toBeVisible();
       });
       expect(screen.getByText('Al corriente en pagos')).toBeVisible();
     });
@@ -1397,9 +1474,9 @@ describe('member workflow', () => {
       await userEvent.click(expedienteTab);
 
       // Verify active rental cards
-      expect(await screen.findByRole('heading', { name: 'Rentas' })).toBeVisible();
-      expect(screen.getByText('Renta de guantes · #07')).toBeVisible();
-      expect(screen.getByText('Renta de casillero · #14')).toBeVisible();
+      expect(await screen.findByRole('heading', { name: 'Rentas actuales' })).toBeVisible();
+      expect(screen.getByText('Identificador #07')).toBeVisible();
+      expect(screen.getByText('Identificador #14')).toBeVisible();
     });
 
     it('verifies checkout debt repayment refreshes local roster delta into IndexedDB and subsequent offline check-in skips debt prompt', async () => {
@@ -1576,11 +1653,12 @@ describe('member workflow', () => {
         );
 
         // --- Step 1: Pre-repayment check-in triggers debt confirmation prompt, confirms, and falls back to offline queue on network drop ---
-        confirmSpy.mockReturnValueOnce(true);
         const checkInBtn = await screen.findByRole('button', { name: 'Registrar entrada' });
         await userEvent.click(checkInBtn);
 
-        expect(confirmSpy).toHaveBeenCalledWith('El socio tiene un adeudo pendiente. ¿Confirmas su entrada?');
+        const confirmation = await screen.findByRole('dialog', { name: 'Confirmar entrada con adeudo' });
+        await userEvent.click(within(confirmation).getByRole('button', { name: 'Registrar entrada' }));
+        expect(confirmSpy).not.toHaveBeenCalled();
         expect(await screen.findByRole('status', { name: 'Resultado de asistencia' })).toHaveTextContent('Entrada registrada en contingencia.');
         expect(dispatchSpy).toHaveBeenLastCalledWith(
           localDb,
@@ -1695,7 +1773,7 @@ describe('member workflow', () => {
       );
       expect(screen.getByText('120 socios')).toBeVisible();
       expect(screen.getByRole('table', { name: 'Socios registrados' }).querySelector('caption')).toHaveTextContent('120 socios');
-      expect(screen.getByText('2026-12-31')).toBeVisible();
+      expect(screen.getByText('31/12/2026')).toBeVisible();
       expect(screen.getByText('—')).toBeVisible();
       expect(screen.getByText('Mostrando 2 de 120 socios')).toBeInTheDocument();
     });
@@ -1900,7 +1978,7 @@ describe('member workflow', () => {
       ));
     });
 
-    it('debounces search input (~300ms) and resets to page=1', async () => {
+    it('debounces search input and resets to page=1', async () => {
       const request = vi.fn(async (path: string) => {
         const search = new URLSearchParams(path.split('?')[1]).get('search');
         const items = search === 'Ada'
@@ -1960,8 +2038,8 @@ describe('member workflow', () => {
 
         expect(await screen.findByText('Lucía Local')).toBeInTheDocument();
         expect(screen.getByText('Mario Offline')).toBeInTheDocument();
-        expect(screen.getByText('2026-12-15')).toBeVisible();
-        expect(screen.getByText('2026-09-30')).toBeVisible();
+        expect(screen.getByText('15/12/2026')).toBeVisible();
+        expect(screen.getByText('30/09/2026')).toBeVisible();
         expect(request).not.toHaveBeenCalled();
         expect(screen.queryByRole('radiogroup', { name: 'Filtrar por estado' })).not.toBeInTheDocument();
 

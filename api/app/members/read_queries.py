@@ -27,7 +27,7 @@ from app.members.read_schemas import (
     MemberRentalDebtItemDTO,
     MemberVisitLogDTO,
 )
-from app.rentals.payments import charge_outstanding_minor, rental_outstanding_minor
+from app.rentals.payments import charge_outstanding_minor, charges_for_rental, rental_outstanding_minor
 from app.memberships.eligibility import MembershipAccessStatus, evaluate_membership_access
 
 _DEFAULT_ORG_ID = UUID("00000000-0000-0000-0000-000000000001")
@@ -246,6 +246,7 @@ def get_member_reload_data(
     ).all()
 
     debt_items: list[MemberDebtItemDTO] = []
+    open_debt_dates: list[datetime] = []
     total_remaining_minor = 0
 
     for debt, order in debt_rows:
@@ -258,6 +259,8 @@ def get_member_reload_data(
         if remaining > 0:
             total_remaining_minor += remaining
             debt_branch_id = order.branch_id if order else caller_branch_id
+            if order is not None and debt_branch_id == caller_branch_id:
+                open_debt_dates.append(_ensure_utc(debt.created_at))
             debt_items.append(
                 MemberDebtItemDTO(
                     debt_id=debt.id,
@@ -279,7 +282,12 @@ def get_member_reload_data(
     rental_items: list[MemberRentalDebtItemDTO] = []
     rental_pending_minor = 0
     for rental, asset in rental_rows:
-        outstanding = rental_outstanding_minor(session, rental)
+        outstanding = 0
+        for charge in charges_for_rental(session, rental.id):
+            remaining = charge_outstanding_minor(session, charge)
+            outstanding += remaining
+            if remaining > 0 and rental.branch_id == caller_branch_id:
+                open_debt_dates.append(_ensure_utc(charge.created_at))
         if outstanding <= 0:
             continue
         rental_pending_minor += outstanding
@@ -294,10 +302,12 @@ def get_member_reload_data(
 
     has_pending_balance = total_remaining_minor > 0 or rental_pending_minor > 0
     credit_balance_minor = getattr(member, "credit_balance_minor", 0) or 0
+    oldest_pending_debt_at = min(open_debt_dates, default=None)
 
     if principal_is_admin:
         financial = MemberFinancialSummaryDTO(
             has_pending_balance=has_pending_balance,
+            oldest_pending_debt_at=oldest_pending_debt_at,
             credit_balance_minor=credit_balance_minor,
             total_pending_balance_minor=total_remaining_minor,
             currency="MXN",
@@ -306,9 +316,10 @@ def get_member_reload_data(
             rental_debts=rental_items,
         )
     else:
-        # D-012 Receptionist Projection: Boolean warning only, centavos and itemized debts hidden
+        # Reception sees the warning and branch-scoped age, not amounts or itemized debts.
         financial = MemberFinancialSummaryDTO(
             has_pending_balance=has_pending_balance,
+            oldest_pending_debt_at=oldest_pending_debt_at,
             credit_balance_minor=credit_balance_minor,
             total_pending_balance_minor=None,
             currency="MXN",
@@ -499,6 +510,20 @@ def summary_data(session: Session, member_id: UUID, branch: UUID, now: datetime)
             "visit_count": visit_count, "last_visit": last_visit, "favorite": favorite, "note": note}
 
 
+def is_debt_entry(warnings: list[str] | None) -> bool:
+    return bool(warnings and "outstanding_balance" in warnings
+                and not any(warning.startswith("access_denied:") for warning in warnings))
+
+
+def count_debt_entries(session: Session, member_id: UUID, branch: UUID) -> int:
+    warnings = session.scalars(
+        select(MemberCheckIn.access_warnings)
+        .where(MemberCheckIn.member_id == member_id, MemberCheckIn.branch_id == branch)
+        .execution_options(yield_per=500)
+    )
+    return sum(is_debt_entry(row) for row in warnings)
+
+
 def list_check_ins_between(session: Session, member_id: UUID, branch: UUID, start: datetime, end: datetime):
     return session.scalars(
         select(MemberCheckIn)
@@ -506,3 +531,14 @@ def list_check_ins_between(session: Session, member_id: UUID, branch: UUID, star
                MemberCheckIn.occurred_at >= start, MemberCheckIn.occurred_at < end)
         .order_by(MemberCheckIn.occurred_at.desc(), MemberCheckIn.id.desc())
     ).all()
+
+
+def branch_month_bounds(session: Session, branch: UUID, year: int, month: int) -> tuple[datetime, datetime]:
+    name = session.scalar(select(Branch.timezone).where(Branch.id == branch))
+    try:
+        zone = ZoneInfo(name)
+    except (ZoneInfoNotFoundError, ValueError, TypeError):
+        zone = timezone.utc
+    start = datetime(year, month, 1, tzinfo=zone)
+    end = datetime(year + (month == 12), month % 12 + 1, 1, tzinfo=zone)
+    return start.astimezone(timezone.utc), end.astimezone(timezone.utc)

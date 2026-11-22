@@ -95,6 +95,12 @@ class MemberFinancialSummaryDTO(BaseModel):
     model_config = ConfigDict(from_attributes=True, extra="forbid")
 
     has_pending_balance: bool = Field(..., description="Boolean flag visible to all roles per D-013")
+    oldest_pending_debt_at: datetime | None = Field(
+        default=None, description="Oldest outstanding charge in the caller's branch; no financial amounts"
+    )
+    debt_entry_count: int | None = Field(
+        default=None, ge=0, description="Historical entries with debt in the caller's branch, if the member has a pending balance"
+    )
     credit_balance_minor: int = Field(default=0, ge=0, description="Available advance credit in centavos")
     total_pending_balance_minor: int | None = Field(
         default=None, ge=0, description="Sum of unpaid debts in centavos; None for Receptionist"

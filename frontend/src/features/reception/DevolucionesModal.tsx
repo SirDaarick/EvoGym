@@ -1,6 +1,9 @@
 import { formatMoney } from '@/shared/formatters/money';
 import React, { useEffect, useState } from 'react';
-import type { DemoState, Member } from '../../domain/models';
+import type { DemoState } from '../../domain/models';
+import { MemberAssignmentField } from './home/MemberAssignmentField';
+import { LiveMemberPicker } from './home/LiveMemberPicker';
+import type { SearchMember } from './home/useMemberSearch';
 import {
   getEligibleReturnsForMember,
   processReturn,
@@ -25,6 +28,7 @@ export interface DevolucionesModalProps {
   transact?: <T>(update: (state: DemoState) => { state: DemoState; result: T }) => T;
   apiRequest?: AuthenticatedRequest;
   registerId?: string;
+  actorId?: string;
 }
 
 const TYPE_LABELS: Record<string, string> = {
@@ -60,6 +64,7 @@ export function DevolucionesModal({
   transact,
   apiRequest,
   registerId,
+  actorId,
 }: DevolucionesModalProps) {
   const [step, setStep] = useState<1 | 2>(1);
   const [memberSearch, setMemberSearch] = useState('');
@@ -73,7 +78,6 @@ export function DevolucionesModal({
   const [submitting, setSubmitting] = useState(false);
 
   // Live state
-  const [liveMembers, setLiveMembers] = useState<{ id: string; name: string; phone: string }[]>([]);
   const [selectedLiveMember, setSelectedLiveMember] = useState<{ id: string; name: string; phone: string } | null>(null);
   const [liveEligibleItems, setLiveEligibleItems] = useState<EligibleProductReturn[]>([]);
 
@@ -106,7 +110,7 @@ export function DevolucionesModal({
 
   // Live member lookup when initialMemberId is provided
   useEffect(() => {
-    if (!isOpen || !apiRequest || !initialMemberId) return;
+    if (!isOpen || !apiRequest || !initialMemberId || initialMemberId !== selectedMemberId) return;
     let active = true;
     apiRequest(`/api/v1/members?search=${encodeURIComponent(initialMemberId)}`)
       .then(res => (res.ok ? res.json() : Promise.reject()))
@@ -125,40 +129,7 @@ export function DevolucionesModal({
     return () => {
       active = false;
     };
-  }, [isOpen, apiRequest, initialMemberId]);
-
-  // Live member search
-  useEffect(() => {
-    if (!isOpen || !apiRequest) return;
-    let active = true;
-    const q = memberSearch.trim();
-    if (q.length < 2) {
-      setLiveMembers([]);
-      return;
-    }
-    const timer = setTimeout(async () => {
-      try {
-        const res = await apiRequest(`/api/v1/members?page=1&limit=20&search=${encodeURIComponent(q)}`);
-        if (!res.ok) return;
-        const data = (await res.json()) as { items?: { id: string; full_name?: string; name?: string; phone: string }[] };
-        if (active && data.items) {
-          setLiveMembers(
-            data.items.map(m => ({
-              id: m.id,
-              name: m.full_name || m.name || m.id,
-              phone: m.phone || '',
-            }))
-          );
-        }
-      } catch {
-        if (active) setLiveMembers([]);
-      }
-    }, 200);
-    return () => {
-      active = false;
-      clearTimeout(timer);
-    };
-  }, [isOpen, apiRequest, memberSearch]);
+  }, [isOpen, apiRequest, initialMemberId, selectedMemberId]);
 
   // Live eligible items fetch
   useEffect(() => {
@@ -187,16 +158,15 @@ export function DevolucionesModal({
   // Selected member resolution
   const demoMembers = state?.members ?? [];
   const selectedMember = apiRequest
-    ? selectedLiveMember ?? (selectedMemberId ? { id: selectedMemberId, name: selectedMemberId, phone: '' } : null)
+    ? selectedLiveMember?.id === selectedMemberId ? selectedLiveMember : (selectedMemberId ? { id: selectedMemberId, name: selectedMemberId, phone: '' } : null)
     : demoMembers.find(m => m.id === selectedMemberId);
-
-  const displayedMembers = apiRequest
-    ? liveMembers
-    : demoMembers.filter(m => {
-        if (!memberSearch.trim()) return true;
-        const q = memberSearch.toLowerCase();
-        return m.name.toLowerCase().includes(q) || m.phone.includes(q);
-      });
+  const pickerMember = selectedMember
+    ? { id: selectedMember.id, full_name: selectedMember.name, phone: selectedMember.phone }
+    : null;
+  const query = memberSearch.trim().toLocaleLowerCase('es-MX');
+  const displayedMembers = demoMembers
+    .filter(m => m.name.toLocaleLowerCase('es-MX').includes(query) || m.phone.includes(query))
+    .map(m => ({ id: m.id, full_name: m.name, phone: m.phone }));
 
   const eligibleItems: DisplayItem[] = apiRequest
     ? (Array.isArray(liveEligibleItems) ? liveEligibleItems : []).map(item => ({
@@ -212,12 +182,28 @@ export function DevolucionesModal({
 
   const selectedItem = eligibleItems.find(i => i.id === selectedTargetId);
 
-  function handleSelectMember(member: { id: string; name: string; phone: string }) {
+  function handleSelectMember(member: SearchMember) {
     setSelectedMemberId(member.id);
-    setSelectedLiveMember(member);
+    setSelectedLiveMember({ id: member.id, name: member.full_name, phone: member.phone });
     setSelectedTargetId('');
+    setLiveEligibleItems([]);
     setErrorMessage('');
   }
+
+  const memberPicker = {
+    member: pickerMember,
+    locked: submitting,
+    label: 'Buscar cliente',
+    placeholder: 'Buscar cliente por nombre o teléfono…',
+    onSelect: handleSelectMember,
+    onClear: () => {
+      setSelectedMemberId('');
+      setSelectedLiveMember(null);
+      setSelectedTargetId('');
+      setLiveEligibleItems([]);
+      setMemberSearch('');
+    },
+  };
 
   function handleSelectItem(item: DisplayItem) {
     setSelectedTargetId(item.id);
@@ -408,110 +394,9 @@ export function DevolucionesModal({
           {/* STEP 1: Select Client and Item */}
           {step === 1 && (
             <>
-              {/* Client Selection */}
-              <div>
-                {!selectedMember ? (
-                  <div>
-                    <input
-                      id="devolucion-member-search"
-                      type="text"
-                      placeholder="Buscar cliente por nombre o teléfono..."
-                      value={memberSearch}
-                      onChange={e => setMemberSearch(e.target.value)}
-                      style={{
-                        width: '100%',
-                        padding: '8px 12px',
-                        fontSize: '13px',
-                        borderRadius: '8px',
-                        boxSizing: 'border-box',
-                      }}
-                    />
-                    <div
-                      className="devolucion-member-list"
-                      role="listbox"
-                      aria-label="Resultados de búsqueda de clientes"
-                      style={{
-                        maxHeight: '130px',
-                        overflowY: 'auto',
-                        border: '1px solid var(--color-divider)',
-                        borderRadius: '8px',
-                        marginTop: '6px',
-                        padding: '2px',
-                        background: 'var(--color-surface)',
-                      }}
-                    >
-                      {displayedMembers.length === 0 ? (
-                        <p className="muted" style={{ padding: '8px', margin: 0, fontSize: '12px', textAlign: 'center' }}>
-                          Sin clientes encontrados.
-                        </p>
-                      ) : (
-                        displayedMembers.map(m => (
-                          <button
-                            key={m.id}
-                            type="button"
-                            role="option"
-                            aria-selected={false}
-                            onClick={() => handleSelectMember(m)}
-                            style={{
-                              width: '100%',
-                              textAlign: 'left',
-                              padding: '7px 10px',
-                              background: 'transparent',
-                              border: 'none',
-                              borderRadius: '6px',
-                              cursor: 'pointer',
-                              display: 'flex',
-                              justifyContent: 'space-between',
-                              alignItems: 'center',
-                              fontSize: '13px',
-                            }}
-                          >
-                            <strong>{m.name}</strong>
-                            <span className="muted" style={{ fontSize: '12px' }}>{m.phone}</span>
-                          </button>
-                        ))
-                      )}
-                    </div>
-                  </div>
-                ) : (
-                  <div
-                    style={{
-                      padding: '8px 12px',
-                      borderRadius: '8px',
-                      background: 'var(--color-soft)',
-                      border: '1px solid var(--color-primary)',
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      fontSize: '13px',
-                    }}
-                  >
-                    <span>
-                      Cliente seleccionado: <strong>{selectedMember.name}</strong>
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedMemberId('');
-                        setSelectedLiveMember(null);
-                        setSelectedTargetId('');
-                        setLiveEligibleItems([]);
-                      }}
-                      style={{
-                        background: 'none',
-                        border: 'none',
-                        color: 'var(--color-primary-ink)',
-                        cursor: 'pointer',
-                        fontWeight: 600,
-                        fontSize: '12px',
-                        padding: '2px 6px',
-                      }}
-                    >
-                      Cambiar
-                    </button>
-                  </div>
-                )}
-              </div>
+              {apiRequest
+                ? <LiveMemberPicker {...memberPicker} request={apiRequest} actorId={actorId} />
+                : <MemberAssignmentField {...memberPicker} query={memberSearch} results={displayedMembers} onQueryChange={setMemberSearch} />}
 
               {/* Items List */}
               <div style={{ minHeight: '160px' }}>

@@ -44,20 +44,42 @@ describe('member credit panel', () => {
   });
 
   it('says there is no pending balance when none exists', async () => {
-    renderPanel({ pendingMinor: null, hasPendingBalance: false });
+    renderPanel({ pendingMinor: null, hasPendingBalance: false, debtContext: { entryCount: 14, now: '2026-11-10T18:00:00Z' } });
     expect(screen.getByText('Deuda pendiente').nextElementSibling).toHaveTextContent('Sin saldo pendiente');
+    expect(screen.queryByText('Entradas registradas con adeudo')).not.toBeInTheDocument();
     await screen.findByText('Sin movimientos de saldo');
   });
 
-  it('deposits to the only open register, keeps the key on retry and refreshes after success', async () => {
+  it('shows debt age and loads the monthly debt entry history without exposing amounts to reception', async () => {
+    const debtRequest = vi.fn(async () => Response.json([
+      { id: 'entry', occurred_at: '2026-11-03T17:00:00Z' },
+    ]));
+    renderPanel({ apiRequest: debtRequest, pendingMinor: null, debtContext: {
+      oldestAt: '2026-10-02T18:00:00Z', entryCount: 14, now: '2026-11-10T18:00:00Z',
+    } });
+    expect(screen.getByText(/Adeudo pendiente más antiguo:/)).toHaveTextContent(/2 oct 2026/);
+    expect(screen.queryByText('$200.00')).not.toBeInTheDocument();
+    expect(screen.getByText('Entradas registradas con adeudo').nextElementSibling).toHaveTextContent('14');
+    expect(debtRequest).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByText('Entradas con adeudo'));
+    expect(await screen.findByText(/3 nov 2026/)).toBeVisible();
+    expect(debtRequest).toHaveBeenCalledWith('/api/v1/members/m1/check-ins?month=11&year=2026&with_debt=true');
+  });
+
+  it.each([false, true])('deposits to the only open register, keeps the key on retry and refreshes after success (compact: %s)', async compact => {
     vi.spyOn(checkoutApi, 'getRegisters').mockResolvedValue([
       { id: 'r-closed', has_open_shift: false, name: 'Cerrada' }, { id: 'r1', has_open_shift: true, name: 'Recepción' },
     ]);
     const deposit = vi.spyOn(creditApi, 'depositMemberCredit')
       .mockRejectedValueOnce(new Error('No se pudo conectar con el servidor.'))
       .mockResolvedValueOnce(movement('mv1', 'deposit', 10010, 25060));
-    const onRefresh = renderPanel();
-    await screen.findByText('Sin movimientos de saldo');
+    const onRefresh = renderPanel({ compact });
+    if (compact) {
+      expect(screen.queryByText('Movimientos de saldo')).not.toBeInTheDocument();
+      expect(creditApi.listMemberCreditMovements).not.toHaveBeenCalled();
+    } else {
+      expect(await screen.findByText('Sin movimientos de saldo')).toBeVisible();
+    }
     await userEvent.click(screen.getByRole('button', { name: 'Agregar saldo a favor' }));
     const dialog = await screen.findByRole('dialog', { name: 'Agregar saldo a favor' });
     await waitFor(() => expect(within(dialog).getByLabelText('Caja')).toHaveValue('r1'));
@@ -69,7 +91,7 @@ describe('member credit panel', () => {
     await waitFor(() => expect(onRefresh).toHaveBeenCalledTimes(1));
     expect(deposit).toHaveBeenNthCalledWith(1, request, 'r1', { member_id: 'm1', amount_minor: 10010 }, expect.any(String));
     expect(deposit.mock.calls[1][3]).toBe(deposit.mock.calls[0][3]);
-    expect(creditApi.listMemberCreditMovements).toHaveBeenCalledTimes(2);
+    expect(creditApi.listMemberCreditMovements).toHaveBeenCalledTimes(compact ? 0 : 2);
     expect(screen.queryByRole('dialog', { name: 'Agregar saldo a favor' })).not.toBeInTheDocument();
   });
 

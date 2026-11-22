@@ -436,13 +436,94 @@
   margin-bottom: 24px;
 }
 
+.member-counter-summary,
 .member-counter-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
 }
 
-@media (max-width: 600px) {
+.member-counter-summary {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  margin-bottom: 12px;
+}
+
+.member-counter-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.counter-card-membership {
+  border-left: 6px solid var(--color-boundary);
+}
+.counter-card-membership[data-tone='success'] { border-left-color: var(--color-success); }
+.counter-card-membership[data-tone='warning'] { border-left-color: var(--color-warning); }
+.counter-card-membership[data-tone='error'] { border-left-color: var(--color-danger); }
+
+.counter-card-membership .counter-card-content {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+}
+.counter-card-membership .counter-plan-title { font-size: 24px; }
+.counter-card-membership .counter-plan-dates { font-size: 15px; font-variant-numeric: tabular-nums; }
+.counter-card-membership .counter-billing-alert,
+.counter-card-membership .counter-billing-status.is-settled { font-size: 15px; padding: 10px 14px; }
+
+.member-credit-card,
+.member-credit-history {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+}
+
+.member-credit-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.member-credit-history > .button {
+  justify-self: start;
+}
+
+.member-credit-card h2,
+.member-credit-card h3 {
+  margin: 0;
+}
+
+.member-credit-card h2 {
+  font-size: 1.125rem;
+}
+
+.member-balance-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+
+.member-balance-grid > div {
+  padding: 10px 12px;
+  border: 1px solid var(--color-divider);
+  border-radius: 10px;
+}
+
+.member-balance-grid dt { font-size: 0.875rem; }
+.member-balance-grid dd {
+  margin: 4px 0 0;
+  font-size: clamp(1rem, 2vw, 1.375rem);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.member-balance-grid [data-tone='success'] dd { color: var(--color-success); }
+.member-balance-grid [data-tone='warning'] dd { color: var(--color-warning); }
+
+.member-balance-entry-count {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 900px) {
   .member-counter-grid { grid-template-columns: 1fr; }
 }
 
@@ -566,56 +647,6 @@
 .counter-plan-dates {
   font-size: 13px;
   font-weight: 500;
-}
-
-.counter-streak-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13px;
-  font-weight: 600;
-  padding: 4px 10px;
-  border-radius: 8px;
-  background: rgba(252, 108, 6, 0.08);
-  color: var(--color-primary-ink);
-  border: 1px solid rgba(252, 108, 6, 0.2);
-  width: fit-content;
-}
-
-:root[data-theme='dark'] .counter-streak-badge {
-  background: rgba(252, 108, 6, 0.15);
-  border-color: rgba(252, 108, 6, 0.3);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) .counter-streak-badge {
-    background: rgba(252, 108, 6, 0.15);
-    border-color: rgba(252, 108, 6, 0.3);
-  }
-}
-
-.counter-last-payment-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  font-size: 13px;
-  padding: 6px 12px;
-  background: var(--color-canvas, #F7F7F5);
-  border: 1px solid var(--color-divider, #E5E3E0);
-  border-radius: 8px;
-}
-
-:root[data-theme='dark'] .counter-last-payment-row {
-  background: var(--color-surface-raised, #262626);
-  border-color: #383838;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) .counter-last-payment-row {
-    background: var(--color-surface-raised, #262626);
-    border-color: #383838;
-  }
 }
 
 .counter-billing-section {
@@ -1018,7 +1049,7 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 24px;
-  align-items: stretch;
+  align-items: start;
 }
 
 .member-detail-left-column,
@@ -1044,8 +1075,188 @@
 .member-detail-notes > .panel {
   display: flex;
   flex-direction: column;
-  height: 100%;
   box-sizing: border-box;
+}
+
+.member-detail-membership .member-current-plan-hero {
+  padding: 12px;
+  gap: 8px;
+}
+
+.member-record-balance .member-credit-card {
+  padding: 14px;
+  gap: 8px;
+}
+
+.member-record-balance .member-balance-grid > div {
+  padding: 6px 10px;
+}
+
+.member-record-balance .member-balance-grid dd {
+  margin-top: 2px;
+  font-size: 1.125rem;
+}
+
+.record-credit-movements {
+  border-top: 1px solid var(--color-divider);
+  padding-top: 8px;
+}
+
+.record-credit-movements summary {
+  cursor: pointer;
+}
+
+.record-credit-movements .member-credit-history {
+  margin-top: 8px;
+  overflow-x: auto;
+}
+
+.member-detail-rentals .member-rental-grid {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.member-detail-rentals .member-rental {
+  height: auto;
+  padding: 10px 12px;
+  gap: 6px;
+  box-shadow: none;
+}
+
+.member-detail-rentals .member-rental:hover {
+  transform: none;
+  box-shadow: none;
+}
+
+.member-detail-rentals .member-rental-title-group {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.member-rental-status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.record-calendar {
+  display: grid;
+  gap: 10px;
+}
+
+.record-calendar-nav {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+}
+
+.record-calendar-nav h3,
+.record-calendar p {
+  margin: 0;
+}
+
+.record-calendar-nav h3 {
+  text-transform: capitalize;
+}
+
+.record-calendar-nav button {
+  min-width: 40px;
+  padding-inline: 8px;
+}
+
+.record-calendar-jump {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  color: var(--color-muted);
+  font-size: 0.85rem;
+}
+
+.record-calendar-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.record-calendar-days > span {
+  color: var(--color-muted);
+  font-size: 0.75rem;
+}
+
+.record-calendar-days button {
+  position: relative;
+  min-height: 36px;
+  padding: 0 0 4px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: var(--color-canvas);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.record-calendar-days button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.record-calendar-days button.has-visit {
+  background: color-mix(in srgb, var(--color-primary) 17%, var(--color-surface));
+  font-weight: 700;
+}
+
+.record-calendar-days button.has-visit::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 3px;
+  width: 4px;
+  height: 4px;
+  margin-inline: auto;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.record-calendar-days button[aria-current='date'] {
+  border-color: var(--color-divider);
+}
+
+.record-calendar-days button[aria-pressed='true'],
+.record-calendar-days button:not(:disabled):hover {
+  border-color: var(--color-primary);
+}
+
+.record-calendar-days button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 1px;
+  z-index: 1;
+}
+
+.record-calendar-detail,
+.member-recent-visits {
+  border-top: 1px solid var(--color-divider);
+  padding-top: 10px;
+}
+
+.record-calendar-detail li {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+
+.member-recent-visits {
+  margin-top: 12px;
+}
+
+.member-recent-visits summary {
+  cursor: pointer;
 }
 
 .member-detail-purchases {

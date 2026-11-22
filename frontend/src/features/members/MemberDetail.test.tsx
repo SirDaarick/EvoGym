@@ -50,7 +50,7 @@ describe('member detail presentation', () => {
     expect(screen.queryByLabelText('Nueva nota')).not.toBeInTheDocument();
   });
 
-  it('places membership and rentals down the left, attendance and notes down the right, then purchases full width', async () => {
+  it('aligns attendance and rentals with membership and notes, and keeps purchases full width', async () => {
     render(<MemoryRouter initialEntries={['/reception/members/demo-001']}><DemoProvider><App /></DemoProvider></MemoryRouter>);
     await waitFor(() => expect(screen.queryByRole('status', { name: 'Cargando pantalla' })).not.toBeInTheDocument(), { timeout: 10000 });
     await userEvent.click(screen.getByRole('tab', { name: /Expediente/i }));
@@ -58,10 +58,10 @@ describe('member detail presentation', () => {
     const left = layout.querySelector('.member-detail-left-column') as HTMLElement;
     const right = layout.querySelector('.member-detail-right-column') as HTMLElement;
     const purchases = layout.querySelector('.member-detail-purchases') as HTMLElement;
-    expect(Array.from(left.querySelectorAll('h2')).map(item => item.textContent)).toEqual(['Membresía', 'Rentas actuales']);
-    expect(Array.from(right.querySelectorAll('h2')).map(item => item.textContent)).toEqual(['Asistencia previa', 'Frecuencia de asistencia', 'Nota']);
-    expect(layout.lastElementChild).toBe(purchases);
-    expect(purchases).toHaveClass('member-detail-purchases');
+    expect(Array.from(left.querySelectorAll('h2')).map(item => item.textContent)).toEqual(['Membresía', 'Nota']);
+    expect(Array.from(right.querySelectorAll('h2')).map(item => item.textContent)).toEqual(['Asistencia previa', 'Rentas actuales']);
+    expect(purchases.parentElement).toBe(layout);
+    expect(layout.lastElementChild).toHaveClass('member-detail-habits');
   });
 
   it('shows the explicitly labeled sample note for the seeded member immediately', async () => {
@@ -72,7 +72,7 @@ describe('member detail presentation', () => {
     expect(screen.getByText(/8 oct 2026/)).toBeVisible();
   });
 
-  it('keeps membership first and purchase history last while preserving the remaining wireframe sections', async () => {
+  it('keeps the profile header and all record sections in the revised order', async () => {
     render(<MemoryRouter initialEntries={['/reception/members/demo-active']}><DemoProvider><App /></DemoProvider></MemoryRouter>);
     await waitFor(() => expect(screen.queryByRole('status', { name: 'Cargando pantalla' })).not.toBeInTheDocument(), { timeout: 10000 });
     const main = screen.getByRole('main');
@@ -82,9 +82,9 @@ describe('member detail presentation', () => {
     const sections = main.querySelector('.member-detail-sections');
     const sectionHeadings = Array.from(sections?.querySelectorAll('h2') ?? []).map(node => node.textContent);
     expect(sectionHeadings[0]).toBe('Membresía');
-    expect(sectionHeadings.at(-1)).toBe('Historial de compras');
+    expect(sectionHeadings.at(-1)).toBe('Hábitos y preferencias de consumo');
     const primarySectionHeadings = sectionHeadings.filter(heading => ['Membresía', 'Rentas actuales', 'Asistencia previa', 'Nota', 'Historial de compras'].includes(heading ?? ''));
-    expect(primarySectionHeadings).toEqual(['Membresía', 'Rentas actuales', 'Asistencia previa', 'Nota', 'Historial de compras']);
+    expect(primarySectionHeadings).toEqual(['Membresía', 'Nota', 'Asistencia previa', 'Rentas actuales', 'Historial de compras']);
     expect(within(sections as HTMLElement).getByRole('heading', { name: 'Guantes' })).toBeVisible();
     expect(within(sections as HTMLElement).getByRole('heading', { name: 'Casillero' })).toBeVisible();
     expect(within(sections as HTMLElement).getByRole('region', { name: 'Historial de membresías' })).toBeVisible();
@@ -99,6 +99,53 @@ describe('member detail presentation', () => {
     expect(within(sections as HTMLElement).getByText(/Racha de renovaciones consecutivas/)).toBeVisible();
     expect(within(main).queryByText(/Los registros iniciales son ejemplos ficticios/)).not.toBeInTheDocument();
   }, 12000);
+
+  it('marks days in the monthly calendar and shows only the selected day across month changes', async () => {
+    const request = vi.fn(async (path: string) => Response.json(path.includes('/check-ins') ? [
+      { id: 'first', occurred_at: '2026-10-04T15:00:00Z', access_reason: 'Primera entrada' },
+      { id: 'second', occurred_at: '2026-10-04T16:00:00Z', access_reason: 'Segunda entrada' },
+      { id: 'other', occurred_at: '2026-10-08T15:00:00Z', access_reason: 'Otro día' },
+    ] : { items: [], total: 0, page_size: 20 }));
+    render(<MemberDetailSections member={{ id: 'm', name: 'Member', phone: '', creditMinor: 0, membership: null }}
+      now="2026-10-08T12:00:00-06:00" gloves={[]} gloveRentals={[]} lockers={[]} lockerRentals={[]}
+      payments={[]} supplementSales={[]} liveApi apiRequest={request} />);
+
+    const day = await screen.findByRole('button', { name: '2026-10-04: 2 asistencias' });
+    expect(day).toHaveClass('has-visit');
+    expect(screen.getByText('2 días con asistencia · 3 entradas')).toBeVisible();
+    await userEvent.click(day);
+    expect(day).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('Primera entrada')).toBeVisible();
+    expect(screen.getByText('Segunda entrada')).toBeVisible();
+    expect(screen.queryByText('Otro día')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Mes anterior' }));
+    expect(request).toHaveBeenCalledWith('/api/v1/members/m/check-ins?month=9&year=2026');
+    expect(await screen.findByText('Sin asistencias en este mes.')).toBeVisible();
+    expect(screen.queryByText('Primera entrada')).not.toBeInTheDocument();
+  });
+
+  it('reports unavailable history without mistaking a failed request for an empty month or purchase page', async () => {
+    const request = vi.fn(async (path: string) => {
+      if (path.includes('/check-ins') || path.includes('?page=2&')) return new Response(null, { status: 503 });
+      return Response.json({
+        items: [{ id: 'p', created_at: '2026-10-04T15:00:00Z', description: 'Compra de prueba', amount_minor: 3000, method: 'cash', status: 'paid' }],
+        total: 21, page_size: 20,
+      });
+    });
+    render(<MemberDetailSections member={{ id: 'm', name: 'Member', phone: '', creditMinor: 0, membership: null }}
+      now="2026-10-08T12:00:00-06:00" gloves={[]} gloveRentals={[]} lockers={[]} lockerRentals={[]}
+      payments={[]} supplementSales={[]} liveApi apiRequest={request} />);
+
+    expect(await screen.findByText('No se pudo cargar la asistencia de este mes.')).toBeVisible();
+    expect(screen.queryByText('Sin asistencias en este mes.')).not.toBeInTheDocument();
+    expect(await screen.findByText('Compra de prueba')).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: 'Siguiente' }));
+    expect(await screen.findByText('No se pudo cargar el historial de compras.')).toBeVisible();
+    expect(screen.queryByText('Compra de prueba')).not.toBeInTheDocument();
+    expect(screen.queryByText('Sin compras registradas')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Anterior' }));
+    expect(await screen.findByText('Compra de prueba')).toBeVisible();
+  });
 
   it('scales attendance squares by measured gym time and keeps unknown time attended', () => {
     render(<AttendanceCalendar now="2026-10-08T12:00:00-06:00" visits={[
@@ -117,7 +164,7 @@ describe('member detail presentation', () => {
     expect(rentalStatus(null, '2026-10-01T00:00:00-06:00')).toBe('none');
   });
 
-  it('shows attributed purchase history as a final in-page TanStack table', async () => {
+  it('shows the attributed purchase table without rendering an empty membership table', async () => {
     render(<DemoProvider><MemberDetailSections member={{ id: 'm', name: 'Member', phone: '', creditMinor: 0, membership: null }} now="2026-10-08T12:00:00-06:00"
       gloves={[]} gloveRentals={[]} lockers={[]} lockerRentals={[]} payments={[]} supplementSales={[
         { id: 'linked', supplementId: 's', name: 'Proteína', scoops: 1, unitPriceMinor: 3500, amountMinor: 3500, memberId: 'm', method: 'cash', status: 'confirmed', shiftId: 'shift', recordedAt: '2026-10-08T10:00:00-06:00' },
@@ -130,10 +177,10 @@ describe('member detail presentation', () => {
     expect(screen.getAllByText('Proteína')[0]).toBeVisible();
     expect(screen.queryByText('Unlinked')).not.toBeInTheDocument();
     const detailTables = screen.getAllByRole('table');
-    expect(detailTables).toHaveLength(2);
-    expect(detailTables.every(table => table.classList.contains('member-detail-table'))).toBe(true);
-    expect(detailTables[0].querySelector('caption')).toHaveTextContent(/membresías atribuidas al socio/);
-    expect(detailTables[1].querySelector('caption')).toHaveTextContent('Operaciones atribuidas al socio');
+    expect(detailTables).toHaveLength(1);
+    expect(detailTables[0]).toHaveClass('member-detail-table');
+    expect(detailTables[0].querySelector('caption')).toHaveTextContent('Operaciones atribuidas al socio');
+    expect(screen.getByText('Sin membresías registradas.')).toBeVisible();
   });
 
   it('keeps returned and released member rentals in purchase history', async () => {
@@ -392,7 +439,7 @@ describe('member reload contract consumption (P2.4)', () => {
 
     expect(screen.queryByText('Estado sincronizado del socio')).not.toBeInTheDocument();
     expect(screen.getByText('Membresía Semestral Élite')).toBeVisible();
-    expect(screen.getByText(/2026-10-01 al 2027-04-01/)).toBeVisible();
+    expect(screen.getByText(/Vence 01\/04\/2027/)).toBeVisible();
   });
 
   it('shows boolean balance warning for receptionist role in native card without leaking centavos', () => {

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { DemoProvider } from '../../demo/DemoProvider';
@@ -49,6 +49,23 @@ describe('Reception Modals (Suplementos, Gasto, Extra)', () => {
 
       // SwipeToast notification
       expect(screen.getByText('Cobro de suplementos confirmado')).toBeInTheDocument();
+    });
+
+    it('assigns the sale member through the shared search field', async () => {
+      render(
+        <DemoProvider>
+          <SuplementosModal isOpen={true} onClose={vi.fn()} />
+        </DemoProvider>
+      );
+
+      const input = screen.getByRole('combobox', { name: 'Buscar socio activo' });
+      await userEvent.click(input);
+      const options = within(screen.getByRole('listbox', { name: 'Resultados de socios' })).getAllByRole('option');
+      expect(options[0]).toHaveTextContent('Mariana López');
+
+      await userEvent.click(options[0]);
+      expect(screen.getByText('Socio asignado:')).toBeVisible();
+      expect(screen.getByText('Mariana López')).toBeVisible();
     });
   });
 

@@ -26,7 +26,7 @@ describe('LiveMemberLookup', () => {
   it('uses only live API results and displays then clears positive balance warning after refresh', async () => {
     render(<LiveMemberLookup />);
     fireEvent.change(screen.getByLabelText('Buscar por número, nombre o teléfono'), { target: { value: 'M-10' } });
-    const result = await screen.findByRole('button', { name: /M-10/ });
+    const result = await screen.findByRole('option', { name: /M-10/ });
     fireEvent.click(result);
     expect(await screen.findByRole('alert')).toHaveTextContent(/Saldo pendiente de pago parcial/);
     expect(search).toHaveBeenCalledWith('M-10', 'live-token');
@@ -47,8 +47,8 @@ describe('LiveMemberLookup', () => {
     fireEvent.change(input, { target: { value: 'second' } });
     await waitFor(() => expect(search).toHaveBeenCalledTimes(2));
     finishFirst([member]);
-    expect(await screen.findByRole('button', { name: /M-20.*Newest Result/ })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /M-10/ })).not.toBeInTheDocument();
+    expect(await screen.findByRole('option', { name: /M-20.*Newest Result/ })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /M-10/ })).not.toBeInTheDocument();
   });
 
   it('keeps the newest selected member when an older detail request resolves later', async () => {
@@ -58,8 +58,8 @@ describe('LiveMemberLookup', () => {
     detail.mockImplementationOnce(() => new Promise(resolve => { finishFirst = resolve; })).mockResolvedValueOnce({ ...other, pending_balance_minor: 1200, has_pending_balance: true });
     render(<LiveMemberLookup />);
     fireEvent.change(screen.getByLabelText('Buscar por número, nombre o teléfono'), { target: { value: 'M-1' } });
-    fireEvent.click(await screen.findByRole('button', { name: /M-10/ }));
-    fireEvent.click(screen.getByRole('button', { name: /M-11/ }));
+    fireEvent.click(await screen.findByRole('option', { name: /M-10/ }));
+    fireEvent.click(screen.getByRole('option', { name: /M-11/ }));
     expect(await screen.findByRole('heading', { name: 'Socio B' })).toBeInTheDocument();
     finishFirst({ ...member, pending_balance_minor: 3250, has_pending_balance: true });
     await new Promise(resolve => setTimeout(resolve, 0));
@@ -72,7 +72,7 @@ describe('LiveMemberLookup', () => {
     detail.mockImplementationOnce(() => new Promise(resolve => { finishDetail = resolve; }));
     render(<LiveMemberLookup />);
     fireEvent.change(screen.getByLabelText('Buscar por número, nombre o teléfono'), { target: { value: 'M-10' } });
-    fireEvent.click(await screen.findByRole('button', { name: /M-10/ }));
+    fireEvent.click(await screen.findByRole('option', { name: /M-10/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Cerrar sesión' }));
     fireEvent.change(screen.getByLabelText('Usuario'), { target: { value: 'reception' } });
     fireEvent.change(screen.getByLabelText('PIN'), { target: { value: '1234' } });
@@ -86,7 +86,7 @@ describe('LiveMemberLookup', () => {
   it('opens checkout for the selected authenticated live member', async () => {
     render(<LiveMemberLookup />);
     fireEvent.change(screen.getByLabelText(/Buscar por número/), { target: { value: 'M-10' } });
-    fireEvent.click(await screen.findByRole('button', { name: /M-10/ }));
+    fireEvent.click(await screen.findByRole('option', { name: /M-10/ }));
     fireEvent.click(await screen.findByRole('button', { name: 'Vender o renovar membresía' }));
     expect((await screen.findAllByRole('heading', { name: /Venta de membresía/ })).length).toBeGreaterThanOrEqual(1);
     expect(checkoutApi.plans).toHaveBeenCalledTimes(1);

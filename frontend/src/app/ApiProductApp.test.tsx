@@ -35,6 +35,8 @@ describe('API product routes', () => {
     admin.request.mockReset();
     admin.request.mockImplementation(async path => {
       if (path.startsWith('/api/v1/members?')) return new Response(JSON.stringify({ items: [member], total: 1, page: 1, limit: 100, pages: 1 }));
+      if (path.startsWith(`/api/v1/members/${member.id}/purchases?`)) return Response.json({ items: [], total: 0, page: 1, page_size: 20 });
+      if (path.startsWith(`/api/v1/members/${member.id}/check-ins?`)) return Response.json([]);
       if (path.endsWith('/reload?visit_limit=12')) return new Response(JSON.stringify({
         profile: { id: member.id, organization_id: 'org-1', home_branch_id: 'branch-1', member_number: member.member_number,
           full_name: member.full_name, preferred_name: null, phone: member.phone, email: null, birth_date: null,
@@ -279,6 +281,13 @@ describe('API product routes', () => {
     expect(screen.getByRole('tab', { name: 'Mostrador' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Expediente' })).toBeInTheDocument();
     await userEvent.click(screen.getByRole('tab', { name: 'Expediente' }));
+    const balance = screen.getByRole('region', { name: 'Balance del socio' });
+    expect(balance.closest('.member-detail-left-column')?.firstElementChild).toContainElement(balance);
+    const movements = within(balance).getByText('Movimientos de saldo');
+    expect(movements.closest('details')).not.toHaveAttribute('open');
+    await userEvent.click(movements);
+    expect(movements.closest('details')).toHaveAttribute('open');
+    expect(await within(balance).findByText('Sin movimientos de saldo')).toBeVisible();
     expect(screen.getByRole('heading', { name: 'Asistencia previa' })).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Períodos de membresía' })).toBeInTheDocument();
     expect(await screen.findByText('Plan adicional')).toBeInTheDocument();
@@ -289,16 +298,20 @@ describe('API product routes', () => {
     expect(screen.queryByText(/0 meses/i)).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Historial de compras' })).toBeInTheDocument();
     expect(screen.getAllByText('No disponible en esta integración')).toHaveLength(2);
-    expect(screen.getByText(/Vencimiento: No disponible en esta integración/)).toBeInTheDocument();
+    expect(screen.queryByText(/Vencimiento: No disponible en esta integración/)).not.toBeInTheDocument();
     expect(screen.queryByText('Sin asignación')).not.toBeInTheDocument();
-    expect(screen.getByText('Sin compras registradas')).toBeInTheDocument();
-    expect(screen.getByRole('grid', { name: 'Calendario de asistencias' })).toBeInTheDocument();
-    expect(screen.getByText('Últimas visitas (máximo 12)')).toBeInTheDocument();
+    expect(await screen.findByText('Sin compras registradas')).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Calendario de asistencias' })).toBeInTheDocument();
+    const recentVisits = screen.getByText('Últimas visitas (máximo 12)');
+    expect(recentVisits.closest('details')).not.toHaveAttribute('open');
+    await userEvent.click(recentVisits);
+    expect(recentVisits.closest('details')).toHaveAttribute('open');
     expect(screen.getByText('Períodos activos informados por la API; no representa el historial completo de pagos.')).toBeInTheDocument();
     expect(screen.queryByText(/visitas totales/i)).not.toBeInTheDocument();
     expect(admin.request).toHaveBeenCalledWith(`/api/v1/members/${member.id}/reload?visit_limit=12`, expect.any(Object));
     await userEvent.click(screen.getByRole('tab', { name: 'Mostrador' }));
     expect(screen.getByRole('region', { name: 'Vista operativa de mostrador' })).toBeInTheDocument();
+    expect(screen.queryByText('Movimientos de saldo')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Registrar entrada' })).toBeInTheDocument();
   });
 
@@ -571,6 +584,39 @@ describe('API product routes', () => {
 
     await userEvent.keyboard('{ArrowDown}{Enter}');
     expect(await screen.findByText('Grace Hopper')).toBeInTheDocument();
+  });
+
+  it('places the reception register selector before the global member search only on reception home', async () => {
+    sessionStorage.clear();
+    access.principal = { kind: 'employee', identity: { id: 'reception-1', display_name: 'Reception' }, branch: { branch_id: 'branch-1' }, session: { purpose: 'desk' } };
+    access.request.mockImplementation(async (path: string) => {
+      if (path === '/api/v1/registers/product-sale-intent') return new Response('null');
+      if (path === '/api/v1/registers') return new Response(JSON.stringify([
+        { id: 'register-a', branch_id: 'branch-1', code: 'front', name: 'Caja', status: 'active', has_open_shift: true },
+        { id: 'register-b', branch_id: 'branch-1', code: 'back', name: 'Caja', status: 'active', has_open_shift: true },
+      ]));
+      if (path === '/api/v1/inventory/branches') return new Response(JSON.stringify([{ id: 'branch-1', name: 'Central' }]));
+      if (path.startsWith('/api/v1/inventory/branches/')) return new Response(JSON.stringify({ items: [], total: 0 }));
+      if (path.startsWith('/api/v1/members')) return new Response(JSON.stringify({ items: [], total: 0, page: 1, limit: 100, pages: 0 }));
+      return new Response('{}');
+    });
+    render(withQuery(<MemoryRouter initialEntries={['/reception/home']}><ProductRoutes /></MemoryRouter>));
+    const select = await screen.findByLabelText('Caja');
+    const globalSearch = screen.getByRole('combobox', { name: 'Búsqueda global de socios' });
+    expect(select.closest('.header-search-group')).not.toBeNull();
+    expect(select.compareDocumentPosition(globalSearch) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  }, 15000);
+
+  it('does not add the register selector to other routes', async () => {
+    sessionStorage.clear();
+    access.principal = { kind: 'employee', identity: { id: 'reception-1', display_name: 'Reception' }, branch: { branch_id: 'branch-1' }, session: { purpose: 'desk' } };
+    access.request.mockImplementation(async (path: string) => {
+      if (path.startsWith('/api/v1/members')) return new Response(JSON.stringify({ items: [], total: 0, page: 1, limit: 50, pages: 0 }));
+      return new Response('{}');
+    });
+    render(withQuery(<MemoryRouter initialEntries={['/reception/members']}><ProductRoutes /></MemoryRouter>));
+    expect(await screen.findByRole('combobox', { name: 'Búsqueda global de socios' })).toBeInTheDocument();
+    expect(screen.queryByLabelText('Caja')).not.toBeInTheDocument();
   });
 
   it('connects /owner/gimi to the live GimiDashboard for authenticated admin', async () => {

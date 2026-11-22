@@ -7,6 +7,8 @@ import { useDemo } from '../../demo/DemoProvider';
 import { rolePath } from '../../app/navigation';
 import AnimatedList from '../catalog/react-bits/AnimatedList';
 import JellyRadio, { type JellyRadioItem } from '../catalog/react-bits/JellyRadio';
+import { matchesMemberSearch, MEMBER_SEARCH_DEBOUNCE_MS, nextMemberResultIndex } from './memberSearchMatching';
+import { Spinner } from '../../shared/ui';
 
 type CategoryFilter = 'all' | 'active' | 'expired' | 'inactive';
 
@@ -129,7 +131,7 @@ function LiveMemberSearch({ role, request }: { role: Role; request: Authenticate
         .finally(() => {
           if (generation === generationRef.current) setLoading(false);
         });
-    }, 180);
+    }, MEMBER_SEARCH_DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
   }, [open, query, totalCount, baseItems.length, request]);
 
@@ -141,11 +143,7 @@ function LiveMemberSearch({ role, request }: { role: Role; request: Authenticate
     const normalized = query.trim().toLocaleLowerCase('es-MX');
     const source = remoteItems ?? baseItems;
     const matched = normalized
-      ? source.filter(item =>
-          `${item.preferred_name ?? ''} ${item.full_name} ${item.phone} ${item.member_number}`
-            .toLocaleLowerCase('es-MX')
-            .includes(normalized),
-        )
+      ? source.filter(item => matchesMemberSearch(item, normalized))
       : source;
 
     const buckets: Record<'active' | 'expired' | 'inactive', SearchEntry[]> = {
@@ -202,7 +200,7 @@ function MemberSearchCombobox({
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const [selectedIndex, setSelectedIndex] = useState(-1);
+  const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('all');
   const [dark, setDark] = useState(() => {
     if (typeof document === 'undefined') return false;
@@ -242,13 +240,14 @@ function MemberSearchCombobox({
     }));
 
   const flatResults = displayGroups.flatMap(group => group.items);
+  const selectedIndex = flatResults.findIndex(entry => entry.id === highlightedId);
   const isWhitespace = query.length > 0 && query.trim() === '';
   const visible = open && !isWhitespace;
 
   function select(entry: SearchEntry) {
     onOpenChange(false);
     onQueryChange('');
-    setSelectedIndex(-1);
+    setHighlightedId(null);
     navigate(rolePath(role, `members/${entry.id}`));
   }
 
@@ -257,7 +256,7 @@ function MemberSearchCombobox({
     function handleGlobalKeyDown(event: KeyboardEvent) {
       if (event.key === 'Escape') {
         onOpenChange(false);
-        setSelectedIndex(-1);
+        setHighlightedId(null);
         return;
       }
 
@@ -281,7 +280,7 @@ function MemberSearchCombobox({
       inputRef.current?.focus();
       onQueryChange(prev => prev + event.key);
       onOpenChange(true);
-      setSelectedIndex(-1);
+      setHighlightedId(null);
     }
 
     window.addEventListener('keydown', handleGlobalKeyDown);
@@ -344,27 +343,21 @@ function MemberSearchCombobox({
           onChange={event => {
             onQueryChange(event.target.value);
             onOpenChange(true);
-            setSelectedIndex(-1);
+            setHighlightedId(null);
           }}
           onKeyDown={event => {
             if (event.key === 'Escape') {
               event.preventDefault();
               onOpenChange(false);
-              setSelectedIndex(-1);
+              setHighlightedId(null);
               return;
             }
 
             if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && flatResults.length) {
               event.preventDefault();
               onOpenChange(true);
-              const next =
-                selectedIndex < 0
-                  ? event.key === 'ArrowDown'
-                    ? 0
-                    : flatResults.length - 1
-                  : (selectedIndex + (event.key === 'ArrowDown' ? 1 : -1) + flatResults.length) %
-                    flatResults.length;
-              setSelectedIndex(next);
+              const next = nextMemberResultIndex(selectedIndex, flatResults.length, event.key === 'ArrowDown' ? 1 : -1);
+              setHighlightedId(flatResults[next].id);
               return;
             }
 
@@ -378,7 +371,7 @@ function MemberSearchCombobox({
               select(flatResults[selectedIndex]);
             }
           }}
-        />
+        />{loading && <Spinner size="sm" className="global-search-spinner" />}
       </div>
       {visible && (
         <div className="member-suggestions">
@@ -388,7 +381,7 @@ function MemberSearchCombobox({
               value={categoryFilter}
               onChange={val => {
                 setCategoryFilter(val as CategoryFilter);
-                setSelectedIndex(-1);
+                setHighlightedId(null);
               }}
               ariaLabel="Filtrar socios por categoría"
               size="sm"
@@ -407,9 +400,9 @@ function MemberSearchCombobox({
               tabIndex={-1}
               groups={displayGroups}
               selectedIndex={selectedIndex}
-              onSelectedIndexChange={setSelectedIndex}
-              onItemSelect={(_item, index) => {
-                const entry = flatResults[index];
+              onSelectedIndexChange={index => setHighlightedId(flatResults[index]?.id ?? null)}
+              onItemSelect={item => {
+                const entry = typeof item === 'string' ? undefined : flatResults.find(entry => entry.id === item.id);
                 if (entry) select(entry);
               }}
               theme={dark ? 'dark' : 'light'}

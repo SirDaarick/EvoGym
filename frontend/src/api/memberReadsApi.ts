@@ -65,6 +65,8 @@ export interface MemberDebtItem {
 
 export interface MemberFinancialSummary {
   has_pending_balance: boolean;
+  oldest_pending_debt_at?: string | null;
+  debt_entry_count?: number | null;
   credit_balance_minor: number; // integer centavos
   total_pending_balance_minor: number | null; // null for receptionist
   currency: 'MXN';

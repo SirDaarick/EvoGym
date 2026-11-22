@@ -327,7 +327,7 @@ def member_summary(factory, principal: Principal, member_id: UUID, branch_id, x_
 
 
 def member_check_in_history(factory, principal: Principal, member_id: UUID, *, month, year, branch_id,
-                            x_branch_id, x_organization_id) -> list[dict]:
+                            x_branch_id, x_organization_id, with_debt: bool = False) -> list[dict]:
     start = datetime(year, month, 1, tzinfo=timezone.utc)
     end = datetime(year + (month == 12), month % 12 + 1, 1, tzinfo=timezone.utc)
     with factory() as session:
@@ -335,8 +335,17 @@ def member_check_in_history(factory, principal: Principal, member_id: UUID, *, m
         member = rq.get_member_reload_data(session, member_id, principal.is_admin, branch, x_organization_id, 1)
         if member is None:
             raise _not_found()
+        if with_debt:
+            start, end = rq.branch_month_bounds(session, branch, year, month)
+        visits = rq.list_check_ins_between(session, member_id, branch, start, end)
+        if with_debt:
+            return [
+                {"id": v.id, "occurred_at": v.occurred_at if v.occurred_at.tzinfo else v.occurred_at.replace(tzinfo=timezone.utc)}
+                for v in visits
+                if rq.is_debt_entry(v.access_warnings)
+            ]
         return [{"id": v.id, "branch_id": v.branch_id, "occurred_at": v.occurred_at, "access_reason": v.access_reason}
-                for v in rq.list_check_ins_between(session, member_id, branch, start, end)]
+                for v in visits]
 
 
 def reload_member(factory, principal: Principal, member_id: UUID, *, visit_limit, branch_id, x_branch_id,
@@ -349,4 +358,6 @@ def reload_member(factory, principal: Principal, member_id: UUID, *, visit_limit
         )
         if reload_dto is None:
             raise _not_found()
+        if reload_dto.financial.has_pending_balance:
+            reload_dto.financial.debt_entry_count = rq.count_debt_entries(session, member_id, caller_branch_id)
         return reload_dto

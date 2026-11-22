@@ -7,7 +7,7 @@ import type { MemberReloadResponse, MemberStatus, MemberSummary } from '../api/m
 import type { Member, Role } from '../domain/models';
 import { Members, MemberDetail, type MemberStatusFilter } from '../features/members/Members';
 import { rolePath } from './navigation';
-import { Button, Field, PageHeader, Panel } from '../shared/ui';
+import { Button, Field, Modal, PageHeader, Panel, SkeletonDetail } from '../shared/ui';
 import {
   createMember,
   createMemberNote,
@@ -21,6 +21,7 @@ import { openLocalDb } from '../offline/db';
 import { dispatch } from '../offline/dispatcher';
 import { isOnlineHint } from '../offline/connectivity';
 import { HttpError, isAbortError, NetworkError } from '../api/http';
+import { MEMBER_SEARCH_DEBOUNCE_MS } from '../features/members/memberSearchMatching';
 
 interface ApiMember {
   id: string;
@@ -58,7 +59,6 @@ interface ApiMemberDetail extends ApiMember {
 type AuthenticatedRequest = (path: string, init?: RequestInit) => Promise<Response>;
 
 const MEMBERS_PAGE_LIMIT = 50;
-const SEARCH_DEBOUNCE_MS = 300;
 const SORT_FIELD_MAP: Record<string, string> = {
   name: 'full_name',
   phone: 'phone',
@@ -164,7 +164,7 @@ export function ApiMembers({ role, request }: { role: Role; request: Authenticat
     const trimmed = searchInput.trim();
     const timer = window.setTimeout(() => {
       setDebouncedSearch(prev => (prev === trimmed ? prev : trimmed));
-    }, SEARCH_DEBOUNCE_MS);
+    }, MEMBER_SEARCH_DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
   }, [searchInput]);
 
@@ -297,7 +297,7 @@ export function ApiMembers({ role, request }: { role: Role; request: Authenticat
             onSortingChange: setSorting,
           }
       }
-    />
+      />
   );
 }
 
@@ -344,7 +344,7 @@ export function ApiNewMember({ role, request }: { role: Role; request: Authentic
         eyebrow="ALTA DE SOCIO"
         title="Nuevo socio"
         description="Registra los datos del socio para habilitar su expediente."
-      />
+        />
       <Panel>
         <form onSubmit={handleRegister} className="flow">
           <Field
@@ -354,7 +354,7 @@ export function ApiNewMember({ role, request }: { role: Role; request: Authentic
             value={fullName}
             onChange={e => setFullName(e.target.value)}
             disabled={submitting}
-          />
+            />
           <Field
             id="member-preferred-name"
             label="¿Cómo le gusta que le digan? (opcional)"
@@ -362,7 +362,7 @@ export function ApiNewMember({ role, request }: { role: Role; request: Authentic
             onChange={e => setPreferredName(e.target.value)}
             maxLength={160}
             disabled={submitting}
-          />
+            />
           <Field
             id="member-phone"
             label="Teléfono"
@@ -370,7 +370,7 @@ export function ApiNewMember({ role, request }: { role: Role; request: Authentic
             value={phone}
             onChange={e => setPhone(e.target.value)}
             disabled={submitting}
-          />
+            />
           <Field
             id="member-email"
             label="Correo electrónico (opcional)"
@@ -378,7 +378,7 @@ export function ApiNewMember({ role, request }: { role: Role; request: Authentic
             value={email}
             onChange={e => setEmail(e.target.value)}
             disabled={submitting}
-          />
+            />
           {error && <p role="alert" className="text-danger">{error}</p>}
           <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', marginTop: '1rem' }}>
             <Button type="submit" disabled={submitting || !fullName.trim() || !phone.trim()}>
@@ -408,6 +408,36 @@ export function ApiMemberDetail({ role, request, isAdmin }: { role: Role; reques
   const access = useOptionalProductAccess();
   const employeeBranchId = access?.principal?.kind === 'employee' ? access.principal.branch.branch_id : null;
   const pendingKeyRef = useRef<{ target: string; key: string; confirmed?: boolean } | null>(null);
+  const debtConfirmationRef = useRef<((confirmed: boolean) => void) | null>(null);
+  const [debtConfirmationMember, setDebtConfirmationMember] = useState<string | null>(null);
+  const checkInScopeRef = useRef<AbortController | null>(null);
+
+  function confirmEntryWithDebt(signal: AbortSignal) {
+    if (signal.aborted) return Promise.resolve(false);
+    return new Promise<boolean>(resolve => {
+      debtConfirmationRef.current?.(false);
+      debtConfirmationRef.current = resolve;
+      setDebtConfirmationMember(memberId);
+    });
+  }
+
+  function finishDebtConfirmation(confirmed: boolean) {
+    const resolve = debtConfirmationRef.current;
+    debtConfirmationRef.current = null;
+    setDebtConfirmationMember(null);
+    resolve?.(confirmed);
+  }
+
+  useEffect(() => {
+    const scope = new AbortController();
+    checkInScopeRef.current = scope;
+    return () => {
+      scope.abort();
+      debtConfirmationRef.current?.(false);
+      debtConfirmationRef.current = null;
+      pendingKeyRef.current = null;
+    };
+  }, [memberId]);
 
   async function load() {
     if (!memberId) return;
@@ -531,7 +561,7 @@ export function ApiMemberDetail({ role, request, isAdmin }: { role: Role; reques
     await load();
   }
 
-  async function recordOfflineCheckIn(): Promise<{ ok: boolean; message: string }> {
+  async function recordOfflineCheckIn(signal: AbortSignal): Promise<{ ok: boolean; message: string }> {
     const db = openLocalDb();
     if (await db.meta.where('key').startsWith(`member-roster-uncertain:${memberId}:`).first()) {
       return { ok: false, message: 'La información local del socio no está confirmada. Reintenta al recuperar la conexión.' };
@@ -551,12 +581,13 @@ export function ApiMemberDetail({ role, request, isAdmin }: { role: Role; reques
       return { ok: false, message: 'No se pudo verificar la entrada pendiente. Reintenta al recuperar la conexión.' };
     }
     const confirmed = pendingKeyRef.current?.confirmed || (localDecision === 'valid_with_outstanding_balance'
-      && window.confirm('El socio tiene un adeudo pendiente. ¿Confirmas su entrada?'));
+      && await confirmEntryWithDebt(signal));
     if (localDecision === 'valid_with_outstanding_balance' && !confirmed) {
       return { ok: false, message: 'Entrada cancelada.' };
     }
     const actorStaffId = access?.principal ? access.principal.identity.id : 'offline-staff';
     const branchMeta = await db.meta.get('branch');
+    if (signal.aborted) return { ok: false, message: 'Entrada cancelada.' };
     const branchVal = branchMeta?.value as { id?: string } | undefined;
     const branchId = employeeBranchId || branchVal?.id || 'branch-default';
     if (pendingKeyRef.current && pendingKeyRef.current.target !== `${branchId}:${period.period_id}`) {
@@ -579,7 +610,7 @@ export function ApiMemberDetail({ role, request, isAdmin }: { role: Role; reques
         },
         actorStaffId,
       );
-      pendingKeyRef.current = null;
+      if (!signal.aborted) pendingKeyRef.current = null;
       return { ok: true, message: 'Entrada registrada en contingencia.' };
     } catch {
       return { ok: false, message: 'No se pudo registrar la entrada en contingencia.' };
@@ -587,36 +618,40 @@ export function ApiMemberDetail({ role, request, isAdmin }: { role: Role; reques
   }
 
   async function recordCheckIn(): Promise<{ ok: boolean; message: string }> {
+    const signal = checkInScopeRef.current?.signal;
+    if (!signal || signal.aborted || !reload || member?.id !== memberId) return { ok: false, message: 'El expediente solicitado no está disponible.' };
+    const period = reload.active_periods.find(p => p.is_current);
+    if (!period) return { ok: false, message: 'La membresía debe estar activa para registrar entrada.' };
     if (!isOnlineHint()) {
-      return await recordOfflineCheckIn();
+      return await recordOfflineCheckIn(signal);
     }
-    if (!reload) return { ok: false, message: 'El expediente solicitado no está disponible.' };
-    const period = reload.active_periods.find(p => p.is_current) ?? reload.active_periods[0];
-    const branchId = employeeBranchId ?? period?.branch_id ?? reload.profile.home_branch_id;
-    if (!period || !branchId) {
+    const branchId = employeeBranchId ?? period.branch_id ?? reload.profile.home_branch_id;
+    if (!branchId) {
       return { ok: false, message: 'La membresía debe estar activa para registrar entrada.' };
     }
     const target = `${branchId}:${period.id}`;
     if (pendingKeyRef.current?.target !== target) {
       pendingKeyRef.current = { target, key: `checkin-${crypto.randomUUID()}` };
     }
+    const attempt = pendingKeyRef.current;
     try {
       const response = await request(
         `/api/v1/member-check-ins/branches/${encodeURIComponent(branchId)}/periods/${encodeURIComponent(period.id)}`,
-        { method: 'POST', headers: { 'Idempotency-Key': pendingKeyRef.current.key, ...(pendingKeyRef.current.confirmed ? { 'Content-Type': 'application/json' } : {}) },
-          ...(pendingKeyRef.current.confirmed ? { body: JSON.stringify({ confirm_outstanding_balance: true }) } : {}) },
+        { method: 'POST', headers: { 'Idempotency-Key': attempt.key, ...(attempt.confirmed ? { 'Content-Type': 'application/json' } : {}) },
+          ...(attempt.confirmed ? { body: JSON.stringify({ confirm_outstanding_balance: true }) } : {}) },
       );
+      if (pendingKeyRef.current !== attempt) return { ok: false, message: 'Entrada cancelada.' };
       if (!response.ok) {
         const body = await response.json().catch(() => null);
         const code = body?.error?.code ?? body?.detail?.code;
         const reason = body?.error?.metadata?.reason ?? body?.detail?.metadata?.reason;
         if (code === 'debt_confirmation_required') {
-          if (pendingKeyRef.current.confirmed) return { ok: false, message: 'No se pudo confirmar la entrada con adeudo.' };
-          if (!window.confirm('El socio tiene un adeudo pendiente. ¿Confirmas su entrada?')) {
-            pendingKeyRef.current = null;
+          if (attempt.confirmed) return { ok: false, message: 'No se pudo confirmar la entrada con adeudo.' };
+          if (pendingKeyRef.current !== attempt || !await confirmEntryWithDebt(signal) || pendingKeyRef.current !== attempt) {
+            if (pendingKeyRef.current === attempt) pendingKeyRef.current = null;
             return { ok: false, message: 'Entrada cancelada.' };
           }
-          pendingKeyRef.current.confirmed = true;
+          attempt.confirmed = true;
           return await recordCheckIn();
         }
         if (code === 'membership_access_denied' || reason) {
@@ -625,19 +660,25 @@ export function ApiMemberDetail({ role, request, isAdmin }: { role: Role; reques
         }
         return { ok: false, message: extractErrorMessage(body, 'No se pudo registrar la entrada.') };
       }
+      const body = attempt.confirmed ? await response.json().catch(() => null) : null;
+      if (pendingKeyRef.current !== attempt) return { ok: false, message: 'Entrada cancelada.' };
+      const warnings = body?.access_warnings;
+      const adminAlert = Array.isArray(warnings) && warnings.includes('outstanding_balance') && warnings.includes('outstanding_balance_confirmed');
       pendingKeyRef.current = null;
       await load();
-      return { ok: true, message: 'Entrada registrada.' };
+      return { ok: true, message: adminAlert ? 'Entrada registrada con adeudo. Se generó una alerta para administración.' : 'Entrada registrada.' };
     } catch (reason) {
-      if (reason instanceof TypeError || reason instanceof NetworkError) return await recordOfflineCheckIn();
+      if (pendingKeyRef.current !== attempt) return { ok: false, message: 'Entrada cancelada.' };
+      if (reason instanceof TypeError || reason instanceof NetworkError) return await recordOfflineCheckIn(signal);
       return { ok: false, message: reason instanceof Error ? reason.message : 'No se pudo registrar la entrada.' };
     }
   }
 
   useEffect(() => { void load(); }, [memberId, request]);
 
-  if (loading) return <Panel><div role="status">Cargando expediente…</div></Panel>;
+  if (loading && !member) return <SkeletonDetail label="Cargando expediente…" />;
   if (error || !member || !reload) return <Panel><div role="alert">{error || 'El expediente solicitado no está disponible.'}</div><Link to={rolePath(role, 'members')}>Volver a socios</Link></Panel>;
+  if (member.id !== memberId) return <SkeletonDetail label="Cargando expediente…" />;
 
   const detailMember: Member = {
     id: member.id,
@@ -649,8 +690,10 @@ export function ApiMemberDetail({ role, request, isAdmin }: { role: Role; reques
     joinedOn: member.joined_on,
   };
   return (
-    <MemberDetail
-      role={role}
+    <div className={loading ? 'is-refreshing' : 'content-enter'} aria-busy={loading || undefined}>
+      <MemberDetail
+        key={memberId}
+        role={role}
       liveData={{
         member: detailMember,
         reload,
@@ -670,6 +713,14 @@ export function ApiMemberDetail({ role, request, isAdmin }: { role: Role; reques
         onUpdateMember: handleUpdateMember,
         apiRequest: request,
       }}
-    />
+      />
+      <Modal isOpen={debtConfirmationMember === memberId && debtConfirmationRef.current !== null} onClose={() => finishDebtConfirmation(false)}
+        title="Confirmar entrada con adeudo" actions={<>
+          <Button type="button" variant="secondary" onClick={() => finishDebtConfirmation(false)}>Cancelar</Button>
+          <Button type="button" onClick={() => finishDebtConfirmation(true)}>Registrar entrada</Button>
+        </>}>
+        <p>El socio tiene un adeudo pendiente. Si registras su entrada, quedará una alerta para administración. El adeudo seguirá pendiente.</p>
+      </Modal>
+    </div>
   );
 }

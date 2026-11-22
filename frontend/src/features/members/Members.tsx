@@ -300,7 +300,7 @@ function MemberDirectory({
 
           return (
             <div className="member-expiry-cell">
-              <span className="member-expiry-date">{endsOn || '—'}</span>
+              <span className="member-expiry-date">{endsOn ? endsOn.split('-').reverse().join('/') : '—'}</span>
               {isExpired && <Badge tone="error">Vencida</Badge>}
               {isExpiryToday && <Badge tone="warning">Vence hoy</Badge>}
             </div>
@@ -620,7 +620,9 @@ function LiveMemberDetail({
   // shortcut: entry-only check-in, add exit event when turnstile hardware contract exists
   const visits = reload.recent_visits.map(visit => ({ id: visit.visit_id, memberId: member.id, observedCheckIn: visit.occurred_at, observedCheckOut: visit.occurred_at, autoClosedAt: null }));
   const currentPeriod = reload.active_periods.find(period => period.is_current) ?? reload.active_periods[0];
-  const statusTone = currentPeriod?.access_status === 'eligible' || (!currentPeriod && status === 'active') ? 'success' : currentPeriod ? 'warning' : 'neutral';
+  const isEligible = currentPeriod?.is_current === true && currentPeriod.access_status === 'eligible';
+  const canVerifyWithDebt = currentPeriod?.is_current === true && currentPeriod.access_status === 'restricted_unpaid' && hasPendingDebt;
+  const statusTone = isEligible ? 'success' : currentPeriod ? 'warning' : 'neutral';
 
   const [memberRentals, setMemberRentals] = useState<RentalDTO[]>([]);
   const [lockerModalConfig, setLockerModalConfig] = useState<{
@@ -858,6 +860,36 @@ function LiveMemberDetail({
     }
   }
 
+  const isCounter = activeTab === 'counter';
+  const financialSummary = summary?.financial;
+  const counterDebtMinor = financialSummary?.pending_balance_minor ?? 0;
+  const canPayCounterDebt = isCounter && (financialSummary
+    ? financialSummary.has_pending_balance && Boolean(financialSummary.unpaid_order_id)
+    : hasPendingDebt);
+  const creditPanel = apiRequest && (
+    <MemberCreditPanel
+      compact={isCounter}
+      collapseMovements={!isCounter}
+      debtContext={isCounter ? undefined : {
+        oldestAt: reload.financial.oldest_pending_debt_at,
+        entryCount: reload.financial.debt_entry_count,
+        now: reload.server_time,
+      }}
+      memberId={member.id}
+      memberName={member.name}
+      creditMinor={reload.financial.credit_balance_minor}
+      pendingMinor={isCounter && counterDebtMinor > 0 ? counterDebtMinor : isAdmin ? reload.financial.total_pending_balance_minor : null}
+      hasPendingBalance={hasPendingDebt || (isCounter && Boolean(financialSummary?.has_pending_balance))}
+      onPayDebt={canPayCounterDebt ? () => setCheckoutModal({
+        open: true,
+        operation: 'debt_payment',
+        orderId: financialSummary?.unpaid_order_id ?? undefined,
+      }) : undefined}
+      apiRequest={apiRequest}
+      onRefresh={onRefresh}
+    />
+  );
+
   return <>
     <div className="member-hero-banner">
       <div className="member-hero-avatar-wrap"><div className="member-hero-avatar" aria-hidden="true">{getMemberInitials(member.name)}</div></div>
@@ -869,11 +901,11 @@ function LiveMemberDetail({
           action={
             <div className="member-hero-actions">
               <Badge tone={statusTone}>
-                {currentPeriod ? (currentPeriod.access_status === 'eligible' ? 'Elegible' : currentPeriod.access_status === 'branch_restricted' ? 'Restringido a otra sucursal' : currentPeriod.access_status === 'restricted_unpaid' ? 'Restringido por adeudo' : currentPeriod.access_status) : ({ active: 'Activo', inactive: 'Inactivo', expired: 'Vencido', suspended: 'Suspendido', pending: 'Pendiente' } as Record<string, string>)[status] ?? 'Estado no disponible'}
+                {currentPeriod ? (currentPeriod.access_status === 'eligible' ? (isEligible ? 'Elegible' : 'Sin membresía vigente') : currentPeriod.access_status === 'branch_restricted' ? 'Restringido a otra sucursal' : currentPeriod.access_status === 'restricted_unpaid' ? (canVerifyWithDebt ? 'Adeudo pendiente · verificar acceso' : 'Restringido por adeudo') : currentPeriod.access_status) : ({ active: 'Sin membresía vigente', inactive: 'Inactivo', expired: 'Vencido', suspended: 'Suspendido', pending: 'Pendiente' } as Record<string, string>)[status] ?? 'Estado no disponible'}
               </Badge>
               {onCheckIn && (
                 <div className="member-attendance-action">
-                  <Button className="member-attendance-btn" disabled={loading || currentPeriod?.access_status !== 'eligible'} onClick={async () => { setLoading(true); try { const result = await onCheckIn(); setFeedback({ message: result.message, error: !result.ok }); } catch (err) { setFeedback({ message: err instanceof Error ? err.message : 'No se pudo registrar la entrada.', error: true }); } finally { setLoading(false); } }}>Registrar entrada</Button>
+                  <Button className="member-attendance-btn" disabled={loading || !(isEligible || canVerifyWithDebt)} onClick={async () => { setLoading(true); try { const result = await onCheckIn(); setFeedback({ message: result.message, error: !result.ok }); } catch (err) { setFeedback({ message: err instanceof Error ? err.message : 'No se pudo registrar la entrada.', error: true }); } finally { setLoading(false); } }}>Registrar entrada</Button>
                   <div className="member-attendance-feedback" role={feedback.error ? 'alert' : 'status'} aria-label="Resultado de asistencia">{feedback.message}</div>
                 </div>
               )}
@@ -968,17 +1000,6 @@ function LiveMemberDetail({
         </form>
       </Panel>
     )}
-    {apiRequest && (
-      <MemberCreditPanel
-        memberId={member.id}
-        memberName={member.name}
-        creditMinor={reload.financial.credit_balance_minor}
-        pendingMinor={isAdmin ? reload.financial.total_pending_balance_minor : null}
-        hasPendingBalance={hasPendingDebt}
-        apiRequest={apiRequest}
-        onRefresh={onRefresh}
-      />
-    )}
     <div className="member-tabs-container">
       <div className="member-tabs-nav" role="tablist" aria-label="Secciones del socio">
         <button type="button" role="tab" id="member-tab-counter" aria-selected={activeTab === 'counter'} aria-controls="member-tabpanel-counter" className={`member-tab-btn ${activeTab === 'counter' ? 'is-active' : ''}`} onClick={() => setActiveTab('counter')}>Mostrador</button>
@@ -1001,6 +1022,7 @@ function LiveMemberDetail({
           role={isAdmin ? 'OWNER' : role}
           reloadState={reload}
           summary={summary}
+          balanceCard={creditPanel}
           onPayDebt={(orderId?: string) => setCheckoutModal({ open: true, operation: 'debt_payment', orderId })}
           liveNotesList={liveNotesList}
           onAddLiveNote={onAddLiveNote}
@@ -1013,6 +1035,7 @@ function LiveMemberDetail({
     ) : (
       <div id="member-tabpanel-record" role="tabpanel" aria-labelledby="member-tab-record">
         <MemberDetailSections
+          balanceCard={creditPanel}
           member={member}
           now={reload.server_time}
           visits={visits}

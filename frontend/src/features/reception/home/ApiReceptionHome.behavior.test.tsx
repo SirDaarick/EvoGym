@@ -1,7 +1,8 @@
-import { screen } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiReceptionHome } from '@/app/ApiReceptionHome';
+import { MemberAssignmentField } from './MemberAssignmentField';
 import { renderWithQuery } from '@/test/renderWithQuery';
 
 const register = { id: 'register', branch_id: 'branch', code: 'front', name: 'Front', status: 'active', has_open_shift: true };
@@ -41,16 +42,19 @@ describe('ApiReceptionHome data flow', () => {
     await vi.waitFor(() => expect(stockCalls()).toBe(2));
   }, 15000);
 
-  it('issues a single debounced request for a typed member search', async () => {
+  it('loads the member directory on focus and filters it without another request', async () => {
     const request = makeRequest(path => path.startsWith('/api/v1/members?')
       ? json({ items: [{ id: 'm-1', full_name: 'John Doe', phone: '555' }], total: 1, page: 1, limit: 20, pages: 1 }) : undefined);
     renderWithQuery(<ApiReceptionHome request={request} actorId="actor" />);
     await userEvent.click(await screen.findByRole('button', { name: 'Seleccionar Water' }, { timeout: 5000 }));
+    expect(count(request, path => path.startsWith('/api/v1/members?'))).toBe(0);
     await userEvent.type(screen.getByLabelText('Asignar socio'), 'John');
-    expect(await screen.findByRole('button', { name: 'John Doe' })).toBeVisible();
+    expect(await screen.findByRole('option', { name: /John Doe/ })).toBeVisible();
     const searches = request.mock.calls.filter(([path]) => path.startsWith('/api/v1/members?'));
     expect(searches).toHaveLength(1);
-    expect(searches[0][0]).toContain('search=John');
+    const params = new URLSearchParams(searches[0][0].split('?')[1]);
+    expect(params.get('limit')).toBe('100');
+    expect(params.has('search')).toBe(false);
   }, 15000);
 
   it('recovers a pending intent and the assigned member name', async () => {
@@ -102,7 +106,7 @@ describe('ApiReceptionHome data flow', () => {
     renderWithQuery(<ApiReceptionHome request={request} actorId="actor" />);
     await userEvent.click(await screen.findByRole('button', { name: 'Seleccionar Water' }, { timeout: 5000 }));
     await userEvent.type(screen.getByLabelText('Asignar socio'), 'Carlos');
-    await userEvent.click(await screen.findByRole('button', { name: /Carlos Ruiz/ }));
+    await userEvent.click(await screen.findByRole('option', { name: /Carlos Ruiz/ }));
 
     await userEvent.click(screen.getByRole('button', { name: 'Revisar cobro' }));
     expect(screen.getByRole('radio', { name: 'Transferencia' })).toBeDisabled();
@@ -125,4 +129,32 @@ describe('ApiReceptionHome data flow', () => {
     ]);
     await vi.waitFor(() => expect(inventoryCalls).toBe(2));
   }, 15000);
+});
+
+describe('MemberAssignmentField search seam', () => {
+  it('does not assign a replacement result at the highlighted position', async () => {
+    const first = { id: 'first', full_name: 'Ana Ruiz', phone: '' };
+    const replacement = { id: 'replacement', full_name: 'Ana Solís', phone: '' };
+    const onSelect = vi.fn();
+    const field = (results: typeof first[]) => (
+      <MemberAssignmentField member={null} query="Ana" results={results} locked={false}
+        onQueryChange={() => {}} onSelect={onSelect} onClear={() => {}} />
+    );
+    const { rerender } = render(field([first]));
+    await userEvent.click(screen.getByLabelText('Asignar socio'));
+    await userEvent.keyboard('{ArrowDown}');
+    rerender(field([replacement]));
+    await userEvent.keyboard('{Enter}');
+    expect(onSelect).not.toHaveBeenCalled();
+    await userEvent.keyboard('{ArrowDown}{Enter}');
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith(replacement);
+  });
+
+  it('reports focus so the caller can warm the member directory', async () => {
+    const onSearchOpen = vi.fn();
+    render(<MemberAssignmentField member={null} query="" results={[]} locked={false}
+      onQueryChange={() => {}} onSelect={() => {}} onClear={() => {}} onSearchOpen={onSearchOpen} />);
+    await userEvent.click(screen.getByLabelText('Asignar socio'));
+    expect(onSearchOpen).toHaveBeenCalled();
+  });
 });

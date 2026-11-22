@@ -3,6 +3,8 @@ import { clearOperationalToken, getReceptionMember, getReceptionConfig, readOper
 import { OperationalLogin } from '../auth/OperationalLogin';
 import { LiveMembershipCheckout } from './LiveMembershipCheckout';
 import { LiveMemberRegistration } from './LiveMemberRegistration';
+import { MemberAssignmentField } from './home/MemberAssignmentField';
+import { MEMBER_SEARCH_DEBOUNCE_MS } from '@/features/members/memberSearchMatching';
 
 function money(minor: number) { return new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' }).format(minor / 100); }
 
@@ -17,6 +19,7 @@ export function LiveMemberLookup() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const searchGeneration = useRef(0);
+  const searchInput = useRef<HTMLInputElement>(null);
   const detailGeneration = useRef(0);
   const previousToken = useRef(token);
   let configError = '';
@@ -42,7 +45,7 @@ export function LiveMemberLookup() {
       }).finally(() => {
         if (generation === searchGeneration.current) setLoading(false);
       });
-    }, 250);
+    }, MEMBER_SEARCH_DEBOUNCE_MS);
     return () => {
       window.clearTimeout(timer);
       if (generation === searchGeneration.current) searchGeneration.current += 1;
@@ -79,14 +82,15 @@ export function LiveMemberLookup() {
   if (!token) return <OperationalLogin onAuthenticated={() => setToken(readOperationalToken())} />;
   return <main className="panel" style={{ maxWidth: 760, margin: '2rem auto', padding: '2rem' }}>
     <header style={{ display: 'flex', justifyContent: 'space-between', gap: '1rem' }}><div><h1>Recepción operativa</h1><p>Socios y saldos actuales del backend.</p></div><button type="button" onClick={logout} disabled={checkoutOpen || registrationUnresolved}>Cerrar sesión</button></header>
-    <label htmlFor="live-member-search">Buscar por número, nombre o teléfono</label>
-    <input id="live-member-search" value={query} onChange={event => changeQuery(event.target.value)} disabled={checkoutOpen || registrationUnresolved} />
+    <MemberAssignmentField label="Buscar por número, nombre o teléfono" inputRef={searchInput}
+      member={null} query={query} locked={checkoutOpen || registrationUnresolved} keepOpenOnSelect
+      results={members.map(member => ({
+        id: member.id, full_name: `${member.member_number} · ${member.preferred_name || member.full_name}`, phone: member.phone,
+      }))}
+      onQueryChange={changeQuery} onSelect={member => void selectMember(member)} onClear={() => changeQuery('')} />
     <button type="button" onClick={() => setRegistrationOpen(value => !value)} disabled={checkoutOpen || registrationUnresolved}>Registrar socio nuevo</button>
     {loading && <p role="status">Consultando backend…</p>}
     {error && <p role="alert">{error}</p>}
-    <ul aria-label="Resultados de socios">
-      {members.map(member => <li key={member.id}><button type="button" onClick={() => void selectMember(member)}>{member.member_number} · {member.preferred_name || member.full_name} · {member.phone}</button></li>)}
-    </ul>
     {selected && <section aria-live="polite"><h2>{selected.preferred_name || selected.full_name}</h2><p>Número {selected.member_number} · {selected.phone}</p>
       {selected.has_pending_balance && selected.pending_balance_minor > 0
         ? <div role="alert" style={{ border: '2px solid #b45309', padding: '1rem', fontWeight: 700 }}>Saldo pendiente de pago parcial: {money(selected.pending_balance_minor)}. Aviso informativo; no bloquea el acceso.</div>
@@ -99,6 +103,6 @@ export function LiveMemberLookup() {
       onClose={() => setCheckoutOpen(false)}
       onCompleted={() => void refresh()}
     />}
-    {registrationOpen && <LiveMemberRegistration onFindLater={memberNumber => { setRegistrationOpen(false); changeQuery(memberNumber); }} onSelectMember={member => { setRegistrationOpen(false); void selectMember(member); }} onUnresolvedChange={setRegistrationUnresolved} />}
+    {registrationOpen && <LiveMemberRegistration onFindLater={memberNumber => { setRegistrationOpen(false); changeQuery(memberNumber); searchInput.current?.focus(); }} onSelectMember={member => { setRegistrationOpen(false); void selectMember(member); }} onUnresolvedChange={setRegistrationUnresolved} />}
   </main>;
 }

@@ -1,7 +1,8 @@
-﻿import { render, screen } from '@testing-library/react';
+﻿import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 import { DevolucionesModal } from './DevolucionesModal';
+import { renderWithQuery } from '@/test/renderWithQuery';
 
 it('fixes the refund method to the original card payment and submits it', async () => {
   const bodies: Array<Record<string, unknown>> = [];
@@ -22,9 +23,17 @@ it('fixes the refund method to the original card payment and submits it', async 
     throw new Error(path);
   });
 
-  render(<DevolucionesModal isOpen onClose={() => {}} onSuccess={() => {}} apiRequest={request as never} registerId="reg-1" />);
+  const onClose = vi.fn();
+  renderWithQuery(<DevolucionesModal isOpen onClose={onClose} onSuccess={() => {}} apiRequest={request} registerId="reg-1" />);
   await userEvent.type(screen.getByPlaceholderText(/Buscar cliente/), 'John');
-  await userEvent.click(await screen.findByRole('option', { name: /John Doe/ }));
+  expect(await screen.findByRole('option', { name: /John Doe/ })).toBeVisible();
+  const memberRequests = request.mock.calls.filter(([path]) => path.startsWith('/api/v1/members'));
+  expect(memberRequests.map(([path]) => path)).toEqual(['/api/v1/members?page=1&limit=100']);
+  await userEvent.keyboard('{Escape}');
+  expect(screen.queryByRole('option', { name: /John Doe/ })).not.toBeInTheDocument();
+  expect(onClose).not.toHaveBeenCalled();
+  await userEvent.keyboard('{ArrowDown}{Enter}');
+  expect(await screen.findByRole('combobox', { name: 'Buscar cliente' })).toHaveValue('John Doe');
   await userEvent.click(await screen.findByRole('radio', { name: /Seleccionar Water/ }));
   await userEvent.click(screen.getByRole('button', { name: /Siguiente/ }));
 
