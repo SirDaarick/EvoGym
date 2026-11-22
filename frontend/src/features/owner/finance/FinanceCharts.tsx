@@ -30,7 +30,7 @@ const sourceLabels: Record<string, string> = {
   supplement: 'Suplementos',
   glove: 'Renta de guantes',
   locker: 'Renta de casilleros',
-  unknown: 'Origen desconocido',
+  unknown: 'Otros',
 };
 
 function weekStart(dateKey: string): string {

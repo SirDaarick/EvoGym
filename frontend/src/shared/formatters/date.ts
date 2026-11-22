@@ -105,3 +105,8 @@ export function formatExpenseTime(timestamp: string): string {
   if (Number.isNaN(d.getTime())) return '';
   return `${displayTimeFormatter.format(d)} hrs`;
 }
+
+/** `2026-11-22` → `22/11/2026` without timezone conversion (the key is already a local calendar day). */
+export function formatDateKey(key: string): string {
+  return /^\d{4}-\d{2}-\d{2}$/.test(key) ? key.split('-').reverse().join('/') : key;
+}

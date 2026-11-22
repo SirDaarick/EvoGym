@@ -389,7 +389,8 @@ describe('ProductRoutes mode boundary', () => {
     expect(screen.getByRole('heading', { name: 'Función no disponible' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Emitir PIN' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Editar' })).not.toBeInTheDocument();
-    expect(adminSession.request).not.toHaveBeenCalled();
+    // Only the header's register status lookup may run; the staff page itself must not call the API.
+    expect(adminSession.request.mock.calls.filter(([path]) => path !== '/api/v1/registers')).toHaveLength(0);
   });
   it('renders authenticated API shifts without falling back to demo', async () => {
     adminSession.status = 'authenticated';

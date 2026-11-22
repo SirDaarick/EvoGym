@@ -15,11 +15,14 @@ export interface ExtraModalProps {
   registerId?: string;
 }
 
+const formatTime = (iso: string) => new Date(iso).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' });
+
 export function ExtraModal({ isOpen, onClose, apiRequest, registerId }: ExtraModalProps) {
   let demo: ReturnType<typeof useDemo> | null = null;
   try { demo = useDemo(); } catch { /* Live mode does not mount DemoProvider. */ }
   const [liveExtras, setLiveExtras] = useState<CashContributionDTO[]>([]);
   const [submitting, setSubmitting] = useState(false);
+  const [view, setView] = useState<'form' | 'history'>('form');
   const pendingKey = useRef<string | null>(null);
   const pendingBody = useRef<CashContributionInput | null>(null);
   const pendingRegister = useRef<string | null>(null);
@@ -49,6 +52,7 @@ export function ExtraModal({ isOpen, onClose, apiRequest, registerId }: ExtraMod
   }, [isOpen, onClose]);
 
   useEffect(() => {
+    if (isOpen) setView('form');
     if (isOpen && !pendingKey.current) {
       setConcept('');
       setStaffName('');
@@ -72,6 +76,7 @@ export function ExtraModal({ isOpen, onClose, apiRequest, registerId }: ExtraMod
     ? liveExtras.map(item => ({ id: item.id, concept: item.concept, staffName: item.contributor_name, amountMinor: item.amount_minor, recordedAt: item.recorded_at }))
     : (demo?.state.extras ?? []).filter(e => e.shiftId === demo?.state.currentShiftId);
   const totalShiftExtrasMinor = currentShiftExtras.reduce((acc, e) => acc + e.amountMinor, 0);
+  const enteredAmountMinor = Math.max(0, parseMoney(amountStr) ?? 0);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -164,7 +169,6 @@ export function ExtraModal({ isOpen, onClose, apiRequest, registerId }: ExtraMod
       }}
     >
       <div className="staff-modal-card op-flow-modal-card">
-        {/* Header */}
         <div className="guantes-modal-header">
           <div className="guantes-modal-title-group">
             <h2 id="extra-modal-title">Registrar Extra</h2>
@@ -180,92 +184,83 @@ export function ExtraModal({ isOpen, onClose, apiRequest, registerId }: ExtraMod
           </button>
         </div>
 
-        {/* Form Inputs (Sketch: Concepto, Nombre, Saldo, Agregar) */}
-        <form onSubmit={handleSubmit} className="op-flow-form" noValidate>
-          <div className="op-flow-inputs-row">
-            <FormField label="Concepto *" id="extra-concept-input" error={errors.concept} style={{ flex: 2 }}>
-              <input
-                type="text"
-                placeholder="Ej. Cambio para cliente, feria propia en caja"
-                value={concept}
-                onChange={e => { setConcept(e.target.value); clearError('concept'); }}
-                required
-              />
-            </FormField>
+        <div className="op-flow-views">
+        {/* The form stays mounted under the history view so typed values survive and the modal never grows. */}
+        <form onSubmit={handleSubmit} className={`op-flow-form${view === 'history' ? ' is-covered' : ''}`} inert={view === 'history'} noValidate aria-labelledby="extra-modal-title">
+          <FormField label="Concepto *" id="extra-concept-input" error={errors.concept}>
+            <input
+              type="text"
+              placeholder="Ej. Cambio para cliente, feria propia en caja"
+              value={concept}
+              autoFocus
+              onChange={e => { setConcept(e.target.value); clearError('concept'); }}
+              required
+            />
+          </FormField>
 
-            <FormField label="Nombre *" id="extra-staff-input" error={errors.staff} style={{ flex: 1.5 }}>
-              <input
-                type="text"
-                placeholder="Persona que aportó el dinero"
-                value={staffName}
-                onChange={e => { setStaffName(e.target.value); clearError('staff'); }}
-                required
-              />
-            </FormField>
+          <FormField label="Monto (MXN) *" id="extra-amount-input" error={errors.amount}>
+            <input
+              type="text"
+              inputMode="decimal"
+              className="op-flow-amount-input"
+              placeholder="0.00"
+              value={amountStr}
+              onChange={e => { setAmountStr(e.target.value); clearError('amount'); }}
+              required
+            />
+          </FormField>
 
-            <FormField label="Saldo / Monto *" id="extra-amount-input" error={errors.amount} style={{ flex: 1 }}>
-              <input
-                type="text"
-                inputMode="decimal"
-                placeholder="0.00"
-                value={amountStr}
-                onChange={e => { setAmountStr(e.target.value); clearError('amount'); }}
-                required
-              />
-            </FormField>
+          <FormField label="Aportado por *" id="extra-staff-input" error={errors.staff}>
+            <input
+              type="text"
+              placeholder="Persona que aportó el dinero"
+              value={staffName}
+              onChange={e => { setStaffName(e.target.value); clearError('staff'); }}
+              required
+            />
+          </FormField>
 
-            <div className="op-flow-submit-wrap">
-              <Button variant="primary" type="submit" disabled={submitting}>
-                Agregar
-              </Button>
-            </div>
-          </div>
+          <Button variant="primary" type="submit" className="cart-primary-action-btn op-flow-submit" disabled={submitting}>
+            {submitting ? 'Registrando…' : enteredAmountMinor ? `Registrar extra · ${formatMoney(enteredAmountMinor)} MXN` : 'Registrar extra'}
+          </Button>
+
+          <button type="button" className="op-flow-history-toggle" onClick={() => setView('history')}>
+            <span className="op-flow-history-title">Ver extras del turno ({currentShiftExtras.length})</span>
+            <span className="op-flow-total-badge op-flow-total-badge--in">Total aportado: <strong>{formatMoney(totalShiftExtrasMinor)} MXN</strong></span>
+          </button>
         </form>
 
-        {/* History Container (Sketch: Historial de extras registrados durante el turno) */}
-        <div className="op-flow-history-section">
-          <div className="op-flow-history-header">
-            <h3>Historial de extras registrados durante el turno</h3>
-            <span className="op-flow-total-badge" style={{ color: '#175D3B', background: '#EAF6EE' }}>
-              Total aportado: <strong>{formatMoney(totalShiftExtrasMinor)} MXN</strong>
-            </span>
+        {view === 'history' && <section className="op-flow-history-view" aria-label="Extras del turno">
+          <button type="button" className="button button-secondary op-flow-back-btn" autoFocus onClick={() => setView('form')}>
+            ← Volver a registrar
+          </button>
+          <div className="op-flow-history-scroll">
+            {!currentShiftExtras.length ? (
+              <p className="op-flow-empty">No hay extras registrados en el turno activo.</p>
+            ) : (
+              <ul className="op-flow-list">
+                {currentShiftExtras.map(extra => (
+                  <li key={extra.id} className="op-flow-row">
+                    <div className="op-flow-row-top">
+                      <strong className="op-flow-row-title">{extra.concept}</strong>
+                      <strong className="op-flow-row-amount is-in">+{formatMoney(extra.amountMinor)} MXN</strong>
+                    </div>
+                    <div className="op-flow-row-bottom">
+                      <span className="op-flow-row-meta">
+                        <span>{extra.staffName}</span>
+                        <span>{formatTime(extra.recordedAt)}</span>
+                      </span>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
-
-          {!currentShiftExtras.length ? (
-            <p className="cart-empty-msg" style={{ padding: '24px 0' }}>
-              No hay extras registrados en el turno activo.
-            </p>
-          ) : (
-            <div className="op-flow-table-wrap">
-              <table className="op-flow-table">
-                <thead>
-                  <tr>
-                    <th>Concepto</th>
-                    <th>Aportado por</th>
-                    <th>Hora</th>
-                    <th style={{ textAlign: 'right' }}>Monto</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {currentShiftExtras.map(extra => (
-                    <tr key={extra.id}>
-                      <td><strong>{extra.concept}</strong></td>
-                      <td>{extra.staffName}</td>
-                      <td className="muted">
-                        {new Date(extra.recordedAt).toLocaleTimeString('es-MX', {
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })}
-                      </td>
-                      <td style={{ textAlign: 'right', color: '#175D3B', fontWeight: 700 }}>
-                        +{formatMoney(extra.amountMinor)} MXN
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+          <div className="op-flow-history-total">
+            <span>Total aportado en el turno</span>
+            <strong className="op-flow-row-amount is-in">{formatMoney(totalShiftExtrasMinor)} MXN</strong>
+          </div>
+        </section>}
         </div>
       </div>
 

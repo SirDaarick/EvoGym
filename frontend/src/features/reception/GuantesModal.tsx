@@ -440,7 +440,7 @@ export function GuantesModal({
             <h2 id="guantes-modal-title">Guantes</h2>
             <p className="muted">Control de préstamo y renta de guantes de entrenamiento</p>
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <div className="guantes-modal-header-actions">
             {isAdmin && (
               <Button
                 variant="secondary"
@@ -502,7 +502,7 @@ export function GuantesModal({
           </div>
 
           {/* Right Sidebar */}
-          {selectedGlove && (
+          {selectedGlove ? (
             <div className="guantes-sidebar-column">
               {isAdminMode ? (
                 /* Admin Panel */
@@ -658,9 +658,7 @@ export function GuantesModal({
                   assignedMember={assignedMember ? { id: assignedMember.id, name: assignedMember.name, phone: assignedMember.phone, creditMinor: memberCreditMinor } : null}
                   onConfirmPayment={handleConfirmRental}
                 >
-                  {/* Step 1: Member Assignment */}
                   <div className="modal-cart-section">
-                    <h3 className="modal-cart-section-title">Asignar a socio</h3>
                     {!assignedMember ? (
                       <LiveMemberPicker
                         request={apiRequest}
@@ -690,25 +688,12 @@ export function GuantesModal({
                     )}
                   </div>
 
-                  {/* Step 1: Glove Specs */}
-                  <div className="modal-cart-section" style={{ marginTop: '8px' }}>
-                    <h3 className="modal-cart-section-title">Especificación de los guantes</h3>
+                  <div className="modal-cart-section">
+                    <h3 className="modal-cart-section-title">Detalle de la renta</h3>
                     <div className="guantes-spec-list">
                       <div className="guantes-spec-row">
-                        <span className="muted">Código:</span>
-                        <strong>{selectedGlove.code}</strong>
-                      </div>
-                      <div className="guantes-spec-row">
-                        <span className="muted">Color:</span>
-                        <strong>{selectedGlove.color}</strong>
-                      </div>
-                      <div className="guantes-spec-row">
-                        <span className="muted">Onzas:</span>
-                        <strong>{selectedGlove.ounces} oz</strong>
-                      </div>
-                      <div className="guantes-spec-row">
-                        <span className="muted">Estado:</span>
-                        <span className="guante-badge guante-badge-available">Disponible</span>
+                        <span className="muted">Guantes:</span>
+                        <strong>{selectedGlove.color} · {selectedGlove.ounces} oz</strong>
                       </div>
                       <div className="guantes-spec-row">
                         <span className="muted">Tarifa:</span>
@@ -724,20 +709,26 @@ export function GuantesModal({
                   </div>
                 </CurrentPurchaseCard>
               ) : (
-                /* Rented Glove Details and Return */
-                <>
-                  <div className="guantes-bento-card">
-                    <h3>Socio asignado</h3>
-                    <div className="guantes-assigned-details">
+                /* Rented glove: same panel shape as the purchase card, return action pinned in the footer. */
+                <section className="panel cart-checkout-panel current-purchase-card current-purchase-card--modal" aria-labelledby="glove-return-title">
+                  <div className="cart-header-top">
+                    <div className="cart-heading-row">
+                      <h2 id="glove-return-title">Guantes {selectedGlove.code}</h2>
+                      <span className="guante-badge guante-badge-rented">En uso</span>
+                    </div>
+                  </div>
+                  <div className="cart-scrollable-body">
+                    {selectedRental?.overdue && (
+                      <Notice tone="warning">Sin devolver desde otro día. Revisa con el socio antes de registrar la devolución.</Notice>
+                    )}
+                    <div className="guantes-spec-list op-detail-list">
                       <div className="guantes-spec-row">
-                        <span className="muted">Asignado a:</span>
-                        <strong>
-                          {selectedGlove.assignedMemberName || 'Socio'}
-                        </strong>
+                        <span className="muted">Socio:</span>
+                        <strong>{selectedGlove.assignedMemberName || 'Socio'}</strong>
                       </div>
                       {selectedGlove.assignedAt && (
                         <div className="guantes-spec-row">
-                          <span className="muted">Prestado el:</span>
+                          <span className="muted">Prestado a las:</span>
                           <span>
                             {new Date(selectedGlove.assignedAt).toLocaleTimeString('es-MX', {
                               hour: '2-digit',
@@ -747,73 +738,51 @@ export function GuantesModal({
                         </div>
                       )}
                       <div className="guantes-spec-row">
-                        <span className="muted">Estado:</span>
-                        <span className="guante-badge guante-badge-rented">En uso · Rentado</span>
+                        <span className="muted">Guantes:</span>
+                        <strong>{selectedGlove.color} · {selectedGlove.ounces} oz</strong>
+                      </div>
+                      <div className="guantes-spec-row">
+                        <span className="muted">Cobro:</span>
+                        <strong>
+                          {selectedGlove.paymentStatus === 'pending'
+                            ? `Transferencia pendiente · ${formatMoney(selectedGlove.priceMinor)} MXN`
+                            : `Pagado: ${
+                                selectedGlove.paymentMethod === 'card'
+                                  ? 'Tarjeta'
+                                  : selectedGlove.paymentMethod === 'transfer'
+                                  ? 'Transferencia'
+                                  : 'Efectivo'
+                              } · ${formatMoney(selectedGlove.priceMinor)} MXN`}
+                        </strong>
                       </div>
                     </div>
+
+                    {selectedRental && heldDeposit > 0 && (
+                      <DepositEndSection
+                        idPrefix="glove"
+                        rental={selectedRental}
+                        refundPesos={refundPesosValue}
+                        reason={depositReason}
+                        errors={depositErrors}
+                        onRefundChange={value => { setDepositRefundPesos(value); setDepositErrors({}); }}
+                        onReasonChange={value => { setDepositReason(value); setDepositErrors({}); }}
+                      />
+                    )}
                   </div>
-
-                  <div className="guantes-bento-card">
-                    <h3>Especificación de los guantes</h3>
-                    <div className="guantes-spec-list">
-                      <div className="guantes-spec-row">
-                        <span className="muted">Código:</span>
-                        <strong>{selectedGlove.code}</strong>
-                      </div>
-                      <div className="guantes-spec-row">
-                        <span className="muted">Color:</span>
-                        <strong>{selectedGlove.color}</strong>
-                      </div>
-                      <div className="guantes-spec-row">
-                        <span className="muted">Onzas:</span>
-                        <strong>{selectedGlove.ounces} oz</strong>
-                      </div>
-                      <div className="guantes-spec-row">
-                        <span className="muted">Estado:</span>
-                        <strong>En uso</strong>
-                      </div>
-                      <div className="guantes-spec-row">
-                        <span className="muted">Tarifa:</span>
-                        <strong>{formatMoney(selectedGlove.priceMinor)} MXN</strong>
-                      </div>
-                    </div>
-                  </div>
-
-                  {selectedRental && heldDeposit > 0 && (
-                    <DepositEndSection
-                      idPrefix="glove"
-                      rental={selectedRental}
-                      refundPesos={refundPesosValue}
-                      reason={depositReason}
-                      errors={depositErrors}
-                      onRefundChange={value => { setDepositRefundPesos(value); setDepositErrors({}); }}
-                      onReasonChange={value => { setDepositReason(value); setDepositErrors({}); }}
-                    />
-                  )}
-
-                  <div className="guantes-bento-card">
-                    <h3>Devolución</h3>
-                    <div className="guantes-payment-summary">
-                      <span className="guantes-summary-label">Resumen de cobro:</span>
-                      <strong>
-                        {selectedGlove.paymentStatus === 'pending'
-                          ? `Transferencia pendiente · ${formatMoney(selectedGlove.priceMinor)} MXN`
-                          : `Pagado: ${
-                              selectedGlove.paymentMethod === 'card'
-                                ? 'Tarjeta'
-                                : selectedGlove.paymentMethod === 'transfer'
-                                ? 'Transferencia'
-                                : 'Efectivo'
-                            } · ${formatMoney(selectedGlove.priceMinor)} MXN`}
-                      </strong>
-                    </div>
-
-                    <Button variant="primary" onClick={() => void handleReturnGlove()}>
+                  <div className="cart-card-footer">
+                    <Button variant="primary" className="cart-proceed-btn cart-primary-action-btn" onClick={() => void handleReturnGlove()}>
                       Marcar como devuelto
                     </Button>
                   </div>
-                </>
+                </section>
               )}
+            </div>
+          ) : (
+            <div className="guantes-sidebar-column">
+              <div className="op-sidebar-placeholder">
+                <strong>No hay guantes registrados</strong>
+                <span>Cuando se registren guantes aparecerán aquí para rentarlos.</span>
+              </div>
             </div>
           )}
         </div>

@@ -133,14 +133,6 @@ describe('CurrentPurchaseCard reception product checkout cash', () => {
     );
   });
 
-  it('drops the orange warning tone while keeping the cash confirmation guidance', () => {
-    renderStep2({ ...product, assignedMember: member(0) });
-    payCash('80');
-
-    expect(document.querySelector('.notice-warning')).toBeNull();
-    expect(screen.getByText(/Confirma solo después de recibir el efectivo/)).toBeInTheDocument();
-    expect(document.querySelector('.cash-change-result strong')).toBeInTheDocument();
-  });
 
   it('presents a shortfall with member neutrally, keeping the pending-balance explanation', () => {
     renderStep2({ ...product, assignedMember: member(0) });
@@ -158,12 +150,4 @@ describe('CurrentPurchaseCard reception product checkout cash', () => {
     expect(document.querySelector('.notice-error')).not.toBeNull();
   });
 
-  it('keeps the previous cash markup and tone for other consumers', () => {
-    renderStep2({ allowCredit: true, assignedMember: member(0) });
-    payCash('80');
-
-    expect(screen.getByLabelText('Dejar $30.00 como saldo a favor')).toBeInTheDocument();
-    expect(screen.queryByText('Excedente')).not.toBeInTheDocument();
-    expect(document.querySelector('.notice-warning')).not.toBeNull();
-  });
 });

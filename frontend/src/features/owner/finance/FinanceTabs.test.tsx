@@ -117,7 +117,7 @@ describe('finance tabs', () => {
     expect(screen.getByRole('region', { name: 'Desglose porcentual por origen' })).toBeInTheDocument();
     const rankingHeading = screen.getByRole('heading', { name: 'Cobros netos filtrados por origen' });
     const ranking = within(rankingHeading.closest('section')!);
-    expect(ranking.getAllByText('Origen desconocido').length).toBeGreaterThan(0);
+    expect(ranking.getAllByText('Otros').length).toBeGreaterThan(0);
     const totals = screen.getByRole('region', { name: 'Totales de cobros filtrados' });
     expect(within(totals).getByText('Cobros brutos filtrados').parentElement).toHaveTextContent('231.00');
     expect(ranking.getByText(/231\.00 MXN/)).toBeInTheDocument();

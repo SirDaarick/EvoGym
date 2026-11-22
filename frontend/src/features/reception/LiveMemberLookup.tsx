@@ -78,7 +78,7 @@ export function LiveMemberLookup() {
     clearOperationalToken(); setToken(null); setSelected(null); setCheckoutOpen(false); setRegistrationOpen(false); setMembers([]); setQuery(''); setError(''); setLoading(false);
   }
 
-  if (configError) return <main className="panel" role="alert" style={{ margin: '2rem', padding: '2rem' }}><h1>Recepción operativa no disponible</h1><p>{configError}</p><p>El modo de demostración sigue separado en su acceso habitual.</p></main>;
+  if (configError) return <main className="panel" role="alert" style={{ margin: '2rem', padding: '2rem' }}><h1>Recepción operativa no disponible</h1><p>{configError}</p></main>;
   if (!token) return <OperationalLogin onAuthenticated={() => setToken(readOperationalToken())} />;
   return <main className="panel" style={{ maxWidth: 760, margin: '2rem auto', padding: '2rem' }}>
     <header style={{ display: 'flex', justifyContent: 'space-between', gap: '1rem' }}><div><h1>Recepción operativa</h1><p>Socios y saldos actuales del backend.</p></div><button type="button" onClick={logout} disabled={checkoutOpen || registrationUnresolved}>Cerrar sesión</button></header>

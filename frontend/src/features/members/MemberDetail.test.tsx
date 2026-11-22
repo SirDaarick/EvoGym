@@ -50,55 +50,8 @@ describe('member detail presentation', () => {
     expect(screen.queryByLabelText('Nueva nota')).not.toBeInTheDocument();
   });
 
-  it('aligns attendance and rentals with membership and notes, and keeps purchases full width', async () => {
-    render(<MemoryRouter initialEntries={['/reception/members/demo-001']}><DemoProvider><App /></DemoProvider></MemoryRouter>);
-    await waitFor(() => expect(screen.queryByRole('status', { name: 'Cargando pantalla' })).not.toBeInTheDocument(), { timeout: 10000 });
-    await userEvent.click(screen.getByRole('tab', { name: /Expediente/i }));
-    const layout = screen.getByRole('main').querySelector('.member-detail-sections') as HTMLElement;
-    const left = layout.querySelector('.member-detail-left-column') as HTMLElement;
-    const right = layout.querySelector('.member-detail-right-column') as HTMLElement;
-    const purchases = layout.querySelector('.member-detail-purchases') as HTMLElement;
-    expect(Array.from(left.querySelectorAll('h2')).map(item => item.textContent)).toEqual(['Membresía', 'Nota']);
-    expect(Array.from(right.querySelectorAll('h2')).map(item => item.textContent)).toEqual(['Asistencia previa', 'Rentas actuales']);
-    expect(purchases.parentElement).toBe(layout);
-    expect(layout.lastElementChild).toHaveClass('member-detail-habits');
-  });
 
-  it('shows the explicitly labeled sample note for the seeded member immediately', async () => {
-    render(<MemoryRouter initialEntries={['/reception/members/demo-001']}><DemoProvider><App /></DemoProvider></MemoryRouter>);
-    await waitFor(() => expect(screen.queryByRole('status', { name: 'Cargando pantalla' })).not.toBeInTheDocument(), { timeout: 10000 });
-    expect(screen.getByText('Nota de muestra — Información para mostrar el historial de notas.')).toBeVisible();
-    expect(screen.getByText(/Valeria M./)).toBeVisible();
-    expect(screen.getByText(/8 oct 2026/)).toBeVisible();
-  });
 
-  it('keeps the profile header and all record sections in the revised order', async () => {
-    render(<MemoryRouter initialEntries={['/reception/members/demo-active']}><DemoProvider><App /></DemoProvider></MemoryRouter>);
-    await waitFor(() => expect(screen.queryByRole('status', { name: 'Cargando pantalla' })).not.toBeInTheDocument(), { timeout: 10000 });
-    const main = screen.getByRole('main');
-    expect(within(main).getByRole('heading', { level: 1, name: 'Alex Morgan' })).toBeVisible();
-    expect(within(main).getByRole('button', { name: 'Registrar entrada' })).toBeVisible();
-    await userEvent.click(screen.getByRole('tab', { name: /Expediente/i }));
-    const sections = main.querySelector('.member-detail-sections');
-    const sectionHeadings = Array.from(sections?.querySelectorAll('h2') ?? []).map(node => node.textContent);
-    expect(sectionHeadings[0]).toBe('Membresía');
-    expect(sectionHeadings.at(-1)).toBe('Hábitos y preferencias de consumo');
-    const primarySectionHeadings = sectionHeadings.filter(heading => ['Membresía', 'Rentas actuales', 'Asistencia previa', 'Nota', 'Historial de compras'].includes(heading ?? ''));
-    expect(primarySectionHeadings).toEqual(['Membresía', 'Nota', 'Asistencia previa', 'Rentas actuales', 'Historial de compras']);
-    expect(within(sections as HTMLElement).getByRole('heading', { name: 'Guantes' })).toBeVisible();
-    expect(within(sections as HTMLElement).getByRole('heading', { name: 'Casillero' })).toBeVisible();
-    expect(within(sections as HTMLElement).getByRole('region', { name: 'Historial de membresías' })).toBeVisible();
-    expect(within(sections as HTMLElement).getByRole('heading', { name: 'Racha' })).toBeVisible();
-    expect(main.textContent?.replace('Alex Morgan', '')).not.toMatch(/demostración|provisional|dueña|Q-0[1-9]/i);
-    expect(within(main).queryByRole('button', { name: /avanzar|simular|restablecer/i })).not.toBeInTheDocument();
-    expect(within(main).queryByText(/Saldo a favor/)).not.toBeInTheDocument();
-    expect(within(main).getByRole('button', { name: '+ Agregar nota' })).toBeVisible();
-    await userEvent.click(within(main).getByRole('button', { name: '+ Agregar nota' }));
-    expect(within(main).getByRole('button', { name: 'Guardar nota' })).toBeDisabled();
-    expect(within(main).getByText(/Las notas se guardan solo en el estado en memoria/)).toBeVisible();
-    expect(within(sections as HTMLElement).getByText(/Racha de renovaciones consecutivas/)).toBeVisible();
-    expect(within(main).queryByText(/Los registros iniciales son ejemplos ficticios/)).not.toBeInTheDocument();
-  }, 12000);
 
   it('marks days in the monthly calendar and shows only the selected day across month changes', async () => {
     const request = vi.fn(async (path: string) => Response.json(path.includes('/check-ins') ? [

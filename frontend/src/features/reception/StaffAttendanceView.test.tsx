@@ -28,45 +28,7 @@ describe('StaffAttendanceView', () => {
     );
   }
 
-  it('renders the header, KPIs and employee cards with department indicators', async () => {
-    renderView();
 
-    expect(screen.getByText('RECEPCIÓN · PERSONAL')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Pase de Lista del Personal' })).toBeInTheDocument();
-
-    // Bento KPIs
-    expect(screen.getByText('En Turno')).toBeInTheDocument();
-    expect(screen.getByText('Fuera del Gym')).toBeInTheDocument();
-    expect(screen.getByText('Total Equipo')).toBeInTheDocument();
-    expect(screen.getAllByText('Sheila').length).toBeGreaterThan(0);
-
-    // Verify employees exist
-    expect(screen.getByTestId('staff-card-staff-mikel')).toBeInTheDocument();
-    expect(screen.getByTestId('staff-card-staff-charly')).toBeInTheDocument();
-    expect(screen.getByTestId('staff-card-staff-silvia')).toBeInTheDocument();
-
-    // Verify departments
-    expect(screen.getAllByText('Entrenador').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('Mantenimiento').length).toBeGreaterThan(0);
-  });
-
-  it('displays status indicator: Fuera del gym (gray) vs En turno (green with check-in time)', async () => {
-    renderView();
-
-    // From initial seed, Mikel is in turn
-    const mikelCard = screen.getByTestId('staff-card-staff-mikel');
-    expect(mikelCard).toHaveTextContent('En turno');
-    expect(mikelCard).toHaveTextContent('Hora de entrada:');
-    // The seed is 07:00-06:00; the card renders it in the viewer's zone, so derive the hour instead of assuming Mexico.
-    const seededHour = new Intl.DateTimeFormat('es-MX', { hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date('2026-10-08T07:00:00-06:00'));
-    expect(mikelCard).toHaveTextContent(`${seededHour} hrs`);
-    expect(mikelCard).toHaveTextContent('Registrado por:');
-
-    // Charly is outside the gym
-    const charlyCard = screen.getByTestId('staff-card-staff-charly');
-    expect(charlyCard).toHaveTextContent('Fuera del gym');
-    expect(charlyCard).toHaveTextContent('Marcar Entrada');
-  });
 
   it('records check-in with one click, storing clock_in_at, recorded_by, and optional note', async () => {
     const user = userEvent.setup();

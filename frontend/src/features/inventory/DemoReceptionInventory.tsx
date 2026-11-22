@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useDemo } from '../../demo/DemoProvider';
-import { Button, Notice, PageHeader, Panel } from '../../shared/ui';
+import { Button, EmptyState, Notice, Panel } from '../../shared/ui';
+import { InventoryCatalogPanel, InventoryHeading } from './components/InventoryCatalogPanel';
 import { expectedStock } from '../../demo/inventoryOperations';
 import { ProductCard } from '../reception/ProductCard';
 import { MobileDetailPanel } from '../../shared/MobileDetailPanel';
@@ -22,17 +23,11 @@ export function DemoReceptionInventory() {
 
   return (
     <>
-      <PageHeader eyebrow="INVENTARIO" title="Inventario" description="Busca productos y consulta una vista previa de recepción. Las operaciones de inventario existentes siguen disponibles en Registros de inventario." />
+      <InventoryHeading eyebrow="INVENTARIO" description="Busca productos y consulta una vista previa de recepción. Las operaciones de inventario existentes siguen disponibles en Registros de inventario." search={search} onSearchChange={setSearch} />
       <div className="reception-checkout">
-        <section className="reception-products-column inventory-catalog" aria-labelledby="inventory-products-heading">
-          <Panel className="product-catalog-panel">
-            <div className="inventory-catalog-heading">
-              <div><h2 id="inventory-products-heading">Productos</h2><p className="muted">Selecciona productos y ajusta las cantidades.</p></div>
-              <div className="field inventory-search"><label htmlFor="inventory-search">Buscar producto</label><input id="inventory-search" type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Nombre del producto" /></div>
-            </div>
-            {matchingProducts.length ? <div className="product-grid">{matchingProducts.map(product => <ProductCard key={product.id} product={product} stock={expectedStock(state, product.id)} quantity={quantities[product.id] ?? 0} onQuantityChange={quantity => changeQuantity(product.id, quantity)} />)}</div> : <p className="muted" role="status">No se encontraron productos.</p>}
-          </Panel>
-        </section>
+        <InventoryCatalogPanel>
+          {matchingProducts.length ? <div className="product-grid">{matchingProducts.map(product => <ProductCard key={product.id} product={product} stock={expectedStock(state, product.id)} quantity={quantities[product.id] ?? 0} onQuantityChange={quantity => changeQuantity(product.id, quantity)} />)}</div> : <div role="status"><EmptyState title="Sin resultados">No se encontraron productos.</EmptyState></div>}
+        </InventoryCatalogPanel>
         <MobileDetailPanel title="Vista previa de recepción" triggerLabel="Ver vista previa" className="inventory-receipt-slot">
           <aside className="inventory-receipt" aria-labelledby="inventory-receipt-heading">
             <Panel className="inventory-receipt-panel">

@@ -9,6 +9,7 @@ import { CashTenderCalculator } from '../payments/CashTenderCalculator';
 import { PendingBalanceModal } from './PendingBalanceModal';
 import { OvertimeSaleToggle, isShiftTransitionOrOvertime } from './OvertimeSaleToggle';
 import { PointPaymentModal, type PointVoucher } from './PointPaymentModal';
+import { isDemoModeEnabled } from '../../demo/adapter';
 import './CurrentPurchaseCard.css';
 import './ReceptionProductCheckout.css';
 
@@ -380,7 +381,8 @@ export function CurrentPurchaseCard({
     }
 
     if (singleMethod === 'card') {
-      if (useLiveCardIntent) {
+      // The Point terminal modal is a dev simulator; outside demo mode the card is charged on the physical terminal.
+      if (useLiveCardIntent || !isDemoModeEnabled()) {
         onConfirmPayment?.(
           {
             mode: 'single',

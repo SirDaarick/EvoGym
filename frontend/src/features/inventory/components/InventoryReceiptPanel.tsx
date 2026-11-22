@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type { StockItem } from '../../../api/inventoryApi';
 import { Button, Notice, Panel } from '../../../shared/ui';
 import type { LiveProductCardItem } from '../hooks/useReceptionInventory';
@@ -20,6 +21,8 @@ export interface InventoryReceiptPanelProps {
   onOpenContainer: () => void;
   onEmptyScoops: () => void;
   onConfirm: () => void;
+  /** Restock-only extra section (purchase with cost); kept mounted so typed values survive mode switches. */
+  children?: ReactNode;
 }
 
 export function InventoryReceiptPanel(props: InventoryReceiptPanelProps) {
@@ -33,10 +36,19 @@ export function InventoryReceiptPanel(props: InventoryReceiptPanelProps) {
           {kind === 'restock' ? 'Recepción de inventario' : 'Merma de inventario'}
         </h2>
 
+        <div className="inventory-mode-toggle" role="group" aria-label="Tipo de movimiento">
+          <Button type="button" variant={kind === 'restock' ? 'primary' : 'secondary'} onClick={() => props.onKindChange('restock')} aria-pressed={kind === 'restock'}>
+            Recepción
+          </Button>
+          <Button type="button" variant={kind === 'waste' ? 'primary' : 'secondary'} onClick={() => props.onKindChange('waste')} aria-pressed={kind === 'waste'}>
+            Merma
+          </Button>
+        </div>
+
         {product ? (
           <>
             <div className="inventory-receipt-product">
-              <span>Producto</span>
+              <span className="muted">Producto</span>
               <strong>{product.name}</strong>
             </div>
             <dl className="inventory-receipt-facts">
@@ -58,31 +70,28 @@ export function InventoryReceiptPanel(props: InventoryReceiptPanelProps) {
               </div>
             </dl>
             {isScoop && stock?.servings_per_container && (
-              <p>{stock.servings_per_container} scoops/bote (equiv. ~{(product.stock / stock.servings_per_container).toFixed(1)} botes)</p>
+              <p className="muted inventory-receipt-note">
+                {stock.servings_per_container} scoops/bote (equiv. ~{(product.stock / stock.servings_per_container).toFixed(1)} botes)
+              </p>
             )}
           </>
         ) : (
-          <p className="muted">Selecciona un producto para ver su contexto.</p>
+          <p className="muted inventory-receipt-empty">Selecciona un producto en el catálogo para ver su contexto.</p>
         )}
-
-        <div style={{ display: 'flex', gap: '8px', marginTop: '1rem', marginBottom: '0.5rem' }}>
-          <Button type="button" variant={kind === 'restock' ? 'primary' : 'secondary'} onClick={() => props.onKindChange('restock')} aria-pressed={kind === 'restock'}>
-            Recepción
-          </Button>
-          <Button type="button" variant={kind === 'waste' ? 'primary' : 'secondary'} onClick={() => props.onKindChange('waste')} aria-pressed={kind === 'waste'}>
-            Merma
-          </Button>
-        </div>
 
         {isScoop && kind === 'restock' && stock?.container_product_id && (
-          <Button type="button" disabled={isSubmitting} onClick={props.onOpenContainer}>+1 bote (+{stock.servings_per_container} scoops)</Button>
+          <div className="inventory-receipt-actions">
+            <Button type="button" variant="secondary" disabled={isSubmitting} onClick={props.onOpenContainer}>+1 bote (+{stock.servings_per_container} scoops)</Button>
+          </div>
         )}
         {isScoop && kind === 'waste' && (
-          <Button type="button" disabled={isSubmitting || !product?.stock} onClick={props.onEmptyScoops}>Vaciar / ajustar resto</Button>
+          <div className="inventory-receipt-actions">
+            <Button type="button" variant="secondary" disabled={isSubmitting || !product?.stock} onClick={props.onEmptyScoops}>Vaciar / ajustar resto</Button>
+          </div>
         )}
 
         {kind === 'waste' && (
-          <div className="field" style={{ marginBottom: '0.75rem' }}>
+          <div className="field">
             <label htmlFor="waste-reason-input">Motivo de merma *</label>
             <input
               id="waste-reason-input"
@@ -98,20 +107,23 @@ export function InventoryReceiptPanel(props: InventoryReceiptPanelProps) {
           </div>
         )}
 
-        {error && (
-          <p className="field-error" role="alert" style={{ marginTop: '0.5rem' }}>{error}</p>
-        )}
-        {success && <Notice>{success}</Notice>}
+        {error && <p className="field-error" role="alert">{error}</p>}
+        {success && <Notice tone="success">{success}</Notice>}
 
         <div className="inventory-receipt-actions">
           <Button
-            variant="secondary"
             disabled={isSubmitting || !product || quantity <= 0 || (kind === 'waste' && !wasteReason.trim())}
             onClick={props.onConfirm}
           >
             {kind === 'waste' ? 'Confirmar merma' : 'Confirmar recepción'}
           </Button>
         </div>
+
+        {props.children && (
+          <div className="inventory-receipt-extra" hidden={kind !== 'restock'}>
+            {props.children}
+          </div>
+        )}
       </Panel>
     </aside>
   );

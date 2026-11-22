@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createInventoryPurchase, InventoryApiError, type AuthenticatedRequest, type InventoryPurchaseInput } from '../../../api/inventoryApi';
 import { listCashRegisters, type CashRegisterDTO } from '../../../api/shiftsApi';
 import { formatMoney, parseMoney } from '../../../shared/formatters/money';
+import { Button } from '../../../shared/ui';
 
 interface PurchaseProduct { id: string; name: string; quantity: number }
 interface PendingPurchase { key: string; payload: InventoryPurchaseInput }
@@ -93,39 +94,56 @@ export function PurchasePanel({ request, branchId, products, onQuantityChange, o
   }
 
   const total = products.reduce((sum, product) => sum + (parseMoney(costs[product.id] ?? '') ?? 0), 0);
-  return <section aria-labelledby="purchase-heading">
-    <h3 id="purchase-heading">Compra actual</h3>
-    {!products.length && !pending && <p>Selecciona productos y cantidades en el inventario.</p>}
-    <fieldset disabled={busy || Boolean(pending) || initial.error}>
-      {products.map(product => {
-        const qty = quantities[product.id] ?? product.quantity;
-        const costMinor = parseMoney(costs[product.id] ?? '');
-        const unitCostMinor = costMinor !== null && qty > 0 ? Math.round(costMinor / qty) : null;
-        return <div className="field" key={product.id}>
-          <label htmlFor={`purchase-quantity-${product.id}`}>Cantidad de compra de {product.name}</label>
-          <input id={`purchase-quantity-${product.id}`} type="number" min="1" value={qty || ''}
-            onChange={event => {
-              const val = Number.parseInt(event.target.value, 10);
-              const next = Number.isSafeInteger(val) && val >= 0 ? val : 0;
-              setQuantities(previous => ({ ...previous, [product.id]: next }));
-              onQuantityChange?.(product.id, next);
-            }} />
-          <label htmlFor={`purchase-cost-${product.id}`}>Costo total de {product.name}</label>
-          <input id={`purchase-cost-${product.id}`} inputMode="decimal" value={costs[product.id] ?? ''}
-            onChange={event => setCosts(previous => ({ ...previous, [product.id]: event.target.value }))} />
-          <span>Cantidad: {qty}</span>
-          <span className="unit-cost-reference">Costo unitario de referencia: {unitCostMinor !== null ? formatMoney(unitCostMinor) : '—'}</span>
-        </div>;
-      })}
-      <p>Total: {formatMoney(total)}</p>
-      <label><input type="checkbox" checked={payFromDrawer} onChange={event => setPayFromDrawer(event.target.checked)} />Pagar con dinero de caja</label>
-      {payFromDrawer && <label>Caja<select value={registerId} onChange={event => setRegisterId(event.target.value)}>
-        <option value="">Selecciona una caja</option>
-        {registers.map(register => <option key={register.id} value={register.id}>{register.name}</option>)}
-      </select></label>}
+  return <section className="purchase-panel" aria-labelledby="purchase-heading">
+    <h3 id="purchase-heading">Compra con costo</h3>
+    <p className="muted purchase-panel-hint">Registra la compra a proveedor con su costo total para actualizar el costo unitario.</p>
+    {!products.length && !pending && <p className="purchase-empty">Selecciona productos y cantidades en el catálogo.</p>}
+    <fieldset className="purchase-fieldset" disabled={busy || Boolean(pending) || initial.error}>
+      {products.length > 0 && <ul className="purchase-lines">
+        {products.map(product => {
+          const qty = quantities[product.id] ?? product.quantity;
+          const costMinor = parseMoney(costs[product.id] ?? '');
+          const unitCostMinor = costMinor !== null && qty > 0 ? Math.round(costMinor / qty) : null;
+          return <li className="purchase-line" key={product.id}>
+            <strong className="purchase-line-name">{product.name}</strong>
+            <div className="purchase-line-inputs">
+              <div className="field">
+                <label htmlFor={`purchase-quantity-${product.id}`}>Cantidad</label>
+                <input id={`purchase-quantity-${product.id}`} aria-label={`Cantidad de compra de ${product.name}`} type="number" min="1" inputMode="numeric" value={qty || ''}
+                  onChange={event => {
+                    const val = Number.parseInt(event.target.value, 10);
+                    const next = Number.isSafeInteger(val) && val >= 0 ? val : 0;
+                    setQuantities(previous => ({ ...previous, [product.id]: next }));
+                    onQuantityChange?.(product.id, next);
+                  }} />
+              </div>
+              <div className="field">
+                <label htmlFor={`purchase-cost-${product.id}`}>Costo total</label>
+                <input id={`purchase-cost-${product.id}`} aria-label={`Costo total de ${product.name}`} inputMode="decimal" placeholder="$0.00" value={costs[product.id] ?? ''}
+                  onChange={event => setCosts(previous => ({ ...previous, [product.id]: event.target.value }))} />
+              </div>
+            </div>
+            <span className="unit-cost-reference muted">Costo unitario de referencia: {unitCostMinor !== null ? formatMoney(unitCostMinor) : '—'}</span>
+          </li>;
+        })}
+      </ul>}
+      <p className="purchase-total">Total: {formatMoney(total)}</p>
+      <label className="purchase-drawer-toggle">
+        <input type="checkbox" checked={payFromDrawer} onChange={event => setPayFromDrawer(event.target.checked)} />
+        Pagar con dinero de caja
+      </label>
+      {payFromDrawer && <div className="field">
+        <label htmlFor="purchase-register">Caja</label>
+        <select id="purchase-register" value={registerId} onChange={event => setRegisterId(event.target.value)}>
+          <option value="">Selecciona una caja</option>
+          {registers.map(register => <option key={register.id} value={register.id}>{register.name}</option>)}
+        </select>
+      </div>}
     </fieldset>
-    {error && <p role="alert">{error}</p>}
-    {pending ? <button type="button" disabled={busy} onClick={() => void send(pending)}>Reintentar compra pendiente</button>
-      : <button type="button" disabled={busy || initial.error || !products.length} onClick={submit}>Confirmar compra</button>}
+    {error && <p className="field-error" role="alert">{error}</p>}
+    <div className="inventory-receipt-actions">
+      {pending ? <Button type="button" disabled={busy} onClick={() => void send(pending)}>Reintentar compra pendiente</Button>
+        : <Button type="button" disabled={busy || initial.error || !products.length} onClick={submit}>Confirmar compra</Button>}
+    </div>
   </section>;
 }

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Button, Panel, SkeletonTable } from '@/shared/ui';
 import { DevicePairingModal } from '@/features/staff/DevicePairingModal';
 import { branchPayrollDate, type PayrollItem } from '@/api/payrollApi';
@@ -44,6 +44,11 @@ export function ApiStaffManagement() {
   const deviceAccount = deviceProfile?.staff_user_id
     ? accounts.find(account => account.id === deviceProfile.staff_user_id && account.linked_profile_id === deviceProfile.id)
     : undefined;
+
+  // With a single branch there is nothing to choose; open its roster directly.
+  useEffect(() => {
+    if (!branchId && branches.length === 1) setBranchId(branches[0].id);
+  }, [branchId, branches]);
 
   function selectBranch(nextBranchId: string) {
     setBranchId(nextBranchId);

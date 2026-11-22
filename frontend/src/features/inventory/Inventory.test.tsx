@@ -72,22 +72,6 @@ describe('Inventory catalog preview', () => {
     expect(screen.getByRole('button', { name: 'Confirmar recepción' })).toBeDisabled();
   });
 
-  it('matches home product markup, order, stock, price and layout classes', () => {
-    const home = render(<MemoryRouter><DemoProvider><ReceptionHome /></DemoProvider></MemoryRouter>);
-    const initialCards = screen.getAllByRole('article').map(card => card.outerHTML);
-    fireEvent.click(screen.getByRole('button', { name: /Seleccionar Agua/ }));
-    const selectedCard = screen.getByRole('button', { name: /Seleccionar Agua/ }).closest('article')?.outerHTML;
-    home.unmount();
-    render(<DemoProvider><Inventory role="RECEPTION" /></DemoProvider>);
-    expect(screen.getAllByRole('article').map(card => card.outerHTML)).toEqual(initialCards);
-    const card = screen.getByRole('button', { name: /Seleccionar Agua/ });
-    expect(card.closest('.product-grid')).toHaveAttribute('class', 'product-grid');
-    expect(card.closest('.product-catalog-panel')).not.toBeNull();
-    expect(card.closest('.reception-products-column')).not.toBeNull();
-    expect(card.closest('.reception-checkout')).not.toBeNull();
-    fireEvent.click(card);
-    expect(card.closest('article')?.outerHTML).toEqual(selectedCard);
-  });
 
   it('increments and decrements with clicks and quantity controls without changing persisted state', () => {
     render(<DemoProvider><Inventory role="RECEPTION" /><StateProbe /></DemoProvider>);

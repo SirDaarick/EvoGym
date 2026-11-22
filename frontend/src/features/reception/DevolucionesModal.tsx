@@ -12,6 +12,9 @@ import {
   type ReturnTargetType,
 } from '../../demo/returnOperations';
 import { Badge, Button, FormField, Notice, type Tone } from '../../shared/ui';
+import { useIsDarkMode } from '../../shared/theme';
+import Stepper, { Step } from '../catalog/react-bits/Stepper';
+import './CurrentPurchaseCard.css';
 import type { AuthenticatedRequest } from '../../api/inventoryApi';
 import {
   listEligibleProductReturns,
@@ -66,6 +69,7 @@ export function DevolucionesModal({
   registerId,
   actorId,
 }: DevolucionesModalProps) {
+  const dark = useIsDarkMode();
   const [step, setStep] = useState<1 | 2>(1);
   const [memberSearch, setMemberSearch] = useState('');
   const [selectedMemberId, setSelectedMemberId] = useState<string>(initialMemberId ?? '');
@@ -289,383 +293,226 @@ export function DevolucionesModal({
     }
   }
 
+  const refundMethodLabel = refundMethod === 'card' ? 'Tarjeta (reverso en terminal)' : 'Efectivo de caja';
+
   return (
     <div
       className="staff-modal-overlay"
       role="dialog"
       aria-modal="true"
       aria-labelledby="modal-devoluciones-title"
+      onClick={e => {
+        if (e.target === e.currentTarget && !submitting) onClose();
+      }}
     >
-      <div
-        className="staff-modal-card devoluciones-modal-card"
-        style={{
-          maxWidth: '460px',
-          width: '95vw',
-          padding: '20px',
-          boxSizing: 'border-box',
-        }}
-      >
-        {/* Header with Title and Minimalist Stepper */}
-        <div style={{ width: '100%', marginBottom: '14px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-            <h2 id="modal-devoluciones-title" style={{ margin: 0, fontSize: '18px', fontWeight: 700 }}>
-              Registrar devolución
-            </h2>
+      <div className="staff-modal-card devoluciones-modal-card">
+        <div className="guantes-modal-header">
+          <div className="guantes-modal-title-group">
+            <h2 id="modal-devoluciones-title">Registrar devolución</h2>
+            <p className="muted">Reembolsa una compra del día de un socio</p>
+          </div>
+          <div className="guantes-modal-header-actions">
+            {selectedItem && (
+              <output className="cart-total-badge" aria-label="Monto a reembolsar">
+                {formatMoney(selectedItem.amountMinor)} MXN
+              </output>
+            )}
             <button
               type="button"
+              className="guantes-close-btn"
               onClick={onClose}
+              disabled={submitting}
               aria-label="Cerrar modal"
-              style={{
-                background: 'none',
-                border: 'none',
-                fontSize: '18px',
-                cursor: 'pointer',
-                color: 'var(--color-muted)',
-                lineHeight: 1,
-                padding: '4px',
-              }}
             >
               ✕
             </button>
           </div>
-
-          {/* Stepper Bar */}
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: '1fr 1fr',
-              gap: '6px',
-              padding: '4px',
-              background: 'var(--color-canvas, #f3f4f6)',
-              border: '1px solid var(--color-divider)',
-              borderRadius: '10px',
-            }}
-          >
-            <button
-              type="button"
-              onClick={() => setStep(1)}
-              style={{
-                padding: '6px 10px',
-                borderRadius: '8px',
-                border: 'none',
-                fontSize: '12px',
-                fontWeight: step === 1 ? 700 : 500,
-                background: step === 1 ? 'var(--color-primary, #FC6C06)' : 'transparent',
-                color: step === 1 ? '#FFFFFF' : 'var(--color-muted)',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '6px',
-                transition: 'all 140ms ease',
-              }}
-            >
-              <span>1. Selección</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                if (selectedItem) setStep(2);
-              }}
-              disabled={!selectedItem}
-              style={{
-                padding: '6px 10px',
-                borderRadius: '8px',
-                border: 'none',
-                fontSize: '12px',
-                fontWeight: step === 2 ? 700 : 500,
-                background: step === 2 ? '#dc2626' : 'transparent',
-                color: step === 2 ? '#FFFFFF' : 'var(--color-muted)',
-                cursor: selectedItem ? 'pointer' : 'not-allowed',
-                opacity: !selectedItem ? 0.5 : 1,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '6px',
-                transition: 'all 140ms ease',
-              }}
-            >
-              <span>2. Regreso del dinero</span>
-            </button>
-          </div>
         </div>
 
-        <form noValidate onSubmit={handleSubmit} style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '14px' }}>
-          {/* STEP 1: Select Client and Item */}
+        <Stepper
+          step={step}
+          onStepChange={next => {
+            if (next === 1) {
+              setErrorMessage('');
+              setStep(1);
+            } else {
+              handleProceedToStep2();
+            }
+          }}
+          indicator="numbers"
+          transition="slide"
+          frame={false}
+          showFooter={false}
+          width="100%"
+          accentColor="#FC6C06"
+          theme={dark ? 'dark' : 'light'}
+          className="cart-checkout-stepper"
+        >
+          <Step title="Selección" />
+          <Step title="Reembolso" />
+        </Stepper>
+
+        <form noValidate onSubmit={handleSubmit} className="devoluciones-form">
           {step === 1 && (
             <>
               {apiRequest
                 ? <LiveMemberPicker {...memberPicker} request={apiRequest} actorId={actorId} />
                 : <MemberAssignmentField {...memberPicker} query={memberSearch} results={displayedMembers} onQueryChange={setMemberSearch} />}
 
-              {/* Items List */}
-              <div style={{ minHeight: '160px' }}>
-                <label style={{ fontSize: '12px', fontWeight: 600, color: 'var(--color-muted)', display: 'block', marginBottom: '6px' }}>
-                  Compras o servicios disponibles a reembolsar
-                </label>
+              <div className="devoluciones-items-section">
+                <span id="devoluciones-items-label" className="op-flow-field-label">
+                  Compras disponibles para devolver
+                </span>
 
                 {!selectedMember ? (
-                  <p className="muted" style={{ fontSize: '13px', textAlign: 'center', padding: '24px 0', margin: 0 }}>
-                    Busca y selecciona un cliente para ver sus compras del día.
-                  </p>
+                  <p className="op-flow-empty">Busca y selecciona un cliente para ver sus compras del día.</p>
                 ) : eligibleItems.length === 0 ? (
-                  <div
-                    style={{
-                      padding: '20px 12px',
-                      borderRadius: '8px',
-                      border: '1px dashed var(--color-divider)',
-                      textAlign: 'center',
-                    }}
-                  >
-                    <p className="muted" style={{ fontSize: '13px', margin: 0 }}>
-                      Sin productos vendidos hoy ni compras disponibles para devolver.
-                    </p>
-                  </div>
+                  <p className="op-flow-empty">Sin productos vendidos hoy ni compras disponibles para devolver.</p>
                 ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', maxHeight: '200px', overflowY: 'auto' }}>
+                  <div className="devoluciones-items" role="radiogroup" aria-labelledby="devoluciones-items-label">
                     {eligibleItems.map(item => {
                       const isSelected = selectedTargetId === item.id;
                       return (
-                        <div
-                          key={item.id}
-                          onClick={() => handleSelectItem(item)}
-                          style={{
-                            border: isSelected ? '2px solid var(--color-primary)' : '1px solid var(--color-divider)',
-                            background: isSelected ? 'var(--color-soft)' : 'var(--color-surface)',
-                            borderRadius: '8px',
-                            padding: '8px 12px',
-                            cursor: 'pointer',
-                            display: 'flex',
-                            justifyContent: 'space-between',
-                            alignItems: 'center',
-                            transition: 'all 100ms ease',
-                          }}
-                        >
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <label key={item.id} className={`devoluciones-item${isSelected ? ' is-selected' : ''}`}>
+                          <input
+                            type="radio"
+                            name="minimalist-return-selection"
+                            checked={isSelected}
+                            onChange={() => handleSelectItem(item)}
+                            aria-label={`Seleccionar ${item.title}`}
+                          />
+                          <span className="devoluciones-item-info">
+                            <span className="devoluciones-item-title">{item.title}</span>
                             <Badge tone={TYPE_TONES[item.type] ?? 'neutral'}>
                               {TYPE_LABELS[item.type] ?? item.type}
                             </Badge>
-                            <span style={{ fontSize: '13px', fontWeight: 600 }}>{item.title}</span>
-                          </div>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                            <strong style={{ color: 'var(--color-ink)', fontSize: '13px' }}>
-                              {formatMoney(item.amountMinor)} MXN
-                            </strong>
-                            <input
-                              type="radio"
-                              name="minimalist-return-selection"
-                              checked={isSelected}
-                              onChange={() => handleSelectItem(item)}
-                              aria-label={`Seleccionar ${item.title}`}
-                            />
-                          </div>
-                        </div>
+                          </span>
+                          <strong className="devoluciones-item-amount">{formatMoney(item.amountMinor)} MXN</strong>
+                        </label>
                       );
                     })}
                   </div>
                 )}
               </div>
-
-              {errorMessage && <Notice tone="error">{errorMessage}</Notice>}
-
-              {/* Step 1 Actions */}
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '4px' }}>
-                <Button variant="secondary" type="button" onClick={onClose}>
-                  Cancelar
-                </Button>
-                <Button
-                  variant="primary"
-                  type="button"
-                  disabled={!selectedItem}
-                  onClick={handleProceedToStep2}
-                >
-                  Siguiente →
-                </Button>
-              </div>
             </>
           )}
 
-          {/* STEP 2: Money Refund, Disposition and Method */}
           {step === 2 && selectedItem && (
             <>
-              {/* Selected Item Summary Card */}
-              <div
-                style={{
-                  padding: '12px 14px',
-                  borderRadius: '10px',
-                  background: 'var(--color-canvas, #f9fafb)',
-                  border: '1px solid var(--color-divider)',
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                }}
-              >
+              <div className="devoluciones-summary">
                 <div>
-                  <div style={{ fontSize: '12px', color: 'var(--color-muted)' }}>Ítem a devolver:</div>
-                  <strong style={{ fontSize: '14px' }}>{selectedItem.title}</strong>
-                  <div className="muted" style={{ fontSize: '11px', marginTop: '2px' }}>
+                  <span className="devoluciones-summary-label">Ítem a devolver</span>
+                  <strong>{selectedItem.title}</strong>
+                  <span className="muted devoluciones-summary-note">
                     {selectedItem.type === 'product' && (disposition === 'restock' ? 'Reintegra stock (+unidades).' : 'No reintegra stock (marcado como merma).')}
                     {selectedItem.type === 'supplement' && 'Reintegra porciones a inventario.'}
                     {selectedItem.type === 'membership' && 'Cancela vigencia de membresía.'}
                     {selectedItem.type === 'locker' && 'Libera casillero inmediatamente.'}
                     {selectedItem.type === 'glove' && 'Libera guantes inmediatamente.'}
-                  </div>
+                  </span>
                 </div>
-                <div style={{ textAlign: 'right' }}>
-                  <div style={{ fontSize: '11px', color: '#dc2626', fontWeight: 600 }}>Reembolso:</div>
-                  <strong style={{ fontSize: '17px', color: '#dc2626' }}>
-                    {formatMoney(selectedItem.amountMinor)} MXN
-                  </strong>
-                </div>
+                {selectedMember && (
+                  <span className="devoluciones-summary-member">
+                    Socio: <strong>{selectedMember.name}</strong>
+                  </span>
+                )}
               </div>
 
-              {/* Disposition Toggle (only for products) */}
               {selectedItem.type === 'product' && (
                 <div>
-                  <label style={{ fontSize: '12px', fontWeight: 600, display: 'block', marginBottom: '6px' }}>
-                    Destino del producto *
-                  </label>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                  <span id="devoluciones-disposition-label" className="op-flow-field-label">Destino del producto *</span>
+                  <div className="devoluciones-tiles" role="radiogroup" aria-labelledby="devoluciones-disposition-label">
                     <button
                       type="button"
+                      role="radio"
+                      aria-checked={disposition === 'restock'}
+                      className={`devoluciones-tile${disposition === 'restock' ? ' is-selected' : ''}`}
                       onClick={() => setDisposition('restock')}
-                      style={{
-                        padding: '10px',
-                        borderRadius: '8px',
-                        border: disposition === 'restock' ? '2px solid var(--color-primary, #FC6C06)' : '1px solid var(--color-divider)',
-                        background: disposition === 'restock' ? 'var(--color-soft)' : 'var(--color-surface)',
-                        cursor: 'pointer',
-                        fontWeight: disposition === 'restock' ? 700 : 500,
-                        fontSize: '13px',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: '6px',
-                      }}
                     >
-                      <span>🔄 Regresar a inventario</span>
+                      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <polyline points="1 4 1 10 7 10" />
+                        <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10" />
+                      </svg>
+                      <span>Regresar a inventario</span>
                     </button>
                     <button
                       type="button"
+                      role="radio"
+                      aria-checked={disposition === 'waste'}
+                      className={`devoluciones-tile is-danger${disposition === 'waste' ? ' is-selected' : ''}`}
                       onClick={() => setDisposition('waste')}
-                      style={{
-                        padding: '10px',
-                        borderRadius: '8px',
-                        border: disposition === 'waste' ? '2px solid #dc2626' : '1px solid var(--color-divider)',
-                        background: disposition === 'waste' ? 'rgba(220, 38, 38, 0.08)' : 'var(--color-surface)',
-                        cursor: 'pointer',
-                        fontWeight: disposition === 'waste' ? 700 : 500,
-                        fontSize: '13px',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: '6px',
-                      }}
                     >
-                      <span>🗑️ Marcar como merma</span>
+                      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+                      </svg>
+                      <span>Marcar como merma</span>
                     </button>
                   </div>
                 </div>
               )}
 
-              {/* Refund Method Toggle */}
-              <div>
-                <label style={{ fontSize: '12px', fontWeight: 600, display: 'block', marginBottom: '6px' }}>
-                  Método de reembolso al cliente *
-                </label>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
-                  <button
-                    type="button"
-                    disabled
-                    aria-disabled="true"
-                    title="El reembolso usa el metodo del pago original"
-                    style={{
-                      padding: '10px',
-                      borderRadius: '8px',
-                      border: refundMethod === 'cash' ? '2px solid #FC6C06' : '1px solid var(--color-divider)',
-                      background: refundMethod === 'cash' ? 'var(--color-soft)' : 'var(--color-surface)',
-                      cursor: 'pointer',
-                      fontWeight: refundMethod === 'cash' ? 700 : 500,
-                      fontSize: '13px',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: '6px',
-                    }}
-                  >
-                    <span>💵 Efectivo (Caja)</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled
-                    aria-disabled="true"
-                    title="El reembolso usa el metodo del pago original"
-                    style={{
-                      padding: '10px',
-                      borderRadius: '8px',
-                      border: refundMethod === 'card' ? '2px solid #2455A4' : '1px solid var(--color-divider)',
-                      background: refundMethod === 'card' ? 'rgba(36, 85, 164, 0.08)' : 'var(--color-surface)',
-                      cursor: 'pointer',
-                      fontWeight: refundMethod === 'card' ? 700 : 500,
-                      fontSize: '13px',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: '6px',
-                    }}
-                  >
-                    <span>💳 Tarjeta (Reverso)</span>
-                  </button>
-                </div>
+              <div className="devoluciones-refund-method">
+                <span>Reembolso en</span>
+                <strong>{refundMethodLabel}</strong>
+                <span className="muted">Se usa el método del pago original.</span>
               </div>
 
-              {/* Reason Input */}
               <FormField
                 id="devolucion-reason-input"
                 error={reasonError}
-                label={<span style={{ fontSize: '12px', fontWeight: 600 }}>Motivo de la devolución *</span>}
+                label="Motivo de la devolución *"
               >
                 <input
                   type="text"
                   placeholder="Ej. Producto dañado, error de cobro, cambio..."
                   value={reason}
+                  autoFocus
                   onChange={e => {
                     setReason(e.target.value);
                     setErrorMessage('');
                     setReasonError('');
                   }}
                   required
-                  style={{
-                    width: '100%',
-                    padding: '8px 12px',
-                    fontSize: '13px',
-                    borderRadius: '8px',
-                    boxSizing: 'border-box',
-                  }}
                 />
               </FormField>
+            </>
+          )}
 
-              {errorMessage && <Notice tone="error">{errorMessage}</Notice>}
+          {errorMessage && <Notice tone="error">{errorMessage}</Notice>}
 
-              {/* Step 2 Actions */}
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '6px' }}>
-                <Button variant="secondary" type="button" onClick={() => setStep(1)}>
-                  ← Regresar
+          <div className="devoluciones-actions">
+            {step === 1 ? (
+              <>
+                <Button
+                  variant="primary"
+                  type="button"
+                  className="cart-primary-action-btn"
+                  disabled={!selectedItem}
+                  onClick={handleProceedToStep2}
+                >
+                  {selectedItem ? `Continuar · ${formatMoney(selectedItem.amountMinor)} MXN →` : 'Continuar →'}
                 </Button>
+                <Button variant="secondary" type="button" onClick={onClose}>
+                  Cancelar
+                </Button>
+              </>
+            ) : (
+              <>
                 <Button
                   variant="primary"
                   type="submit"
+                  className="cart-primary-action-btn op-danger-btn"
                   disabled={submitting}
-                  style={{
-                    background: reason.trim() && !submitting ? '#dc2626' : undefined,
-                    borderColor: reason.trim() && !submitting ? '#b91c1c' : undefined,
-                  }}
+                  aria-busy={submitting || undefined}
                 >
-                  {submitting ? 'Confirmar devolución…' : 'Confirmar devolución'}
+                  {submitting ? 'Registrando devolución…' : `Confirmar devolución · ${formatMoney(selectedItem?.amountMinor ?? 0)} MXN`}
                 </Button>
-              </div>
-            </>
-          )}
+                <Button variant="secondary" type="button" disabled={submitting} onClick={() => { setErrorMessage(''); setStep(1); }}>
+                  ← Volver a selección
+                </Button>
+              </>
+            )}
+          </div>
         </form>
       </div>
     </div>

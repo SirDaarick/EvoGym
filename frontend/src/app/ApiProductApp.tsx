@@ -1,5 +1,7 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
+import { listCashRegisters, SHIFT_CHANGED_EVENT, type ApiRequest, type CashRegisterDTO } from '../api/shiftsApi';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router';
+import { isDemoModeEnabled } from '../demo/adapter';
 import { useProductAccess } from '../features/auth/ProductAccessProvider';
 import { useAdminSession } from '../features/auth/AdminSessionProvider';
 import { MemberSearch } from '../features/members/MemberSearch';
@@ -30,6 +32,32 @@ function UnavailablePage({ title }: { title: string }) {
     <PageHeader eyebrow="API · DISPONIBILIDAD" title={title} description="Esta pantalla conserva su acceso, pero la operación todavía no está conectada a la API." />
     <Panel><EmptyState title="Función no disponible">No se ejecutaron cambios ni se cargaron datos locales. Vuelve a intentarlo cuando la integración esté habilitada.</EmptyState></Panel>
   </>;
+}
+
+function ShiftHeaderButton({ role, request }: { role: Role; request: ApiRequest }) {
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const [registers, setRegisters] = useState<CashRegisterDTO[] | null>(null);
+  useEffect(() => {
+    let active = true;
+    const load = () => void listCashRegisters(request)
+      .then(rows => { if (active) setRegisters(rows.filter(row => row.status === 'active')); })
+      .catch(() => { if (active) setRegisters(null); });
+    load();
+    window.addEventListener(SHIFT_CHANGED_EVENT, load);
+    return () => { active = false; window.removeEventListener(SHIFT_CHANGED_EVENT, load); };
+  }, [request, pathname]);
+
+  const shiftsPath = rolePath(role, 'shifts');
+  if (!registers?.length) return <Button variant="secondary" onClick={() => navigate(shiftsPath)}>Turno</Button>;
+  const isOpen = registers.some(row => row.has_open_shift);
+  const label = isOpen ? 'Caja abierta · Cerrar turno' : 'Caja cerrada · Abrir turno';
+  // With several registers the user must pick one on the shifts page before acting.
+  const target = registers.length === 1 ? `${shiftsPath}?action=${isOpen ? 'close' : 'open'}` : shiftsPath;
+  return <Button variant="secondary" className={`header-action-control header-shift-control ${isOpen ? 'is-shift-open' : 'is-shift-closed'}`}
+    aria-label={label} title={label} onClick={() => navigate(target)}>
+    <span className="header-shift-dot" aria-hidden="true" /><span>{isOpen ? 'Caja abierta' : 'Caja cerrada'}</span>
+  </Button>;
 }
 
 const pageTitles: Record<string, string> = {
@@ -77,9 +105,10 @@ export function ApiProductApp() {
   if (isOwner) items.push({ label: 'Permisos', to: '/owner/permissions', icon: 'components' });
 
   const shellItems: ProductNavigationItem[] = items.map(item => item);
-  const sidebarBottomItems: ProductNavigationItem[] = [
-    { label: 'Sistema de componentes', to: '/components', icon: 'components' },
-  ];
+  // The component catalog is a demo showcase; hide it unless demo mode is enabled.
+  const sidebarBottomItems: ProductNavigationItem[] = isDemoModeEnabled()
+    ? [{ label: 'Sistema de componentes', to: '/components', icon: 'components' }]
+    : [];
 
   async function signOut() {
     try {
@@ -105,9 +134,9 @@ export function ApiProductApp() {
     }
   }
   const appSidebarItems = [
-    { label: 'Cambiar perfil', icon: 'profile' as const, onClick: () => void switchProfile() },
-    { label: 'Cerrar sesión', icon: 'profile' as const, onClick: () => void signOut() },
-    sidebarBottomItems[0],
+    { label: 'Cambiar perfil', icon: 'switch' as const, onClick: () => void switchProfile() },
+    { label: 'Cerrar sesión', icon: 'logout' as const, onClick: () => void signOut() },
+    ...sidebarBottomItems,
   ];
 
   const pathname = location.pathname;
@@ -166,7 +195,7 @@ export function ApiProductApp() {
     headerActionsBeforeTheme={<>
       <OfflineStatusBadge />
       {role === 'RECEPTION' && <PendingCheckInLog />}
-      <Button variant="secondary" onClick={() => navigate(rolePath(role, 'shifts'))}>Turno</Button>
+      <ShiftHeaderButton role={role} request={apiRequest} />
     </>}
     headerActionsAfterTheme={isPhoneEmployee ? <>
       <Button variant="secondary" disabled={access.loading} onClick={() => void unlinkDevice()}>Desvincular este dispositivo</Button>

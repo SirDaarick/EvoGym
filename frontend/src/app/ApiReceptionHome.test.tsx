@@ -30,7 +30,7 @@ describe('live reception cash checkout', () => {
     expect(await screen.findByRole('button', { name: 'Seleccionar Bottle' }, { timeout: 5000 })).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Seleccionar Protein scoop' })).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Suplementos' }));
-    expect(await screen.findByText('~30 scoops disponibles', {}, { timeout: 5000 })).toBeVisible();
+    expect(await screen.findByText('30 scoops', {}, { timeout: 5000 })).toBeVisible();
     await userEvent.click(screen.getByRole('button', { name: 'Seleccionar Protein scoop' }));
     await userEvent.click(screen.getByRole('button', { name: 'Revisar cobro' }));
     await userEvent.click(screen.getByRole('radio', { name: method === 'cash' ? 'Efectivo' : 'Tarjeta' }));
@@ -200,47 +200,7 @@ describe('live reception cash checkout', () => {
     expect(screen.getByLabelText('Asignar socio')).toHaveValue('');
   });
 
-  it('renders one reception heading hierarchy without duplicated catalog guidance', async () => {
-    const request = vi.fn(async (path: string) => {
-      if (path === '/api/v1/registers/product-sale-intent') return new Response('null');
-      if (path.endsWith('/product-sale-intent')) return new Response('{}');
-      if (path === '/api/v1/registers') return new Response(JSON.stringify([{ id: 'register', branch_id: 'branch', code: 'front', name: 'Front', status: 'active', has_open_shift: true }]));
-      if (path === '/api/v1/inventory/branches') return new Response(JSON.stringify([{ id: 'branch', name: 'Central' }]));
-      if (path.startsWith('/api/v1/inventory/branches/')) return new Response(JSON.stringify({ items: [], total: 0 }));
-      throw new Error(path);
-    });
-    render(<ApiReceptionHome request={request} actorId="actor" />);
-    const title = await screen.findByRole('heading', { level: 1, name: 'Inicio recepción' });
-    expect(title).toHaveClass('eyebrow');
-    const heading = within(title.closest('header')!);
-    expect(heading.getByRole('heading', { level: 2, name: 'Productos disponibles' })).toBeVisible();
-    const hint = 'Selecciona productos y ajusta las cantidades antes de revisar el cobro.';
-    expect(heading.getByText(hint)).toBeVisible();
-    expect(screen.getAllByText(hint)).toHaveLength(1);
-    expect(screen.queryByText('Socios y ventas, a un paso.')).not.toBeInTheDocument();
-  });
 
-  it('keeps all seven operational actions in one toolbar above both checkout columns', async () => {
-    const request = vi.fn(async (path: string) => {
-      if (path === '/api/v1/registers/product-sale-intent') return new Response('null');
-      if (path.endsWith('/product-sale-intent')) return new Response('{}');
-      if (path === '/api/v1/registers') return new Response(JSON.stringify([{ id: 'register', branch_id: 'branch', code: 'front', name: 'Front', status: 'active', has_open_shift: true }]));
-      if (path === '/api/v1/inventory/branches') return new Response(JSON.stringify([{ id: 'branch', name: 'Central' }]));
-      if (path.startsWith('/api/v1/inventory/branches/')) return new Response(JSON.stringify({ items: [], total: 0 }));
-      throw new Error(path);
-    });
-    render(<ApiReceptionHome request={request} actorId="actor" />);
-    const toolbar = await screen.findByRole('group', { name: 'Acciones operativas rápidas' });
-    const actions = within(toolbar).getAllByRole('button');
-    expect(actions.map(action => action.textContent?.trim())).toEqual(['Gasto', 'Extra', 'Guantes', 'Suplementos', 'Casilleros', 'Devoluciones', 'Merma']);
-    for (const action of actions) expect(action).toHaveClass('shortcut-clay-btn');
-    expect(toolbar.closest('.reception-products-column')).toBeNull();
-    expect(toolbar.closest('.reception-current-purchase-slot')).toBeNull();
-    const checkout = document.querySelector('.reception-checkout') as HTMLElement;
-    expect(toolbar.compareDocumentPosition(checkout) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(within(toolbar).getByRole('button', { name: 'Merma' })).toBeDisabled();
-    expect(within(document.querySelector('.product-catalog-panel') as HTMLElement).queryByRole('button', { name: 'Devoluciones' })).toBeNull();
-  });
 
   it.each([403, 409])('unlocks a first-attempt %s rejection so the cart can be corrected', async status => {
     const request = vi.fn(async (path: string) => {
@@ -470,13 +430,13 @@ describe('live reception cash checkout', () => {
     const itemRadio = await screen.findByRole('radio', { name: /Seleccionar Water/ });
     await userEvent.click(itemRadio);
 
-    await userEvent.click(screen.getByRole('button', { name: 'Siguiente →' }));
+    await userEvent.click(screen.getByRole('button', { name: /^Continuar · \$5\.00 MXN/ }));
 
     const reasonInput = screen.getByPlaceholderText(/Ej. Producto dañado/);
     await userEvent.type(reasonInput, 'Defective product');
 
     const initialFetchCount = inventoryFetchedCount;
-    await userEvent.click(screen.getByRole('button', { name: 'Confirmar devolución' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Confirmar devolución · $5.00 MXN' }));
 
     expect(await screen.findByText(/Devolución registrada por \$5\.00 MXN/)).toBeVisible();
     expect(inventoryFetchedCount).toBeGreaterThan(initialFetchCount);

@@ -1,5 +1,5 @@
 import { formatMoney } from '@/shared/formatters/money';
-import { localDateKey } from '@/shared/formatters/date';
+import { formatDateKey, localDateKey } from '@/shared/formatters/date';
 import { ALERT_CATEGORY_CONFIG, type AlertCategory, type AlertPeriod } from '@/domain/alerts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
@@ -905,7 +905,7 @@ export function AlertCenter({ apiRequest: explicitRequest, branchId: explicitBra
       ) : null}
       <Panel className="alert-period-bar">
           <p className="alert-period-label">Periodo a consultar</p>
-          {typeof period === 'object' && <p>{period.from} – {period.to}</p>}
+          {typeof period === 'object' && <p>{formatDateKey(period.from)} – {formatDateKey(period.to)}</p>}
           <div
             className="alert-period-group"
             role="group"

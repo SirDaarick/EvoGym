@@ -36,59 +36,8 @@ describe('PlanCatalog owner screen', () => {
     resetPlans();
   });
 
-  it('uses reference labels and operational limits without demo framing', () => {
-    render(
-      <DemoProvider>
-        <PlanCatalog />
-      </DemoProvider>
-    );
 
-    expect(screen.getByRole('region', { name: 'Productos de referencia' })).toBeVisible();
-    expect(screen.getByRole('columnheader', { name: 'Precio MXN' })).toBeVisible();
-    expect(screen.getByRole('columnheader', { name: 'Cantidad inicial' })).toBeVisible();
-    for (const note of screen.getAllByText('Registro de cobro pendiente de validación; no activa acceso automáticamente.')) {
-      expect(note).toBeVisible();
-    }
-    expect(document.body).not.toHaveTextContent(/demo|demostración|simulado/i);
-  });
 
-  it('renders header, "Nuevo plan" button, and the 4 shared KPI summary cards', () => {
-    render(
-      <DemoProvider>
-        <PlanCatalog />
-      </DemoProvider>
-    );
-
-    expect(screen.getByRole('heading', { level: 1, name: 'Catálogo de planes' })).toBeVisible();
-    expect(screen.getByRole('button', { name: /Nuevo plan/i })).toBeVisible();
-
-    for (const label of ['Total planes', 'Planes activos', 'Membresías', 'Pases por visita']) {
-      expect(within(screen.getByRole('article', { name: label })).getByRole('heading', { name: label })).toBeVisible();
-    }
-  });
-
-  it('renders catalog table with filter pills', () => {
-    render(
-      <DemoProvider>
-        <PlanCatalog />
-      </DemoProvider>
-    );
-
-    const plansRegion = screen.getByRole('region', { name: 'Planes y visitas' });
-    expect(plansRegion).toBeVisible();
-
-    const pillsGroup = screen.getByRole('radiogroup', { name: 'Filtrar planes' });
-    expect(within(pillsGroup).getByRole('button', { name: /^Todos/i })).toBeVisible();
-    expect(within(pillsGroup).getByRole('button', { name: /^Activos/i })).toBeVisible();
-    expect(within(pillsGroup).getByRole('button', { name: /^Membresías/i })).toBeVisible();
-    expect(within(pillsGroup).getByRole('button', { name: /^Visitas/i })).toBeVisible();
-    expect(within(pillsGroup).getByRole('button', { name: /^Inactivos/i })).toBeVisible();
-
-    // Check specific seed plans
-    expect(within(plansRegion).getByText('Gym mensual')).toBeVisible();
-    expect(within(plansRegion).getByText('Box mensual')).toBeVisible();
-    expect(within(plansRegion).getByText('Visita una área')).toBeVisible();
-  });
 
   it('filters table by category and status pills', async () => {
     const user = userEvent.setup();

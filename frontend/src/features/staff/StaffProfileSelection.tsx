@@ -19,6 +19,9 @@ function SunIcon() {
 function MoonIcon() {
   return <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" /></svg>;
 }
+function PhoneIcon() {
+  return <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2.5" /><path d="M11 18h2" /></svg>;
+}
 function initials(name: string) { return name.trim().split(/\s+/).slice(0, 2).map(part => part[0] ?? '').join('').toUpperCase() || '?'; }
 
 export function StaffProfileSelection() {
@@ -174,7 +177,10 @@ export function StaffProfileSelection() {
     <>
       <main className="staff-selection-main" id="main-content" tabIndex={-1}>
         <div className="staff-selection-heading">
-          <h1>{access.principal ? 'Perfil activo' : showAdminSignIn ? 'Inicia sesión' : 'Elige tu perfil'}</h1>
+          <div className="staff-selection-title-row">
+            <h1>{access.principal ? 'Perfil activo' : showAdminSignIn ? 'Inicia sesión' : 'Elige tu perfil'}</h1>
+            {!access.principal && !pairingFlowVisible && !access.canUnlinkPairedDevice && <Button variant="secondary" className="staff-pair-icon-btn" aria-label="Vincular dispositivo con código" title="Vincular teléfono" onClick={() => { setShowPairing(true); setPairingCode(''); setPairStatus('idle'); }}><PhoneIcon /></Button>}
+          </div>
           <p className="muted">{access.principal ? `Sesión activa para ${currentName}.` : showAdminSignIn ? 'Accede con tu cuenta de administrador para continuar.' : 'Selecciona tu cuenta de personal para comenzar el turno u operaciones'}</p>
           {access.error && <p className="staff-pin-error" role="alert">{access.error}</p>}
           {admin.status === 'restoring' || access.loading ? <p role="status">Verificando acceso…</p> : null}
@@ -186,8 +192,7 @@ export function StaffProfileSelection() {
             <Button variant="primary" type="submit" disabled={submitting || !username.trim() || !password}>{submitting ? 'Ingresando…' : 'Iniciar sesión Admin'}</Button>
             <a href="/admin/recovery">¿Olvidaste tu contraseña?</a>
           </form>}
-          {!access.principal && !pairingFlowVisible && <div className="staff-login-link-container">
-            {!access.canUnlinkPairedDevice && <Button variant="secondary" className="staff-login-link" onClick={() => { setShowPairing(true); setPairingCode(''); setPairStatus('idle'); }}>Vincular dispositivo con código</Button>}
+          {!access.principal && !pairingFlowVisible && (access.canUnlinkPairedDevice || isDemoModeEnabled()) && <div className="staff-login-link-container">
             {access.canUnlinkPairedDevice && <Button variant="secondary" className="staff-login-link" disabled={submitting || access.loading} onClick={() => {
               if (window.confirm('Desvincular este dispositivo? Para volver a entrar, un Admin tendrá que generar un nuevo código de vinculación.')) {
                 void access.unlinkPairedDevice().catch(() => undefined);

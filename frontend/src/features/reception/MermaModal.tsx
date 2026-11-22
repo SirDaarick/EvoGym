@@ -268,20 +268,31 @@ export function MermaModal(props: MermaModalProps) {
   const footer =
     step === 1 ? (
       <>
-        <Button variant="secondary" type="button" onClick={onClose}>
-          Cancelar
-        </Button>
         <Button
           variant="primary"
           type="button"
+          className="merma-primary-action"
           disabled={draftItems.length === 0 || Boolean(stockExceededItem)}
           onClick={handleContinue}
         >
           Continuar
         </Button>
+        <Button variant="secondary" type="button" onClick={onClose}>
+          Cancelar
+        </Button>
       </>
     ) : (
       <>
+        <Button
+          variant="primary"
+          type="button"
+          className="ui-dialog__confirm--danger merma-primary-action"
+          disabled={submitting || draftItems.length === 0 || Boolean(stockExceededItem)}
+          aria-busy={submitting || undefined}
+          onClick={() => void submitWaste()}
+        >
+          {submitting ? 'Registrando…' : 'Confirmar merma'}
+        </Button>
         <Button
           variant="secondary"
           type="button"
@@ -296,16 +307,6 @@ export function MermaModal(props: MermaModalProps) {
         </Button>
         <Button variant="secondary" type="button" disabled={submitting} onClick={onClose}>
           Cancelar
-        </Button>
-        <Button
-          variant="primary"
-          type="button"
-          className="ui-dialog__confirm--danger"
-          disabled={submitting || draftItems.length === 0 || Boolean(stockExceededItem)}
-          aria-busy={submitting || undefined}
-          onClick={() => void submitWaste()}
-        >
-          {submitting ? 'Registrando…' : 'Confirmar merma'}
         </Button>
       </>
     );

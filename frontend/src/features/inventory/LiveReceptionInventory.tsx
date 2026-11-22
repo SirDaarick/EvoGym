@@ -1,13 +1,13 @@
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { PageHeader, SkeletonProductGrid } from '../../shared/ui';
+import { EmptyState, Notice, SkeletonProductGrid } from '../../shared/ui';
 import { ProductCard } from '../reception/ProductCard';
 import { MobileDetailPanel } from '../../shared/MobileDetailPanel';
 import type { AuthenticatedRequest } from '../../api/inventoryApi';
 import { useReceptionInventory } from './hooks/useReceptionInventory';
 import { useStockMovement } from './hooks/useStockMovement';
 import { useContainerOpening } from './hooks/useContainerOpening';
-import { InventoryCatalogPanel } from './components/InventoryCatalogPanel';
+import { InventoryCatalogPanel, InventoryHeading } from './components/InventoryCatalogPanel';
 import { InventoryReceiptPanel } from './components/InventoryReceiptPanel';
 import { PurchasePanel } from './components/PurchasePanel';
 import { queryKeys } from '../../api/queryKeys';
@@ -92,20 +92,18 @@ export function LiveReceptionInventory({ apiRequest }: { apiRequest: Authenticat
       ))}
     </div>
   ) : (
-    <p className="muted" role="status">No se encontraron productos.</p>
+    <div role="status"><EmptyState title="Sin resultados">No se encontraron productos.</EmptyState></div>
   );
 
   // A failed refetch must not discard data already on screen: keep the stale grid and show a non-blocking notice.
   const catalog = inv.isLoading && !inv.hasData ? <SkeletonProductGrid count={8} label="Cargando inventario..." /> : inv.loadError && !inv.hasData ? (
     <p className="field-error" role="alert">{inv.loadError}</p>
-  ) : inv.loadError && !inv.hasData ? (
-    <p className="field-error" role="alert">{inv.loadError}</p>
   ) : (
     <>
       {inv.loadError && (
-        <p className="field-error" role="alert">
-          No se pudo actualizar el inventario; se muestran los últimos datos cargados. {inv.loadError}
-        </p>
+        <Notice tone="warning">
+          <span role="alert">No se pudo actualizar el inventario; se muestran los últimos datos cargados. {inv.loadError}</span>
+        </Notice>
       )}
       {grid}
     </>
@@ -113,14 +111,15 @@ export function LiveReceptionInventory({ apiRequest }: { apiRequest: Authenticat
 
   return (
     <>
-      <PageHeader
+      <InventoryHeading
         eyebrow="INVENTARIO · RECEPCIÓN"
-        title="Inventario"
-        description="Busca productos y registra movimientos físicos de inventario en tiempo real verificados por la API."
+        description="Selecciona productos y ajusta las cantidades para registrar recepciones, mermas o compras."
+        search={inv.search}
+        onSearchChange={inv.setSearch}
       />
       <div className="reception-checkout">
-        <InventoryCatalogPanel search={inv.search} onSearchChange={inv.setSearch}>{catalog}</InventoryCatalogPanel>
-        <MobileDetailPanel title="Vista previa de recepción" triggerLabel="Ver vista previa" className="inventory-receipt-slot">
+        <InventoryCatalogPanel>{catalog}</InventoryCatalogPanel>
+        <MobileDetailPanel title="Operación de inventario" triggerLabel="Ver operación" className="inventory-receipt-slot">
           <InventoryReceiptPanel
             product={selectedProduct}
             stock={selectedStock}
@@ -140,7 +139,7 @@ export function LiveReceptionInventory({ apiRequest }: { apiRequest: Authenticat
               setWasteReason('Ajuste por fin de bote');
             }}
             onConfirm={handleConfirmMovement}
-          />
+          >
           {branchId && <PurchasePanel
             key={branchId}
             request={apiRequest}
@@ -155,6 +154,7 @@ export function LiveReceptionInventory({ apiRequest }: { apiRequest: Authenticat
               setMovementSuccess('Compra registrada.');
             }}
           />}
+          </InventoryReceiptPanel>
         </MobileDetailPanel>
       </div>
     </>

@@ -112,7 +112,7 @@ describe('API product routes', () => {
     render(<MemoryRouter initialEntries={['/owner/shifts']}><ProductRoutes /></MemoryRouter>);
 
     expect(await screen.findByText('No hay turnos registrados para esta caja.')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Turno' })).toBeEnabled();
+    expect(await screen.findByRole('button', { name: 'Caja cerrada · Abrir turno' })).toBeEnabled();
     expect(admin.request).toHaveBeenCalledWith('/api/v1/registers', undefined);
     await waitFor(() => expect(admin.request).toHaveBeenCalledWith('/api/v1/shifts?register_id=register-1&offset=0&limit=100', undefined));
     await waitFor(() => expect(admin.request).toHaveBeenCalledWith('/api/v1/shifts/current?register_id=register-1', undefined));
@@ -260,15 +260,57 @@ describe('API product routes', () => {
     expect(screen.getByLabelText('Motivo de diferencia para Water')).toHaveValue('Caducidad');
   });
 
+  it('shows the register status in the header shift button and opens the opening flow from it', async () => {
+    vi.spyOn(HTMLDialogElement.prototype, 'showModal').mockImplementation(function (this: HTMLDialogElement) { this.open = true; });
+    const register = { id: 'register-1', branch_id: 'branch-1', code: 'front', name: 'Recepción', status: 'active', has_open_shift: false };
+    admin.request.mockImplementation(async path => {
+      if (path === '/api/v1/registers') return new Response(JSON.stringify([register]));
+      if (path.endsWith('/inventory-snapshots')) return new Response(JSON.stringify({ id: 'snapshot-1', source_state: 'initialized', items: [] }));
+      if (path.startsWith('/api/v1/shifts?')) return new Response(JSON.stringify({ items: [], total: 0, offset: 0, limit: 100 }));
+      if (path.startsWith('/api/v1/shifts/current?')) return new Response('{}', { status: 404 });
+      if (path.startsWith('/api/v1/members?')) return new Response(JSON.stringify({ items: [], total: 0, page: 1, limit: 50, pages: 0 }));
+      return new Response('{}');
+    });
+    render(withQuery(<MemoryRouter initialEntries={['/owner/members']}><ProductRoutes /></MemoryRouter>));
+    await userEvent.click(await screen.findByRole('button', { name: 'Caja cerrada · Abrir turno' }));
+    expect(await screen.findByRole('dialog', { name: 'Iniciar Nuevo Turno de Trabajo' })).toBeInTheDocument();
+  });
+
+  it('opens the closing flow from the header shift button when the register is open', async () => {
+    vi.spyOn(HTMLDialogElement.prototype, 'showModal').mockImplementation(function (this: HTMLDialogElement) { this.open = true; });
+    const register = { id: 'register-1', branch_id: 'branch-1', code: 'front', name: 'Recepción', status: 'active', has_open_shift: true };
+    const shift = {
+      id: 'shift-1', cash_register_id: register.id, opened_by: 'admin-1', opened_at: '2026-10-26T14:00:00Z', closed_at: null,
+      status: 'open', opening_cash_minor: 0, denomination_counts: [], closing_denomination_counts: [], inventory_review: null,
+      expected_cash_at_close_minor: null, current_expected_cash_minor: 0, counted_cash_minor: null, difference_minor: null, closing_notes: null,
+    };
+    admin.request.mockImplementation(async path => {
+      if (path === '/api/v1/registers') return new Response(JSON.stringify([register]));
+      if (path.startsWith('/api/v1/shifts?')) return new Response(JSON.stringify({ items: [shift], total: 1, offset: 0, limit: 100 }));
+      if (path.startsWith('/api/v1/shifts/current?') || path === '/api/v1/shifts/shift-1') return new Response(JSON.stringify(shift));
+      if (path.endsWith('/summary')) return new Response(JSON.stringify({ shift_id: shift.id, confirmed_minor: 0, confirmed_cash_minor: 0, pending_transfer_minor: 0, payment_methods: [], activities: [], payments: [], expected_cash_minor: 0 }));
+      if (path.startsWith('/api/v1/inventory/')) return new Response(JSON.stringify({ items: [], total: 0 }));
+      if (path.startsWith('/api/v1/members?')) return new Response(JSON.stringify({ items: [], total: 0, page: 1, limit: 50, pages: 0 }));
+      return new Response('{}');
+    });
+    render(withQuery(<MemoryRouter initialEntries={['/owner/members']}><ProductRoutes /></MemoryRouter>));
+    await userEvent.click(await screen.findByRole('button', { name: 'Caja abierta · Cerrar turno' }));
+    expect(await screen.findByRole('dialog', { name: 'Cerrar turno · Matutino' })).toBeInTheDocument();
+  });
+
   it('does not substitute demo rows when the API member response is empty', async () => {
-    admin.request.mockResolvedValueOnce(new Response(JSON.stringify({ items: [], total: 0, page: 1, limit: 50, pages: 0 })));
+    admin.request.mockImplementation(async path => path.startsWith('/api/v1/members?')
+      ? new Response(JSON.stringify({ items: [], total: 0, page: 1, limit: 50, pages: 0 }))
+      : new Response('{}'));
     render(withQuery(<MemoryRouter initialEntries={['/owner/members']}><ProductRoutes /></MemoryRouter>));
     await waitFor(() => expect(screen.getByText(/sin socios registrados/i)).toBeInTheDocument());
     expect(screen.queryByText(/maría/i)).not.toBeInTheDocument();
   });
 
   it('keeps the existing member screen and reports an API authorization error without demo rows', async () => {
-    admin.request.mockResolvedValueOnce(new Response('{}', { status: 403 }));
+    admin.request.mockImplementation(async path => path.startsWith('/api/v1/members?')
+      ? new Response('{}', { status: 403 })
+      : new Response('{}'));
     render(withQuery(<MemoryRouter initialEntries={['/owner/members']}><ProductRoutes /></MemoryRouter>));
     expect(await screen.findByText('No tienes autorización para consultar estos datos.')).toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: 'Buscar socio' })).toBeInTheDocument();

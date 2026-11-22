@@ -81,15 +81,17 @@ describe('Reception Modals (Suplementos, Gasto, Extra)', () => {
       expect(screen.getByRole('heading', { name: 'Registrar Gasto' })).toBeVisible();
 
       await userEvent.type(screen.getByLabelText('Concepto *'), 'Insumos de limpieza turno tarde');
-      await userEvent.type(screen.getByLabelText('Nombre *'), 'Don Chente Limpieza');
-      await userEvent.type(screen.getByLabelText('Saldo / Monto *'), '120.50');
-      await userEvent.selectOptions(screen.getByLabelText('Categoría *'), 'limpieza');
+      await userEvent.type(screen.getByLabelText('Proveedor o responsable *'), 'Don Chente Limpieza');
+      await userEvent.type(screen.getByLabelText('Monto (MXN) *'), '120.50');
+      await userEvent.click(screen.getByRole('radio', { name: 'Limpieza' }));
 
-      await userEvent.click(screen.getByRole('button', { name: 'Agregar' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Registrar gasto · $120.50 MXN' }));
 
       // SwipeToast
       expect(screen.getByText('Gasto registrado')).toBeInTheDocument();
-      // Appears in table
+      // History stays collapsed below the form until opened
+      expect(screen.queryByText('Insumos de limpieza turno tarde')).toBeNull();
+      await userEvent.click(screen.getByRole('button', { name: /Ver gastos del turno/ }));
       expect(screen.getByText('Insumos de limpieza turno tarde')).toBeVisible();
       expect(screen.getByText('Don Chente Limpieza')).toBeVisible();
     });
@@ -107,14 +109,14 @@ describe('Reception Modals (Suplementos, Gasto, Extra)', () => {
       expect(screen.getByRole('heading', { name: 'Registrar Extra' })).toBeVisible();
 
       await userEvent.type(screen.getByLabelText('Concepto *'), 'Cambio billete $500 cliente Carlos');
-      await userEvent.type(screen.getByLabelText('Nombre *'), 'Mariana López');
-      await userEvent.type(screen.getByLabelText('Saldo / Monto *'), '50');
+      await userEvent.type(screen.getByLabelText('Aportado por *'), 'Mariana López');
+      await userEvent.type(screen.getByLabelText('Monto (MXN) *'), '50');
 
-      await userEvent.click(screen.getByRole('button', { name: 'Agregar' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Registrar extra · $50.00 MXN' }));
 
       // SwipeToast
       expect(screen.getByText('Extra registrado')).toBeInTheDocument();
-      // Appears in table
+      await userEvent.click(screen.getByRole('button', { name: /Ver extras del turno/ }));
       expect(screen.getByText('Cambio billete $500 cliente Carlos')).toBeVisible();
       expect(screen.getAllByText('Mariana López').length).toBeGreaterThan(0);
     });

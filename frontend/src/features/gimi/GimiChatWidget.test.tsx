@@ -120,7 +120,7 @@ describe('GimiChatWidget', () => {
     expect(screen.getByText('¿Cuáles son las tarifas de membresía?')).toBeVisible();
 
     await waitFor(() => {
-      expect(screen.getByText(/tarifario oficial de EvoGym/i)).toBeVisible();
+      expect(screen.getByText(/lo que dice la bóveda sobre tarifas/i)).toBeVisible();
     }, { timeout: 3000 });
 
     expect(screen.getByText(/Gym Mensual:/i)).toBeVisible();

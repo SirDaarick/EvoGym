@@ -35,11 +35,11 @@ it('fixes the refund method to the original card payment and submits it', async 
   await userEvent.keyboard('{ArrowDown}{Enter}');
   expect(await screen.findByRole('combobox', { name: 'Buscar cliente' })).toHaveValue('John Doe');
   await userEvent.click(await screen.findByRole('radio', { name: /Seleccionar Water/ }));
-  await userEvent.click(screen.getByRole('button', { name: /Siguiente/ }));
+  await userEvent.click(screen.getByRole('button', { name: /^Continuar/ }));
 
-  const toggles = screen.getAllByRole('button').filter(b => /Efectivo \(Caja\)|Tarjeta \(Reverso\)/.test(b.textContent ?? ''));
-  expect(toggles).toHaveLength(2);
-  toggles.forEach(b => expect(b).toBeDisabled());
+  // The payout follows the original payment: shown as read-only info, never as a choice.
+  expect(screen.getByText('Tarjeta (reverso en terminal)')).toBeVisible();
+  expect(screen.queryByRole('button', { name: /Efectivo|Tarjeta/ })).not.toBeInTheDocument();
 
   await userEvent.type(screen.getByPlaceholderText(/Ej\. Producto/), 'Defective product');
   await userEvent.click(screen.getByRole('button', { name: /Confirmar devoluci/ }));

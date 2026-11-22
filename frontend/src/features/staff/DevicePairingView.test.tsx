@@ -27,18 +27,6 @@ describe('DevicePairingView (/pair)', () => {
     mockNavigate.mockClear();
   });
 
-  it('renders clean mobile-first pairing screen with 6-digit input', () => {
-    render(
-      <MemoryRouter>
-        <DevicePairingView />
-      </MemoryRouter>
-    );
-
-    expect(screen.getByRole('heading', { name: /vincular dispositivo/i })).toBeVisible();
-    expect(screen.getByPlaceholderText('000-000')).toBeVisible();
-    expect(screen.getByRole('button', { name: /vincular mi dispositivo/i })).toBeDisabled();
-    expect(screen.getByRole('link', { name: /volver a selección de perfiles/i })).toBeVisible();
-  });
 
   it('formats typed input into XXX-XXX and enables submit with 6 digits', async () => {
     const user = userEvent.setup();

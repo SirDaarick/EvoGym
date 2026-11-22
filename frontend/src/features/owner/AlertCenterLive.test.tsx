@@ -432,7 +432,7 @@ describe('AlertCenter live alerts integration', () => {
     </MemoryRouter>);
     expect(await screen.findByText(/Rodrigo Mendez/)).toBeVisible();
     expect((await screen.findAllByText(/Mudanza de ciudad antes de tiempo/))[0]).toBeVisible();
-    expect(screen.getByText('2026-11-10 – 2026-11-12')).toBeVisible();
+    expect(screen.getByText('10/11/2026 – 12/11/2026')).toBeVisible();
     expect(screen.getByText(/las cancelaciones de casilleros.*no se limitan a estas fechas/)).toBeVisible();
     const urls = request.mock.calls.map(([path]) => new URL(path, 'http://test'));
     const rentals = urls.find(url => url.pathname.endsWith('/rentals/alerts'));

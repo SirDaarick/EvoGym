@@ -1,5 +1,5 @@
 import { formatMoney } from '@/shared/formatters/money';
-import { localDateKey } from '@/shared/formatters/date';
+import { formatDateKey, localDateKey } from '@/shared/formatters/date';
 import { validPeriod, type ReportingPeriod } from '@/domain/reporting';
 import type { AlertPeriod } from '@/domain/alerts';
 import { useMemo, useState } from 'react';
@@ -277,7 +277,7 @@ export function OverviewView({ period, setPeriod, summary, attendance, memberAna
               <p className="muted">Sin fondo inicial ni transferencias pendientes. No representa utilidad.</p>
               <TableRegion label="Cobros por método">
                 <table>
-                  <caption>{period.from} a {period.to} · MXN</caption>
+                  <caption>{formatDateKey(period.from)} a {formatDateKey(period.to)} · MXN</caption>
                   <thead>
                     <tr>
                       <th scope="col">Método</th>
@@ -524,7 +524,7 @@ export function OverviewView({ period, setPeriod, summary, attendance, memberAna
               <div className="overview-card-header"><h2>Equipo y nómina</h2></div>
               <div className="overview-kpi-highlight"><p className="text-3xl font-bold">{formatMoney(live.payrollMinor)} MXN</p><p className="muted">Nómina semanal estimada</p></div>
               <div className="overview-stats-row">
-                <div className="overview-stat-box"><span className="overview-stat-label">Próximo pago</span><span className="overview-stat-value">{live.payday} ({live.daysUntilPayday} días)</span></div>
+                <div className="overview-stat-box"><span className="overview-stat-label">Próximo pago</span><span className="overview-stat-value">{formatDateKey(live.payday)} ({live.daysUntilPayday} días)</span></div>
                 <div className="overview-stat-box"><span className="overview-stat-label">Staff en turno</span><span className="overview-stat-value">{live.onDuty}</span></div>
                 <div className="overview-stat-box"><span className="overview-stat-label">Ausencias</span><span className="overview-stat-value">{live.absent}</span></div>
               </div>

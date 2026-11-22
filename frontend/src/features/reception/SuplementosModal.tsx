@@ -25,9 +25,15 @@ export function SuplementosModal(props: SuplementosModalProps) {
   const supplements = stock.filter(item => item.unit === 'scoop' && item.is_active && item.initialized);
   return <div className="staff-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="live-supplements-title" onClick={event => { if (event.target === event.currentTarget && !disabled) props.onClose(); }}>
     <div className="staff-modal-card suplementos-modal-card">
-      <div className="guantes-modal-header"><div><h2 id="live-supplements-title">Suplementos</h2><p className="muted">Venta por porción</p></div><button type="button" aria-label="Cerrar modal de suplementos" disabled={disabled} onClick={props.onClose}>✕</button></div>
+      <div className="guantes-modal-header">
+        <div className="guantes-modal-title-group"><h2 id="live-supplements-title">Suplementos</h2><p className="muted">Venta de suplementos por porción (scoop)</p></div>
+        <button type="button" className="guantes-close-btn" aria-label="Cerrar modal de suplementos" disabled={disabled} onClick={props.onClose}>✕</button>
+      </div>
       <div className="guantes-modal-body"><div className="suplementos-grid-container" role="group" aria-label="Catálogo de suplementos">
-        {supplements.length ? supplements.map(item => <div key={item.product_id}><ProductCard product={{ id: item.product_id, name: item.name, priceMinor: item.price_minor }} stock={item.quantity ?? 0} quantity={quantities[item.product_id] ?? 0} disabled={disabled} onQuantityChange={quantity => onQuantityChange(item.product_id, quantity)} /><p>~{item.quantity ?? 0} scoops disponibles</p></div>) : <p>No hay suplementos disponibles.</p>}
+        {supplements.length ? supplements.map(item => {
+          const scoops = item.quantity ?? 0;
+          return <ProductCard key={item.product_id} product={{ id: item.product_id, name: item.name, priceMinor: item.price_minor }} stock={scoops} stockLabel={scoops > 0 ? `${scoops} scoops` : 'Agotado'} stockLowThreshold={5} priceSuffix=" / scoop" quantity={quantities[item.product_id] ?? 0} disabled={disabled} onQuantityChange={quantity => onQuantityChange(item.product_id, quantity)} />;
+        }) : <p className="op-flow-empty">No hay suplementos disponibles.</p>}
       </div>{checkout}</div>
     </div>
   </div>;
@@ -249,7 +255,7 @@ function DemoSuplementosModal({ isOpen, onClose }: SuplementosModalProps) {
           <div className="guantes-sidebar-column">
             <CurrentPurchaseCard
               className="current-purchase-card--modal"
-              title="Venta de suplementos"
+              title="Compra actual"
               totalMinor={totalMinor}
               step1Title="Carrito"
               step2Title="Cobro"
@@ -261,7 +267,6 @@ function DemoSuplementosModal({ isOpen, onClose }: SuplementosModalProps) {
             >
               {/* Step 1: Member Assignment */}
               <div className="modal-cart-section">
-                <h3 className="modal-cart-section-title">Asignar cliente</h3>
                 {!assignedMember ? (
                   <MemberAssignmentField
                     member={null}
@@ -298,7 +303,7 @@ function DemoSuplementosModal({ isOpen, onClose }: SuplementosModalProps) {
               </div>
 
               {/* Step 1: Items in cart */}
-              <div className="cart-items-section" style={{ marginTop: '12px' }}>
+              <div className="cart-items-section">
                 {!lines.length ? (
                   <p className="cart-empty-msg">Sin suplementos en el carrito.</p>
                 ) : (

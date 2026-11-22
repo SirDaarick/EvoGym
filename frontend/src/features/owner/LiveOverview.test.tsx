@@ -85,7 +85,7 @@ describe('live overview branch selector', () => {
       expect(await screen.findByRole('option', { name: 'Norte' })).toBeInTheDocument();
       expect(screen.getByRole('combobox', { name: 'Sucursal' })).toHaveValue('b2');
     } else {
-      expect(screen.getByText('2026-10-01 – 2026-10-03')).toBeVisible();
+      expect(screen.getByText('01/10/2026 – 03/10/2026')).toBeVisible();
       expect(screen.getByText(/Seguridad se consulta sin los filtros de sucursal y fecha/)).toBeVisible();
       await waitFor(() => expect(request.mock.calls.map(([path]) => new URL(path, 'http://test')).filter(url =>
         url.pathname === '/api/v1/owner/overview' && url.searchParams.get('from') === '2026-10-01'
@@ -137,7 +137,7 @@ describe('live overview branch selector', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Guardar capacidad' }));
     expect(await screen.findByText('5% aforo')).toBeVisible();
     expect(capacity).toEqual({ branch: 50, b2: 20 });
-    expect(screen.getByText('2026-10-01 – 2026-10-03')).toBeVisible();
+    expect(screen.getByText('01/10/2026 – 03/10/2026')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Filtrar hoy' }));
     await waitFor(() => expect(request.mock.calls.some(([path]) =>
       /\/owner\/attendance\?from=(\d{4}-\d{2}-\d{2})&to=\1&branch_id=b2$/.test(path))).toBe(true));

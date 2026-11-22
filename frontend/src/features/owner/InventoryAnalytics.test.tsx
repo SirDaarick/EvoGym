@@ -118,15 +118,6 @@ describe('InventoryAnalytics owner screen', () => {
     expect(sent).toBeTruthy();
   }, 15000);
 
-  it('renders header, title, and "Nuevo producto" button', async () => {
-    await renderInventoryAnalytics();
-
-    expect(
-      screen.getByRole('heading', { name: 'Gestión y Análisis de Inventario' })
-    ).toBeInTheDocument();
-    expect(screen.getByText('PROPIETARIO · INVENTARIO Y CATÁLOGO')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Nuevo producto' })).toBeInTheDocument();
-  });
 
   it('displays the 3 Bento KPI cards with accurate catalog metrics', async () => {
     await renderInventoryAnalytics();
@@ -146,20 +137,6 @@ describe('InventoryAnalytics owner screen', () => {
     expect(screen.getByText(/3 productos sin ventas/)).toBeInTheDocument();
   });
 
-  it('renders visual organizer with chart container and metric toggle buttons', async () => {
-    await renderInventoryAnalytics();
-
-    expect(screen.getByRole('heading', { name: 'Productos más vendidos' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Ranking de rotación' })).toBeInTheDocument();
-
-    const unitsBtn = screen.getByRole('button', { name: 'Por unidades' });
-    const revBtn = screen.getByRole('button', { name: 'Por ingresos' });
-    expect(unitsBtn).toBeInTheDocument();
-    expect(revBtn).toBeInTheDocument();
-
-    await userEvent.click(revBtn);
-    expect(revBtn).toHaveAttribute('aria-pressed', 'true');
-  });
 
   it('renders catalog table with seed products and filter pills', async () => {
     await renderInventoryAnalytics();

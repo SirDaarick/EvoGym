@@ -5,7 +5,7 @@ import { validPeriod, type ReportingPeriod } from '@/domain/reporting';
 import type { AuthenticatedRequest } from '../../api/membershipCheckoutApi';
 import { getOwnerAttendance, setGymCapacity, type OwnerAttendance } from '../../api/ownerAttendanceApi';
 import type { AttendanceAnalyticsSummary } from '@/domain/attendance';
-import { addDays, businessDate, DEFAULT_BUSINESS_TIME_ZONE } from '../../shared/formatters/date';
+import { addDays, businessDate, DEFAULT_BUSINESS_TIME_ZONE, formatDateKey } from '../../shared/formatters/date';
 import { Button, Notice, PageHeader, Panel, SkeletonBentoOverview, Spinner } from '../../shared/ui';
 import { AttendanceAnalyticsView } from './AttendanceAnalytics';
 
@@ -128,7 +128,7 @@ function BranchAttendance({ apiRequest, branchId, range, clearRange }: {
     {loading && <p role="status" className="muted"><Spinner size="sm" /> Actualizando afluencia…</p>}
     {error && <div role="alert"><Notice tone="error">{error}</Notice></div>}
     <AttendanceAnalyticsView live analytics={toAttendanceSummary(data, period)} period={period}
-      rangeLabel={range ? `${data.period.from} – ${data.period.to}` : undefined}
+      rangeLabel={range ? `${formatDateKey(data.period.from)} – ${formatDateKey(data.period.to)}` : undefined}
       setPeriod={value => { if (range) clearRange(); setPeriod(value); }} />
     <Panel>
       <label>

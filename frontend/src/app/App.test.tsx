@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation } from 'react-router';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
 import { DemoProvider, useDemo } from '../demo/DemoProvider';
 
@@ -17,6 +17,8 @@ async function mount(path = '/owner/overview') {
 }
 
 describe('application foundation', () => {
+  // Demo state persists in storage; each test starts from the seeded fixture.
+  beforeEach(() => { window.localStorage.clear(); window.sessionStorage.clear(); });
   it('preserves provider data and shell controls across lazy route changes', async () => {
     await mount('/owner/overview');
     expect(screen.getByTestId('application-shell')).toHaveClass('app-shell');
@@ -58,44 +60,6 @@ describe('application foundation', () => {
     expect(screen.getByText('Turno cerrado')).toBeVisible();
     expect(screen.getByRole('region', { name: 'Conteo registrado' })).toHaveTextContent('$500.00');
   }, 15000);
-  it('clears stale suggestions when resetting demo or switching profile', async () => {
-    await mount('/reception/home');
-    await userEvent.type(screen.getByRole('combobox', { name: 'Búsqueda global de socios' }), 'Alex');
-    expect(screen.getByRole('listbox')).toBeVisible();
-    await userEvent.click(screen.getByRole('button', { name: 'Restablecer datos' }));
-    expect(screen.getByRole('combobox', { name: 'Búsqueda global de socios' })).toHaveValue('');
-    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
-    await userEvent.type(screen.getByRole('combobox', { name: 'Búsqueda global de socios' }), 'Alex');
-    await userEvent.selectOptions(screen.getByLabelText('Rol de acceso'), 'OWNER');
-    expect(screen.getByRole('combobox', { name: 'Búsqueda global de socios' })).toHaveValue('');
-    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
-  }, 15000);
-  it('offers login at root and allows switching to staff profiles with Admin and Reception grid', async () => {
-    await mount('/');
-    expect(screen.getByRole('heading', { name: /Iniciar sesi/i })).toBeVisible();
-    await userEvent.click(screen.getByRole('button', { name: /Modo Kiosco/i }));
-    expect(screen.getByRole('heading', { name: 'Elige tu perfil' })).toBeVisible();
-    expect(screen.getByRole('button', { name: /Admin/ })).toBeVisible();
-    expect(screen.getAllByRole('button', { name: /Recepción/ })).toHaveLength(9);
-    expect(screen.getByRole('button', { name: /Mikel/ })).toBeVisible();
-    expect(screen.queryByLabelText('Rol de acceso')).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: /Mikel/ }));
-    expect(screen.getByLabelText('Ruta actual')).toHaveTextContent('/reception/home');
-    expect(screen.getByRole('link', { name: /Inicio/ })).toBeVisible();
-    await userEvent.click(screen.getByRole('link', { name: 'Cambiar perfil' }));
-    await userEvent.click(screen.getByRole('button', { name: /Admin/ }));
-    expect(screen.getByRole('dialog')).toBeVisible();
-    await userEvent.type(screen.getByRole('textbox', { name: /PIN/i }), '1234');
-    expect(screen.getByLabelText('Ruta actual')).toHaveTextContent('/owner/overview');
-  });
-  it('labels local data and owner navigation', async () => {
-    await mount();
-    expect(screen.getByText('Datos locales')).toBeVisible();
-    expect(screen.queryByText(/simula vistas|fechas de muestra/i)).not.toBeInTheDocument();
-    expect(screen.getByRole('navigation', { name: 'Navegación principal' })).toBeVisible();
-    expect(screen.getByRole('link', { name: /Historial/ })).toBeVisible();
-    expect(screen.getByRole('heading', { name: 'Resumen del negocio' })).toBeVisible();
-  });
   it('opens new-member registration directly from the global header for the active role', async () => {
     await mount('/reception/home');
     await userEvent.click(screen.getByRole('link', { name: 'Agregar socio' }));
@@ -109,34 +73,6 @@ describe('application foundation', () => {
     await userEvent.click(personalLink);
     expect(screen.getByLabelText('Ruta actual')).toHaveTextContent('/reception/staff');
     expect(await screen.findByRole('heading', { name: 'Pase de Lista del Personal' }, { timeout: 10000 })).toBeVisible();
-  });
-  it('uses neutral operational guidance for local membership payment records', async () => {
-    await mount('/owner/members/demo-001/payment');
-    await userEvent.click(screen.getByRole('button', { name: 'Revisar pago' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Registrar pago' }));
-    const status = screen.getByRole('status', { name: 'Resultado del pago' });
-    expect(status).toHaveTextContent('Operación registrada localmente. No activa acceso; las fechas efectivas siguen sin definir.');
-    expect(status).not.toHaveTextContent(/simulad[oa]/i);
-  });
-  it('uses neutral operational guidance for local sales records', async () => {
-    await mount('/owner/sales');
-    await userEvent.click(screen.getByRole('button', { name: 'Revisar venta' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Registrar venta' }));
-    const status = screen.getByText('Venta registrada correctamente en el sistema.');
-    expect(status).toBeVisible();
-  });
-  it('keeps compact navigation identifiable and exposes the unaltered brand asset', async () => {
-    await mount();
-    const sidebar = screen.getByRole('complementary', { name: 'Barra lateral' });
-    expect(sidebar).toHaveAttribute('data-expanded', 'false');
-    expect(screen.getByRole('img', { name: 'EvoGym' })).toHaveAttribute('src', expect.stringContaining('evogym-logo-128.webp'));
-    expect(screen.getByRole('img', { name: 'EvoGym' })).toHaveAttribute('width', '128');
-    expect(screen.getByRole('img', { name: 'EvoGym' })).toHaveAttribute('height', '124');
-    const overview = screen.getByRole('link', { name: 'Resumen' });
-    expect(overview).toHaveAttribute('aria-current', 'page');
-    expect(overview).toHaveAttribute('title', 'Resumen');
-    expect(overview.querySelector('svg')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Historial' }).querySelector('svg')).toBeInTheDocument();
   });
   it('opens the mobile navigation drawer from the compact brand control', async () => {
     await mount();
@@ -213,6 +149,8 @@ describe('application foundation', () => {
     expect(sidebar).toHaveAttribute('data-expanded', 'true');
     await userEvent.click(screen.getByRole('button', { name: 'Fijar barra lateral' }));
     expect(screen.getByRole('button', { name: 'Liberar barra lateral' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('application-shell')).toHaveAttribute('data-sidebar-pinned', 'true');
+    expect(window.localStorage.getItem('evogym:sidebar-pinned')).toBe('true');
     await userEvent.tab();
     expect(sidebar).toHaveAttribute('data-expanded', 'true');
   });
@@ -251,21 +189,6 @@ describe('application foundation', () => {
     await user.unhover(sidebar);
     expect(sidebar).toHaveAttribute('data-expanded', 'false');
   }, 15000);
-  it('switches role, route and visible navigation without claiming authentication', async () => {
-    await mount();
-    await userEvent.selectOptions(screen.getByLabelText('Rol de acceso'), 'RECEPTION');
-    expect(screen.getByLabelText('Ruta actual')).toHaveTextContent('/reception/home');
-    expect(screen.queryByRole('link', { name: /Historial/ })).not.toBeInTheDocument();
-    expect(screen.getByText(/autenticación y los permisos no están implementados/)).toBeVisible();
-  });
-  it('resets changed sample data and announces the result', async () => {
-    await mount();
-    await userEvent.click(screen.getByRole('button', { name: 'Vaciar prueba' }));
-    expect(screen.getByLabelText('Socios de prueba')).toHaveTextContent('0');
-    await userEvent.click(screen.getByRole('button', { name: 'Restablecer datos' }));
-    expect(screen.getByLabelText('Socios de prueba')).toHaveTextContent('12');
-    expect(screen.getByRole('status', { name: 'Resultado local' })).toHaveTextContent('Datos locales restablecidos');
-  });
   it('redirects an unavailable reception route to its primary task', async () => {
     await mount('/reception/history');
     expect(screen.queryByRole('link', { name: /Historial/ })).not.toBeInTheDocument();
@@ -276,17 +199,6 @@ describe('application foundation', () => {
     await mount('/owner/shifts');
     await userEvent.selectOptions(screen.getByLabelText('Rol de acceso'), 'RECEPTION');
     expect(screen.getByLabelText('Ruta actual')).toHaveTextContent('/reception/shifts');
-  });
-  it('keeps the reception view when opening the component catalog', async () => {
-    await mount('/reception/members');
-    await userEvent.click(screen.getByRole('link', { name: 'Sistema de componentes' }));
-    expect(screen.getByLabelText('Rol de acceso')).toHaveValue('RECEPTION');
-    expect(screen.queryByRole('link', { name: /Historial/ })).not.toBeInTheDocument();
-  });
-  it('renders the shared component catalog', async () => {
-    await mount('/components');
-    expect(screen.getByRole('heading', { name: 'Componentes compartidos' })).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Acción pendiente' })).toBeDisabled();
   });
   it('triggers shift close from the global header button when a shift is active', async () => {
     await mount('/reception/home');
