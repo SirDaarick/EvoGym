@@ -74,9 +74,20 @@ describe('AdminAuthClient', () => {
       .mockResolvedValueOnce(new Response(JSON.stringify({ detail: 'private traceback' }), { status: 403, headers: { 'X-Request-ID': 'req-safe' } }));
     const api = client(fetchImpl);
     await api.login('admin', 'secret', 'computer');
-    await expect(api.fetchAuthenticated('/api/v1/admin/overview')).rejects.toMatchObject({ status: 403, requestId: 'req-safe', message: expect.not.stringContaining('private traceback') });
+    await expect(api.listSessions()).rejects.toMatchObject({ status: 403, requestId: 'req-safe', message: expect.not.stringContaining('private traceback') });
     expect(api.getAccessToken()).toBe('access-one');
     expect(fetchImpl.mock.calls.filter(([url]) => url === `${origin}/api/v1/auth/refresh`)).toHaveLength(0);
+  });
+
+  it('returns non-401 error responses so feature APIs can read status and error codes', async () => {
+    const fetchImpl = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ access_token: 'access-one', token_type: 'bearer', expires_at: expiry }), { status: 201 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ error: { code: 'shift_not_found' } }), { status: 404 }));
+    const api = client(fetchImpl);
+    await api.login('admin', 'secret', 'computer');
+    const response = await api.fetchAuthenticated('/api/v1/shifts/current?register_id=r1');
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual({ error: { code: 'shift_not_found' } });
   });
 
   it('rejects malformed contract values and does not access browser storage', async () => {

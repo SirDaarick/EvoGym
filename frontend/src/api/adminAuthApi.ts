@@ -228,10 +228,8 @@ export class AdminAuthClient {
     const requestHeaders = new Headers(init.headers);
     requestHeaders.set('Authorization', `Bearer ${token}`);
     const first = await this.#send(url.href, { ...init, method, headers: requestHeaders });
-    if (first.status !== 401) {
-      if (!first.ok) throw await parseHttpError(first);
-      return first;
-    }
+    // Non-401 HTTP errors are returned as-is so feature APIs can read status and backend error codes.
+    if (first.status !== 401) return first;
     if (method !== 'GET' && method !== 'HEAD') throw new AdminAuthReauthenticationRequired();
     const currentToken = this.#accessToken;
     if (!currentToken) throw new AdminAuthReauthenticationRequired();
@@ -249,7 +247,6 @@ export class AdminAuthClient {
     retryHeaders.set('Authorization', `Bearer ${retryToken}`);
     const retry = await this.#send(url.href, { ...init, method, headers: retryHeaders });
     if (retry.status === 401) throw new AdminAuthReauthenticationRequired();
-    if (!retry.ok) throw await parseHttpError(retry);
     return retry;
   }
 
@@ -278,6 +275,7 @@ export class AdminAuthClient {
   }
   async listSessions(): Promise<AdminSessionRecord[]> {
     const response = await this.fetchAuthenticated('/api/v1/admin/sessions');
+    if (!response.ok) throw await parseHttpError(response);
     const body: unknown = await this.#json(response);
     if (!isRecord(body) || !Array.isArray(body.sessions)) throw new AdminAuthContractError();
     return body.sessions.map((row): AdminSessionRecord => {
@@ -296,6 +294,7 @@ export class AdminAuthClient {
       throw new AdminAuthContractError();
     }
     const response = await this.fetchAuthenticated(`/api/v1/admin/sessions/${sessionId}/revoke`, { method: 'POST' });
+    if (!response.ok) throw await parseHttpError(response);
     const body: unknown = await this.#json(response);
     if (!isRecord(body) || body.revoked !== true) throw new AdminAuthContractError();
   }
