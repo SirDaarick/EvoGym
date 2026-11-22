@@ -21,7 +21,7 @@ import { getOperationalAlerts } from '../../demo/alertCenterSelector';
 import { getStoredConversations } from '../gimi/gimiStore';
 import type { DemoState } from '../../domain/models';
 import type { GimiConversation } from '../../domain/gimi';
-import { Badge, Button, EmptyState, Notice, PageHeader, Panel, TableRegion } from '../../shared/ui';
+import { Badge, Button, EmptyState, Notice, PageHeader, Panel, SkeletonBentoOverview, TableRegion } from '../../shared/ui';
 import { NotebookNotice } from '../../shared/operationPresentation';
 import { PeriodFields } from './PeriodFields';
 import { LiveOverview } from './LiveOverview';
@@ -186,7 +186,7 @@ export function OverviewView({ period, setPeriod, summary, attendance, memberAna
         )}
         <PeriodFields period={period} onChange={setPeriod} source={live ? 'registros del negocio' : undefined} timezone={live?.timezone} />
       </Panel>
-      {loading && <p role="status">Cargando resumen…</p>}
+      {loading && !summary && <SkeletonBentoOverview label="Cargando resumen…" />}
       {error && <div role="alert"><Notice tone="error">{error}</Notice></div>}
       {error && onRefresh && <Button variant="secondary" onClick={onRefresh}>Actualizar</Button>}
 
@@ -213,7 +213,7 @@ export function OverviewView({ period, setPeriod, summary, attendance, memberAna
                   {live?.updatedAt && <span className="pulse-badge">
                     Actualizado {live.updatedAt.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })}
                   </span>}
-                  {onRefresh && <Button variant="secondary" onClick={onRefresh}>Actualizar</Button>}
+                  {onRefresh && <Button variant="secondary" loading={loading} onClick={onRefresh}>Actualizar</Button>}
                 </div>
               </div>
 

@@ -6,7 +6,7 @@ import { Chart } from '@tanstack/charts/react';
 import { scaleBand } from '@tanstack/charts/scales/band';
 import { scaleLinear } from '@tanstack/charts/scales/linear';
 import { type ExpenseReportItem } from '../../../demo/expenseReportSelector';
-import { Badge, Button, EmptyState, Field, FormField, Panel } from '../../../shared/ui';
+import { Badge, Button, EmptyState, Field, FormField, Panel, SkeletonTable } from '../../../shared/ui';
 import { FinanceTable } from './FinanceTable';
 import type { ExpenseFilters, TableState } from './types';
 import type { ColumnDef } from '@tanstack/react-table';
@@ -25,9 +25,10 @@ interface ExpensesViewProps {
   branches?: { id: string; name: string }[];
   selectedBranchId?: string;
   onBranchChange?: (id: string) => void;
+  loading?: boolean;
 }
 
-export function ExpensesView({ items, filters, onFiltersChange, table, setSorting, setPagination, onAdd, onVoid, branches = [], selectedBranchId = 'ALL', onBranchChange }: ExpensesViewProps) {
+export function ExpensesView({ items, loading = false, filters, onFiltersChange, table, setSorting, setPagination, onAdd, onVoid, branches = [], selectedBranchId = 'ALL', onBranchChange }: ExpensesViewProps) {
   const [voidTarget, setVoidTarget] = useState<ExpenseReportItem | null>(null);
   const [voidReason, setVoidReason] = useState('');
   const [voidReasonError, setVoidReasonError] = useState('');
@@ -118,7 +119,9 @@ export function ExpensesView({ items, filters, onFiltersChange, table, setSortin
           </select>
         </label>
       </div>
-      {filteredItems.length ? (
+      {loading && filteredItems.length === 0 ? (
+        <SkeletonTable rows={5} columns={5} label="Cargando gastos…" />
+      ) : filteredItems.length ? (
         <FinanceTable
           label="Detalle de gastos filtrados"
           rows={filteredItems}

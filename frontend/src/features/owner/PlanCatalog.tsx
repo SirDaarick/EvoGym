@@ -18,7 +18,7 @@ import {
 
 import { useDemo } from '../../demo/DemoProvider';
 import { savePlan, togglePlanActive, updatePlan, getPlanStorageIssue, usePlans } from '../../demo/plans';
-import { Badge, Button, EmptyState, Notice, PageHeader, Panel, TableRegion } from '../../shared/ui';
+import { Badge, Button, EmptyState, Notice, PageHeader, Panel, SkeletonStatGrid, SkeletonTable, TableRegion } from '../../shared/ui';
 import { StatTile } from '../../shared/StatTile';
 import './PlanCatalog.css';
 import { PlanEditor } from './PlanEditor';
@@ -294,7 +294,10 @@ function CatalogView({ plans, products, storageIssue, apiMode = false, loading =
       {loadError ? <p role="alert">{loadError}</p> : null}
       {refreshNotice ? <p role="status">{refreshNotice}</p> : null}
       {toggleError ? <p role="alert">{toggleError}</p> : null}
-      <div className="stat-grid">
+      {loading && plans.length === 0 ? (
+        <SkeletonStatGrid count={4} label="Cargando indicadores de planes…" />
+      ) : (
+        <div className="stat-grid">
         <StatTile label="Total planes" value={counts.total} detail="Planes registrados en catálogo">
           <HugeiconsIcon icon={Cash01Icon} size={20} aria-hidden="true" />
         </StatTile>
@@ -308,6 +311,7 @@ function CatalogView({ plans, products, storageIssue, apiMode = false, loading =
           <Badge tone="neutral">Visitas</Badge>
         </StatTile>
       </div>
+      )}
 
       {/* Interactive Management Panel */}
       <Panel>
@@ -398,7 +402,7 @@ function CatalogView({ plans, products, storageIssue, apiMode = false, loading =
               ))}
             </thead>
             <tbody>
-              {loading ? <tr><td colSpan={columns.length}><EmptyState title="Cargando planes">Consultando el catálogo.</EmptyState></td></tr> : table.getRowModel().rows.length === 0 ? (
+              {loading ? <tr><td colSpan={columns.length}><SkeletonTable rows={5} columns={5} label="Cargando planes…" /></td></tr> : table.getRowModel().rows.length === 0 ? (
                 <tr>
                   <td colSpan={columns.length}>
                     <EmptyState title="No se encontraron planes">

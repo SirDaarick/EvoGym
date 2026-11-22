@@ -44,7 +44,7 @@ import {
 } from '../../api/inventoryApi';
 import { createEmptyDemoState } from '../../demo/adapter';
 import type { DemoState } from '../../domain/models';
-import { Badge, Button, EmptyState, Notice, PageHeader, Panel, TableRegion } from '../../shared/ui';
+import { Badge, Button, EmptyState, Notice, PageHeader, Panel, SkeletonStatGrid, SkeletonTable, TableRegion } from '../../shared/ui';
 import { GuantesModal } from '../reception/GuantesModal';
 import { CasillerosModal } from '../reception/CasillerosModal';
 import './InventoryAnalytics.css';
@@ -119,9 +119,11 @@ export function InventoryAnalytics({ apiRequest }: { apiRequest?: AuthenticatedR
   const [editContainerCost, setEditContainerCost] = useState('');
 
   const [confirmToggleProduct, setConfirmToggleProduct] = useState<ProductAnalyticsRow | null>(null);
+  const [loading, setLoading] = useState(Boolean(apiRequest));
 
   const loadData = useCallback(async () => {
     if (!apiRequest) return;
+    setLoading(true);
     try {
       let branchId = selectedBranchId;
       if (!branchId) {
@@ -151,6 +153,7 @@ export function InventoryAnalytics({ apiRequest }: { apiRequest?: AuthenticatedR
     } catch {
       setLoadError('No se pudo cargar el inventario.');
     }
+    finally { setLoading(false); }
   }, [apiRequest, selectedBranchId]);
 
   useEffect(() => {
@@ -697,6 +700,13 @@ export function InventoryAnalytics({ apiRequest }: { apiRequest?: AuthenticatedR
       </section>
 
       {/* Bento Top Row (3 KPIs) */}
+      {loading && liveStock.length === 0 ? (
+        <div style={{ display: 'grid', gap: '20px' }}>
+          <SkeletonStatGrid count={3} label="Cargando inventario…" />
+          <SkeletonTable rows={6} columns={5} label="Cargando productos de inventario…" />
+        </div>
+      ) : (
+      <>
       <section className="inventory-bento-kpi-grid" aria-label="Indicadores de inventario">
         {/* KPI 1: Productos activos y valor de catálogo */}
         <Panel className="inventory-kpi-card">
@@ -979,6 +989,8 @@ export function InventoryAnalytics({ apiRequest }: { apiRequest?: AuthenticatedR
         </TableRegion>
       </Panel>
 
+      </>
+      )}
       {/* MODAL 1: Nuevo Producto */}
       {isNewModalOpen && (
         <div

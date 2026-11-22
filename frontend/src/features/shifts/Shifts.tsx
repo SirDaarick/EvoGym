@@ -16,7 +16,7 @@ import { rolePath } from '../../app/navigation';
 import { useDemo } from '../../demo/DemoProvider';
 import { openShift, shiftSummary } from '../../demo/shiftOperations';
 import { shiftDashboard, type ShiftActivityRow, type ShiftInventoryRow } from '../../demo/shiftDashboard';
-import { Badge, Button, Field, Notice, PageHeader, Panel, TableRegion } from '../../shared/ui';
+import { Badge, Button, Field, Notice, PageHeader, Panel, SkeletonDetail, SkeletonTable, TableRegion } from '../../shared/ui';
 import { ShiftCloseDialog } from './ShiftCloseDialog';
 import { ShiftOpenModal } from './ShiftOpenModal';
 import { OwnerRegistersOverview } from './OwnerRegistersOverview';
@@ -155,9 +155,9 @@ function ShiftDashboardView({ role, shift, isCurrentOpenShift, hasClosedCurrentS
       <Panel className="shift-kpi"><span className="shift-kpi-icon"><HugeiconsIcon icon={Cash01Icon} size={22} /></span><h2>Gastos</h2><p className="shift-kpi-value">{cash(dashboard.expenseMinor)}</p><p>{dashboard.expenseDescription ?? `${dashboard.expenseCount} ${dashboard.expenseCount === 1 ? 'movimiento' : 'movimientos'}`}</p></Panel>
       <Panel className="shift-kpi"><span className="shift-kpi-icon"><HugeiconsIcon icon={CreditCardIcon} size={22} /></span><h2>Efectivo esperado</h2><p className="shift-kpi-value">{cash(expectedCash)}</p>{shift.status === 'open' && dashboard.expectedCashMinor != null && dashboard.expectedCashMinor < 0 && <Notice tone="warning">El efectivo esperado es negativo; revisa los movimientos.</Notice>}</Panel>
     </div>
-    <div className="shift-dashboard-grid mt-6"><Panel className="shift-method-panel"><h2><HugeiconsIcon icon={CreditCardIcon} size={20} /> Cobros por método</h2>{dashboard.dataLoaded ? <ShiftPaymentMethods paymentMethods={dashboard.paymentMethods} pendingTransferMinor={dashboard.pendingTransferMinor ?? 0} /> : <p role="status">Cargando cobros…</p>}</Panel>
-      <Panel className="shift-activity-panel"><h2><HugeiconsIcon icon={ChartBarBigIcon} size={20} /> Actividad</h2>{dashboard.dataLoaded ? <ShiftCharts activities={dashboard.activities} /> : <p role="status">Cargando actividad…</p>}</Panel></div>
-    <Panel className="mt-6"><h2>Movimientos financieros</h2>{dashboard.dataLoaded ? <ShiftActivityTable key={shift.id} rows={dashboard.rows} /> : <p role="status">Cargando movimientos…</p>}</Panel>
+    <div className="shift-dashboard-grid mt-6"><Panel className="shift-method-panel"><h2><HugeiconsIcon icon={CreditCardIcon} size={20} /> Cobros por método</h2>{dashboard.dataLoaded ? <ShiftPaymentMethods paymentMethods={dashboard.paymentMethods} pendingTransferMinor={dashboard.pendingTransferMinor ?? 0} /> : <SkeletonTable rows={3} columns={3} label="Cargando cobros…" />}</Panel>
+      <Panel className="shift-activity-panel"><h2><HugeiconsIcon icon={ChartBarBigIcon} size={20} /> Actividad</h2>{dashboard.dataLoaded ? <ShiftCharts activities={dashboard.activities} /> : <SkeletonTable rows={3} columns={2} label="Cargando actividad…" />}</Panel></div>
+    <Panel className="mt-6"><h2>Movimientos financieros</h2>{dashboard.dataLoaded ? <ShiftActivityTable key={shift.id} rows={dashboard.rows} /> : <SkeletonTable rows={4} columns={4} label="Cargando movimientos…" />}</Panel>
     <Panel className="mt-6"><h2><HugeiconsIcon icon={PackageIcon} size={20} /> Movimientos de inventario</h2>{dashboard.inventoryRows ? <ShiftInventoryTable key={`inventory-${shift.id}`} rows={dashboard.inventoryRows} /> : <p>Historial no disponible en esta integración.</p>}</Panel>
     {(shift.status === 'closed' || hasClosedCurrentShift) && <Panel className="mt-6"><h2>Cierre y continuidad</h2><p className="muted">Reapertura y correcciones excepcionales no disponibles.</p>{shift.closedAt && <p>Cierre: {shift.closedAt}</p>}
       {shift.status === 'closed' && (shift.cashDenominations?.length ? <TableRegion label="Conteo registrado"><table><caption>Desglose de efectivo guardado al cerrar</caption><thead><tr><th scope="col">Valor MXN</th><th scope="col">Cantidad</th><th scope="col">Subtotal MXN</th></tr></thead><tbody>{shift.cashDenominations.filter(row => row.quantity > 0).map(row => <tr key={row.valueMinor}><td>{formatMoney(row.valueMinor)}</td><td>{row.quantity}</td><td>{formatMoney(row.valueMinor * row.quantity)}</td></tr>)}</tbody></table></TableRegion> : <p>Sin desglose por denominación registrado.</p>)}
@@ -559,12 +559,15 @@ function ApiShifts({ role, apiRequest, actorId, actorName }: ApiShiftsProps) {
     }
   }
 
-  if (loading && registers.length === 0) return <><PageHeader eyebrow="TURNO" title="Turno de trabajo" description="Resumen operativo del turno seleccionado." /><Panel><p role="status">Cargando cajas autorizadas…</p></Panel></>;
+  if (loading && registers.length === 0) return <><PageHeader eyebrow="TURNO" title="Turno de trabajo" description="Resumen operativo del turno seleccionado." /><SkeletonDetail label="Cargando cajas autorizadas…" /></>;
   if (registers.length === 0) return <><PageHeader eyebrow="TURNO" title="Turno de trabajo" description="Resumen operativo del turno seleccionado." /><Panel>{message ? <p role="alert">{message}</p> : <p>No hay cajas activas autorizadas para esta sesión.</p>}</Panel></>;
   if (role === 'OWNER' && registers.length > 1 && !registerId) {
     return <OwnerRegistersOverview registers={registers} apiRequest={apiRequest} onSelect={id => {
       setRegisterId(id); setShifts([]); setSelectedId(''); setMessage(''); setError(false);
     }} />;
+  }
+  if (loading && !shift) {
+    return <><PageHeader eyebrow="TURNO" title="Turno de trabajo" description="Resumen operativo del turno seleccionado." /><SkeletonDetail label="Cargando turno…" /></>;
   }
   const dashboardRows: ShiftActivityViewRow[] | null = summary?.payments.map(item => ({
     id: item.id, family: 'Sin clasificar', description: item.description, method: item.method,

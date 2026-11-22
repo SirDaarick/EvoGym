@@ -31,7 +31,7 @@ describe('owner views', () => {
   });
   it('does not expose owner overview, history or catalog in reception routes', async () => {
     await mount('/reception/overview');
-    expect(screen.getByRole('heading', { name: 'Inicio de recepción' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Inicio recepción' })).toBeVisible();
     expect(screen.queryByRole('heading', { name: 'Cobros confirmados' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /Historial|Resumen|Planes/ })).not.toBeInTheDocument();
   });

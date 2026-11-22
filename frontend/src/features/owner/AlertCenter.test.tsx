@@ -147,7 +147,7 @@ describe('AlertCenter component', () => {
       screen.queryByRole('heading', { name: 'Centro de alertas operativas' })
     ).not.toBeInTheDocument();
     expect(
-      screen.getByRole('heading', { name: 'Inicio de recepción' })
+      screen.getByRole('heading', { name: 'Inicio recepción' })
     ).toBeInTheDocument();
   });
 });

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Button, Panel } from '@/shared/ui';
+import { Button, Panel, SkeletonTable } from '@/shared/ui';
 import { DevicePairingModal } from '@/features/staff/DevicePairingModal';
 import { branchPayrollDate, type PayrollItem } from '@/api/payrollApi';
 import type { AdminRosterProfileChoice } from '@/api/staffCredentialsApi';
@@ -140,7 +140,7 @@ export function ApiStaffManagement() {
         />
         {error && <p role="alert" className="staff-pin-error">{error}</p>}
         {notice && <p role="status">{notice}</p>}
-        {roster.loading && <p role="status">Cargando personal desde la API…</p>}
+        {roster.loading && filteredProfiles.length === 0 ? <SkeletonTable rows={5} columns={5} label="Cargando personal desde la API…" /> : <div className={roster.loading ? 'is-refreshing' : 'content-enter'} aria-busy={roster.loading || undefined}>
         <StaffRosterTable
           profiles={filteredProfiles} accounts={accounts} series={series} payroll={payroll}
           payrollWeekStart={payrollDate?.weekStart ?? null}
@@ -149,6 +149,7 @@ export function ApiStaffManagement() {
           onPayroll={openPayroll} onIssuePin={issuePin} onPairDevice={setDeviceProfile} onEdit={openEdit}
           onDeactivation={(profile, active) => actions.openDeactivation({ profile, active })}
         />
+      </div>}
       </Panel>
 
       {creating && (

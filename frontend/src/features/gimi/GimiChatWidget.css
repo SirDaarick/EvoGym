@@ -418,6 +418,11 @@
 .gimi-chip { min-height: 44px; white-space: normal; text-align: left; }
 .gimi-input:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 .gimi-speech-error { margin: 0; padding: 8px 16px; color: var(--color-ink); background: var(--color-soft); font-size: 14px; flex: none; }
+/* Icon-only launcher on phones so it does not cover page content; the button keeps its aria-label. */
+@media (max-width: 720px) {
+  .gimi-launcher-label { display: none; }
+  .gimi-launcher-btn { padding: 12px; }
+}
 @media (prefers-reduced-motion: reduce) {
   .gimi-widget-root *, .gimi-widget-root *::before, .gimi-widget-root *::after {
     animation: none !important; transition: none !important; scroll-behavior: auto !important;

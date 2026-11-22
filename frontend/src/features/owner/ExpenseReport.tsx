@@ -206,10 +206,12 @@ function ExpenseReportContent({
 
   const previousRange = useMemo(() => getPreviousComparableRange(range), [range.from, range.to]);
   const [ledger, setLedger] = useState<{ current: FinanceRow[]; previous: FinanceRow[] }>({ current: [], previous: [] });
+  const [ledgerLoading, setLedgerLoading] = useState(Boolean(apiRequest));
   const [ledgerError, setLedgerError] = useState('');
   useEffect(() => {
     if (!apiRequest || !isValidFinanceRange(range)) return;
     let activeRequest = true;
+    setLedgerLoading(true);
     setLedgerError('');
     const branchId = selectedBranchId === 'ALL' ? undefined : selectedBranchId;
     Promise.all([getFinanceLedger(apiRequest, range, branchId), getFinanceLedger(apiRequest, previousRange, branchId)])
@@ -218,7 +220,7 @@ function ExpenseReportContent({
         if (!activeRequest) return;
         setLedger({ current: [], previous: [] });
         setLedgerError(error instanceof Error ? error.message : 'No se pudieron cargar los movimientos de finanzas.');
-      });
+      }).finally(() => { if (activeRequest) setLedgerLoading(false); });
     return () => { activeRequest = false; };
   }, [apiRequest, range.from, range.to, selectedBranchId]);
   // Live reports read the stored ledger (sales, refunds, expenses, payroll); demo keeps its local selector.
@@ -287,7 +289,7 @@ function ExpenseReportContent({
     : active === 'balance'
       ? <BalanceView projection={projection} previous={previousProjection} range={range} granularity={granularity} onGranularityChange={setGranularity} />
       : active === 'cobros'
-        ? <CollectionsView projection={projection} collectionFilters={collectionFilters}
+        ? <CollectionsView projection={projection} loading={ledgerLoading} collectionFilters={collectionFilters}
           setCollectionFilters={updateCollectionFilters} collectionTable={collectionTable}
           setCollectionSorting={updater => updateSorting(setCollectionTable, updater)}
           setCollectionPagination={updater => updatePagination(setCollectionTable, updater)}
@@ -310,8 +312,8 @@ function ExpenseReportContent({
             },
           } : undefined} />
         : active === 'gastos'
-          ? <>{expenseError && <p role="alert">{expenseError}</p>}{expenseLoading && <p role="status">Cargando gastos…</p>}
-          <ExpensesView items={expenseItems} filters={expenseFilters} onFiltersChange={updateExpenseFilters} table={expenseTable}
+          ? <>{expenseError && <p role="alert">{expenseError}</p>}
+          <ExpensesView items={expenseItems} loading={expenseLoading} filters={expenseFilters} onFiltersChange={updateExpenseFilters} table={expenseTable}
             onAdd={apiRequest ? () => setBusinessOpen(true) : undefined}
             onVoid={apiRequest ? async (id, reason) => { await voidExpense(apiRequest, id, reason); setExpenseRefresh(value => value + 1); } : undefined}
             branches={expenseBranches} selectedBranchId={selectedBranchId} onBranchChange={apiRequest ? setSelectedBranchId : undefined}

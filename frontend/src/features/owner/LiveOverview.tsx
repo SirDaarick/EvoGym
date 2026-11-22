@@ -5,7 +5,7 @@ import type { AuthenticatedRequest } from '../../api/membershipCheckoutApi';
 import { listBranches, type BranchItem } from '../../api/inventoryApi';
 import { getGimiOverview } from '../../api/ownerGimiApi';
 import { formatShiftWindow, getOwnerOverview, type OwnerOverviewResponse } from '../../api/ownerOverviewApi';
-import { Button, Notice, PageHeader } from '../../shared/ui';
+import { Button, Notice, PageHeader, SkeletonBentoOverview } from '../../shared/ui';
 import { OverviewView } from './Overview';
 
 export function LiveOverview({ apiRequest }: { apiRequest: AuthenticatedRequest }) {
@@ -75,7 +75,7 @@ export function LiveOverview({ apiRequest }: { apiRequest: AuthenticatedRequest 
   </div>;
   if (!period || !data) return <div className="overview-page">
     <PageHeader eyebrow="PROPIETARIO · VISIÓN DEL PERIODO" title="Resumen del negocio" description="Cobros confirmados y diferencias observadas para revisar; no es un estado de resultados." />
-    {loading && <p role="status">Cargando resumen…</p>}
+    {loading && <SkeletonBentoOverview label="Cargando resumen…" />}
     {error && <div role="alert"><Notice tone="error">{error}</Notice></div>}
     {error && <Button variant="secondary" onClick={refresh}>Actualizar</Button>}
   </div>;

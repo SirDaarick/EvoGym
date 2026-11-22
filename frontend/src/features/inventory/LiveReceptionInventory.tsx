@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { PageHeader } from '../../shared/ui';
+import { PageHeader, SkeletonProductGrid } from '../../shared/ui';
 import { ProductCard } from '../reception/ProductCard';
 import { MobileDetailPanel } from '../../shared/MobileDetailPanel';
 import type { AuthenticatedRequest } from '../../api/inventoryApi';
@@ -96,8 +96,8 @@ export function LiveReceptionInventory({ apiRequest }: { apiRequest: Authenticat
   );
 
   // A failed refetch must not discard data already on screen: keep the stale grid and show a non-blocking notice.
-  const catalog = inv.isLoading ? (
-    <p className="muted" role="status">Cargando inventario...</p>
+  const catalog = inv.isLoading && !inv.hasData ? <SkeletonProductGrid count={8} label="Cargando inventario..." /> : inv.loadError && !inv.hasData ? (
+    <p className="field-error" role="alert">{inv.loadError}</p>
   ) : inv.loadError && !inv.hasData ? (
     <p className="field-error" role="alert">{inv.loadError}</p>
   ) : (

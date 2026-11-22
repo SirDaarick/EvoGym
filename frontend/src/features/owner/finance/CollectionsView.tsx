@@ -2,7 +2,7 @@ import { formatMoney } from '@/shared/formatters/money';
 import type { FinanceRow, FinanceSourceFamily, FinanceSourceTotal } from '@/domain/finance';
 import { useMemo } from 'react';
 import type { PendingMoneyResponse } from '../../../api/pendingMoneyApi';
-import { Badge, Button, EmptyState, Field, Notice, Panel } from '../../../shared/ui';
+import { Badge, Button, EmptyState, Field, Notice, Panel, SkeletonTable } from '../../../shared/ui';
 import { FinanceRankingChart, FinanceSourcesDonutChart } from './FinanceCharts';
 import { FinanceTable } from './FinanceTable';
 import type { FinanceContextData } from './types';
@@ -49,6 +49,7 @@ type CollectionsViewProps = Pick<FinanceContextData,
   'projection' | 'collectionFilters' | 'setCollectionFilters' |
   'collectionTable' | 'setCollectionSorting' | 'setCollectionPagination'> & {
   livePendingMoney?: LivePendingMoneyViewProps;
+  loading?: boolean;
 };
 
 export function CollectionsView({
@@ -59,6 +60,7 @@ export function CollectionsView({
   setCollectionSorting,
   setCollectionPagination,
   livePendingMoney,
+  loading = false,
 }: CollectionsViewProps) {
   const collections = useMemo(() => projection.rows.filter(isCollectionRow), [projection.rows]);
   const filteredRows = useMemo(() => {
@@ -217,7 +219,9 @@ export function CollectionsView({
         <FinanceSourcesDonutChart totals={sourceTotals} />
         <FinanceRankingChart title="Cobros netos filtrados por origen" totals={sourceTotals} />
       </div>
-      {filteredRows.length ? (
+      {loading && filteredRows.length === 0 ? (
+        <SkeletonTable rows={5} columns={5} label="Cargando cobros…" />
+      ) : filteredRows.length ? (
         <FinanceTable
           label="Movimientos de cobros filtrados"
           rows={filteredRows}

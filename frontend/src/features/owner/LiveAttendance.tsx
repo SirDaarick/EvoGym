@@ -6,7 +6,7 @@ import type { AuthenticatedRequest } from '../../api/membershipCheckoutApi';
 import { getOwnerAttendance, setGymCapacity, type OwnerAttendance } from '../../api/ownerAttendanceApi';
 import type { AttendanceAnalyticsSummary } from '@/domain/attendance';
 import { addDays, businessDate, DEFAULT_BUSINESS_TIME_ZONE } from '../../shared/formatters/date';
-import { Button, Notice, PageHeader, Panel } from '../../shared/ui';
+import { Button, Notice, PageHeader, Panel, SkeletonBentoOverview, Spinner } from '../../shared/ui';
 import { AttendanceAnalyticsView } from './AttendanceAnalytics';
 
 const FIRST_HOUR = 6;
@@ -121,11 +121,11 @@ function BranchAttendance({ apiRequest, branchId, range, clearRange }: {
   if (!data) return <div className="attendance-analytics-page">
     <PageHeader eyebrow="PROPIETARIO · AFLUENCIA Y AFORO" title="Afluencia y capacidad del gimnasio"
       description="Ocupación en vivo, horas pico y patrones semanales de tráfico." />
-    {loading && <p role="status">Cargando afluencia…</p>}
+    {loading && <SkeletonBentoOverview label="Cargando afluencia…" />}
     {error && <div role="alert"><Notice tone="error">{error}</Notice></div>}
   </div>;
   return <>
-    {loading && <p role="status">Actualizando afluencia…</p>}
+    {loading && <p role="status" className="muted"><Spinner size="sm" /> Actualizando afluencia…</p>}
     {error && <div role="alert"><Notice tone="error">{error}</Notice></div>}
     <AttendanceAnalyticsView live analytics={toAttendanceSummary(data, period)} period={period}
       rangeLabel={range ? `${data.period.from} – ${data.period.to}` : undefined}
