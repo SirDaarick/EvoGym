@@ -108,6 +108,25 @@ export async function listAdminBranches(request: AdminRequest): Promise<AdminBra
   return parseBranches(await readJson(await request('/api/v1/admin/staff-accounts/branches')));
 }
 
+function parseBranchIds(value: unknown): string[] {
+  if (!isRecord(value) || !Array.isArray(value.branch_ids) || !value.branch_ids.every(validUuid)) throw new StaffCredentialsApiError();
+  return value.branch_ids as string[];
+}
+
+/** Branches the employee can currently log into (active linked profile + reception grant). */
+export async function getStaffBranches(request: AdminRequest, staffUserId: string): Promise<string[]> {
+  if (!validUuid(staffUserId)) throw new StaffCredentialsApiError();
+  return parseBranchIds(await readJson(await request(`/api/v1/admin/staff-accounts/${staffUserId}/branches`)));
+}
+
+/** Makes `branchIds` exactly the employee's login branches; the server syncs profiles and grants. */
+export async function setStaffBranches(request: AdminRequest, staffUserId: string, branchIds: string[]): Promise<string[]> {
+  if (!validUuid(staffUserId) || branchIds.length === 0 || !branchIds.every(validUuid)) throw new StaffCredentialsApiError();
+  return parseBranchIds(await readJson(await request(`/api/v1/admin/staff-accounts/${staffUserId}/branches`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ branch_ids: branchIds }),
+  })));
+}
+
 export async function listAdminRosterProfiles(request: AdminRequest, branchId: string): Promise<AdminRosterProfileChoice[]> {
   if (!validUuid(branchId)) throw new StaffCredentialsApiError();
   return parseProfiles(await readJson(await request(`/api/v1/admin/staff-accounts/roster-profiles?branch_id=${encodeURIComponent(branchId)}`)));

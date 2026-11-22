@@ -198,6 +198,7 @@ export function ApiStaffManagement() {
           key={editingProfile.id} profile={editingProfile} branchId={branchId} accounts={accounts} series={series}
           error={error} salarySaving={actions.saveSalary.isPending} linking={actions.link.isPending}
           onSaveSalary={saveSalary} onLink={linkAccount} onNotice={setNotice} onClose={closeEdit}
+          branches={branches} onBranchesSaved={message => { closeEdit(); setNotice(message); void roster.reload(); }}
         />
       )}
       {actions.issuedPin && (
