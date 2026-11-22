@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -87,9 +87,54 @@ describe('Reception Home overview', () => {
     expect(screen.getByRole('radio', { name: 'Tarjeta' })).toHaveAttribute('aria-checked', 'true');
 
     await userEvent.click(screen.getByRole('button', { name: '← Volver al carrito' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Desasignar socio' }));
+    const clear = screen.getByRole('button', { name: 'Desasignar socio' });
+    expect(clear).toHaveTextContent('×');
+    await userEvent.click(clear);
     expect(screen.queryByText('Socio asignado:')).not.toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: 'Asignar socio' })).toBeVisible();
+  });
+
+  it('renders one reception heading hierarchy without duplicated catalog guidance', () => {
+    render(<MemoryRouter><DemoProvider><ReceptionHome /></DemoProvider></MemoryRouter>);
+    const title = screen.getByRole('heading', { level: 1, name: 'Inicio recepción' });
+    expect(title).toHaveClass('eyebrow');
+    const heading = within(title.closest('header')!);
+    expect(heading.getByRole('heading', { level: 2, name: 'Productos disponibles' })).toBeVisible();
+    const hint = 'Selecciona productos y ajusta las cantidades antes de revisar el cobro.';
+    expect(heading.getByText(hint)).toBeVisible();
+    expect(screen.getAllByText(hint)).toHaveLength(1);
+    expect(screen.queryByText('Socios y ventas, a un paso.')).not.toBeInTheDocument();
+  });
+
+  it('keeps all seven operational actions in one toolbar above both checkout columns', () => {
+    render(<MemoryRouter><DemoProvider><ReceptionHome /></DemoProvider></MemoryRouter>);
+    const toolbar = screen.getByRole('group', { name: 'Acciones operativas rápidas' });
+    const actions = within(toolbar).getAllByRole('button');
+    expect(actions.map(action => action.textContent?.trim())).toEqual(['Gasto', 'Extra', 'Guantes', 'Suplementos', 'Casilleros', 'Devoluciones', 'Merma']);
+    for (const action of actions) expect(action).toHaveClass('shortcut-clay-btn');
+    expect(toolbar.closest('.reception-products-column')).toBeNull();
+    expect(toolbar.closest('.reception-current-purchase-slot')).toBeNull();
+    const checkout = document.querySelector('.reception-checkout') as HTMLElement;
+    expect(toolbar.compareDocumentPosition(checkout) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const catalog = document.querySelector('.product-catalog-panel') as HTMLElement;
+    expect(within(catalog).queryByRole('button', { name: 'Devoluciones' })).toBeNull();
+    expect(within(toolbar).getByRole('button', { name: 'Merma' })).toBeDisabled();
+    expect(screen.queryByText('Para registrar merma, selecciona primero los productos en el catálogo.')).not.toBeInTheDocument();
+  });
+
+  it('keeps the current purchase quantity controls beside the product name', async () => {
+    render(<MemoryRouter><DemoProvider><ReceptionHome /></DemoProvider></MemoryRouter>);
+    await userEvent.click(screen.getByRole('button', { name: 'Seleccionar Agua' }));
+    const row = document.querySelector('.current-purchase-card .cart-line-row') as HTMLElement;
+    const info = row.querySelector('.cart-line-info') as HTMLElement;
+    const total = row.querySelector('.cart-line-total') as HTMLElement;
+    const controls = within(row).getByLabelText('Cantidad de Agua en carrito').closest('.quantity-controls') as HTMLElement;
+    expect(row.lastElementChild).toBe(controls);
+    expect(info.compareDocumentPosition(controls) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(total).toHaveTextContent('$20.00');
+    await userEvent.click(within(controls).getByRole('button', { name: 'Aumentar Agua en carrito' }));
+    expect(within(row).getByLabelText('Cantidad de Agua en carrito')).toHaveTextContent('2');
+    expect(screen.getByLabelText('Total de compra')).toHaveTextContent('$40.00');
   });
 
   it('calculates cash tender change and supports pago exacto', async () => {
@@ -199,13 +244,13 @@ describe('Reception Home overview', () => {
     expect(screen.getByRole('heading', { name: 'Registrar devolución' })).toBeVisible();
 
     // Search client
-    const searchInput = screen.getByPlaceholderText('Buscar cliente por nombre o teléfono...');
+    const searchInput = screen.getByRole('combobox', { name: 'Buscar cliente' });
     await userEvent.type(searchInput, 'Carlos');
     expect(screen.getByText('Carlos Rivera')).toBeVisible();
 
     // Select client
     await userEvent.click(screen.getByText('Carlos Rivera'));
-    expect(screen.getByText(/Cliente seleccionado:/)).toBeVisible();
+    expect(screen.getByRole('combobox', { name: 'Buscar cliente' })).toBeDisabled();
 
     // Close modal with Cancelar
     await userEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
@@ -417,6 +462,31 @@ describe('Reception Home overview', () => {
     // Confirm shortfall in modal
     await userEvent.click(screen.getByRole('button', { name: 'Confirmar y asignar pendiente' }));
     expect(screen.getByRole('status', { name: 'Resultado de compra' })).toHaveTextContent('Cobro registrado: $10.00 MXN cobrados en efectivo y $10.00 MXN asignados como saldo pendiente a Mariana López');
+  });
+
+  it('searches demo members in the shared result list keeping attendance order', async () => {
+    render(<MemoryRouter><DemoProvider><ReceptionHome /></DemoProvider></MemoryRouter>);
+    const input = screen.getByRole('combobox', { name: 'Asignar socio' });
+    await userEvent.click(input);
+
+    const listbox = screen.getByRole('listbox', { name: 'Resultados de socios' });
+    expect(within(listbox).getByRole('group', { name: 'Con asistencia' })).toBeInTheDocument();
+    const initialOptions = within(listbox).getAllByRole('option');
+    expect(initialOptions[0]).toHaveTextContent('Mariana López');
+    expect(initialOptions[1]).toHaveTextContent('Alex Morgan');
+
+    await userEvent.type(input, 'sin coincidencias');
+    expect(screen.getByText('No hay socios que coincidan.')).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: 'Limpiar búsqueda' }));
+    expect(input).toHaveValue('');
+    await userEvent.type(input, 'delgado');
+    const filtered = within(screen.getByRole('listbox', { name: 'Resultados de socios' })).getAllByRole('option');
+    expect(filtered).toHaveLength(1);
+    expect(filtered[0]).toHaveTextContent('Sofía Delgado');
+
+    await userEvent.keyboard('{ArrowDown}{Enter}');
+    expect(screen.getByText('Sofía Delgado')).toBeVisible();
+    expect(screen.getByText('Socio asignado:')).toBeVisible();
   });
 });
 

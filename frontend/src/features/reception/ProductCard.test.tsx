@@ -20,14 +20,19 @@ describe('ProductCard', () => {
   it('delegates quantity controls to its caller', async () => {
     const onQuantityChange = vi.fn();
     render(<ProductCard product={product} stock={12} quantity={2} onQuantityChange={onQuantityChange} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Disminuir Agua' }));
     await userEvent.click(screen.getByRole('button', { name: 'Aumentar Agua' }));
-    expect(onQuantityChange).toHaveBeenCalledWith(3);
+    await userEvent.click(screen.getByRole('button', { name: 'Quitar Agua' }));
+    expect(onQuantityChange.mock.calls).toEqual([[1], [3], [0]]);
     expect(screen.getByLabelText('Cantidad de Agua')).toHaveTextContent('2');
   });
 
   it('does not decrement a disabled product from its context menu', () => {
     const onQuantityChange = vi.fn();
     const { container } = render(<ProductCard product={product} stock={12} quantity={2} disabled onQuantityChange={onQuantityChange} />);
+    for (const name of ['Disminuir Agua', 'Aumentar Agua', 'Quitar Agua']) {
+      expect(screen.getByRole('button', { name })).toBeDisabled();
+    }
     fireEvent.contextMenu(container.querySelector('article')!);
     expect(onQuantityChange).not.toHaveBeenCalled();
   });

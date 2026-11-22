@@ -25,6 +25,8 @@ import { refreshLocalRoster, markMemberRosterUncertain, clearMemberRosterUncerta
 import { Button, Notice } from '../../shared/ui';
 import AnimatedList, { type AnimatedListEntry } from '../catalog/react-bits/AnimatedList';
 import { CurrentPurchaseCard } from './CurrentPurchaseCard';
+import { MemberAssignmentField } from './home/MemberAssignmentField';
+import type { SearchMember } from './home/useMemberSearch';
 import './LiveMembershipCheckout.css';
 
 export interface CheckoutMember {
@@ -89,13 +91,6 @@ function currentVersion(plan: ActiveMembershipPlan): ActiveMembershipPlan['curre
   return plan.current_version;
 }
 
-function getInitials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return '—';
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return (parts[0][0] + parts[1][0]).toUpperCase();
-}
-
 export function LiveMembershipCheckout({
   member,
   apiRequest,
@@ -115,9 +110,8 @@ export function LiveMembershipCheckout({
 }) {
   const [operation, setOperation] = useState<CheckoutOperation>(initialOperation);
   const [selectedMember, setSelectedMember] = useState<CheckoutMember | null>(member ?? null);
-  const [membersList, setMembersList] = useState<CheckoutMember[]>([]);
+  const [membersDirectory, setMembersDirectory] = useState<SearchMember[]>([]);
   const [memberQuery, setMemberQuery] = useState('');
-  const [loadingMembers, setLoadingMembers] = useState(false);
 
   const [plans, setPlans] = useState<ActiveMembershipPlan[]>([]);
   const [registers, setRegisters] = useState<CheckoutRegister[]>([]);
@@ -164,26 +158,22 @@ export function LiveMembershipCheckout({
     if (member) setSelectedMember(member);
   }, [member]);
 
-  // Load members for search if no member is selected
+  // One directory page for local filtering while no member is assigned.
   useEffect(() => {
-    if (!selectedMember) {
-      let active = true;
-      setLoadingMembers(true);
-      const req = apiRequest ?? browserRequest;
-      req('/api/v1/members?page=1&limit=100')
-        .then(res => res.json())
-        .then((data: { items?: { id: string; full_name?: string; name?: string }[] }) => {
-          if (!active || !data?.items) return;
-          const mapped = data.items.map(m => ({
-            id: m.id,
-            name: m.full_name ?? m.name ?? m.id,
-          }));
-          setMembersList(mapped);
-        })
-        .catch(() => { /* non-fatal, fallback to manual or typed search */ })
-        .finally(() => { if (active) setLoadingMembers(false); });
-      return () => { active = false; };
-    }
+    if (selectedMember) return;
+    let active = true;
+    void (apiRequest ?? browserRequest)('/api/v1/members?page=1&limit=100')
+      .then(res => res.json())
+      .then((data: { items?: { id: string; full_name?: string; name?: string; phone?: string }[] }) => {
+        if (!active) return;
+        setMembersDirectory((data?.items ?? []).map(item => ({
+          id: item.id,
+          full_name: item.full_name ?? item.name ?? item.id,
+          phone: item.phone ?? '',
+        })));
+      })
+      .catch(() => { /* non-fatal: the field stays empty and checkout keeps its manual ids */ });
+    return () => { active = false; };
   }, [selectedMember, apiRequest]);
 
   // Saldo a favor of the selected member; unknown balance simply hides the tick.
@@ -581,9 +571,23 @@ export function LiveMembershipCheckout({
   const paymentStatus = result?.payment.status;
   const paymentConfirmed = paymentStatus === 'confirmed';
 
-  // Filtered members for search
-  const filteredMembers = membersList.filter(m =>
-    !memberQuery || m.name.toLowerCase().includes(memberQuery.trim().toLowerCase())
+  // One shared assign field for both sale and debt modes.
+  const memberTerm = memberQuery.trim().toLocaleLowerCase('es-MX');
+  const memberResults = memberTerm
+    ? membersDirectory.filter(item => item.full_name.toLocaleLowerCase('es-MX').includes(memberTerm))
+    : membersDirectory;
+  const memberField = (
+    <MemberAssignmentField
+      member={selectedMember ? { id: selectedMember.id, full_name: selectedMember.name, phone: '' } : null}
+      query={memberQuery}
+      results={memberResults}
+      locked={submitting}
+      label="Buscar socio"
+      placeholder="Buscar socio por nombre..."
+      onQueryChange={setMemberQuery}
+      onSelect={option => setSelectedMember({ id: option.id, name: option.full_name })}
+      onClear={() => { setSelectedMember(null); setMemberQuery(''); setSelectedDebtOrderId(''); setOpenDebts([]); }}
+    />
   );
 
   // AnimatedList entries for plans
@@ -768,77 +772,7 @@ export function LiveMembershipCheckout({
                 <span style={{ fontSize: '12px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.4px', color: 'var(--color-ink)', display: 'block', marginBottom: '8px' }}>
                   1. Socio beneficiario
                 </span>
-                {selectedMember ? (
-                  <div className="membership-member-badge">
-                    <div className="membership-member-avatar">{getInitials(selectedMember.name)}</div>
-                    <div style={{ flex: 1 }}>
-                      <strong>{selectedMember.name}</strong>
-                      <span className="muted" style={{ display: 'block', fontSize: '12px' }}>Socio activo en sistema</span>
-                    </div>
-                    <Button
-                      variant="secondary"
-                      className="button-sm"
-                      type="button"
-                      onClick={() => {
-                        setSelectedMember(null);
-                        setSelectedDebtOrderId('');
-                        setOpenDebts([]);
-                      }}
-                    >
-                      Cambiar socio
-                    </Button>
-                  </div>
-                ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                    <input
-                      type="text"
-                      placeholder="Buscar socio por nombre..."
-                      value={memberQuery}
-                      onChange={e => setMemberQuery(e.target.value)}
-                      style={{
-                        width: '100%',
-                        padding: '10px 12px',
-                        borderRadius: '10px',
-                        border: '1px solid var(--color-divider)',
-                        background: 'var(--color-surface)',
-                        color: 'var(--color-ink)',
-                        fontSize: '14px',
-                        boxSizing: 'border-box',
-                      }}
-                    />
-                    <div style={{ maxHeight: '150px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '4px', border: '1px solid var(--color-divider)', borderRadius: '10px', padding: '6px', background: 'var(--color-surface)' }}>
-                      {filteredMembers.map(m => (
-                        <button
-                          key={m.id}
-                          type="button"
-                          onClick={() => { setSelectedMember(m); setMemberQuery(''); }}
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            padding: '8px 10px',
-                            borderRadius: '6px',
-                            border: 'none',
-                            background: 'transparent',
-                            textAlign: 'left',
-                            cursor: 'pointer',
-                            transition: 'background 100ms ease',
-                          }}
-                          onMouseEnter={e => { e.currentTarget.style.background = 'var(--color-canvas)'; }}
-                          onMouseLeave={e => { e.currentTarget.style.background = 'transparent'; }}
-                        >
-                          <span style={{ fontWeight: 600, fontSize: '13px', color: 'var(--color-ink)' }}>{m.name}</span>
-                          <span className="muted" style={{ fontSize: '11px' }}>{m.id.slice(0, 8)}…</span>
-                        </button>
-                      ))}
-                      {filteredMembers.length === 0 && (
-                        <p className="muted" style={{ fontSize: '12px', padding: '6px 8px', margin: 0 }}>
-                          {loadingMembers ? 'Cargando socios…' : 'No hay socios que coincidan.'}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                )}
+                {memberField}
               </div>
 
               {/* 2. Adeudo pendiente */}
@@ -1021,73 +955,7 @@ export function LiveMembershipCheckout({
                   <span style={{ fontSize: '12px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.4px', color: 'var(--color-ink)', display: 'block', marginBottom: '8px' }}>
                     1. Socio beneficiario
                   </span>
-                  {selectedMember ? (
-                    <div className="membership-member-badge">
-                      <div className="membership-member-avatar">{getInitials(selectedMember.name)}</div>
-                      <div style={{ flex: 1 }}>
-                        <strong>{selectedMember.name}</strong>
-                        <span className="muted" style={{ display: 'block', fontSize: '12px' }}>ID: {selectedMember.id}</span>
-                      </div>
-                      <Button
-                        variant="secondary"
-                        className="button-sm"
-                        type="button"
-                        onClick={() => setSelectedMember(null)}
-                      >
-                        Cambiar socio
-                      </Button>
-                    </div>
-                  ) : (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                      <input
-                        type="text"
-                        placeholder="Buscar socio por nombre..."
-                        value={memberQuery}
-                        onChange={e => setMemberQuery(e.target.value)}
-                        style={{
-                          width: '100%',
-                          padding: '10px 12px',
-                          borderRadius: '10px',
-                          border: '1px solid var(--color-divider)',
-                          background: 'var(--color-surface)',
-                          color: 'var(--color-ink)',
-                          fontSize: '14px',
-                          boxSizing: 'border-box',
-                        }}
-                      />
-                      <div style={{ maxHeight: '150px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '4px', border: '1px solid var(--color-divider)', borderRadius: '10px', padding: '6px', background: 'var(--color-surface)' }}>
-                        {filteredMembers.map(m => (
-                          <button
-                            key={m.id}
-                            type="button"
-                            onClick={() => { setSelectedMember(m); setMemberQuery(''); }}
-                            style={{
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'space-between',
-                              padding: '8px 10px',
-                              borderRadius: '6px',
-                              border: 'none',
-                              background: 'transparent',
-                              textAlign: 'left',
-                              cursor: 'pointer',
-                              transition: 'background 100ms ease',
-                            }}
-                            onMouseEnter={e => { e.currentTarget.style.background = 'var(--color-canvas)'; }}
-                            onMouseLeave={e => { e.currentTarget.style.background = 'transparent'; }}
-                          >
-                            <span style={{ fontWeight: 600, fontSize: '13px', color: 'var(--color-ink)' }}>{m.name}</span>
-                            <span className="muted" style={{ fontSize: '11px' }}>{m.id.slice(0, 8)}…</span>
-                          </button>
-                        ))}
-                        {filteredMembers.length === 0 && (
-                          <p className="muted" style={{ fontSize: '12px', padding: '6px 8px', margin: 0 }}>
-                            {loadingMembers ? 'Cargando socios…' : 'No hay socios que coincidan.'}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                  )}
+                  {memberField}
                 </div>
 
                 {/* 2. Plan de membresía with AnimatedList */}

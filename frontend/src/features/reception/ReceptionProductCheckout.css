@@ -1,0 +1,99 @@
+/* Reception home product checkout only (opt-in via the existing .reception-product-purchase className).
+   Loaded after CurrentPurchaseCard.css so these rules win at equal specificity. */
+
+.reception-product-purchase .cart-member-search-input-wrap input:focus-visible {
+  /* Keep the full focus outline inside the cart's scroll viewport. */
+  outline-offset: -2px;
+}
+
+/* S5: drop the decorative glow on the active cart tab and the proceed action; focus stays on the global :focus-visible ring. */
+.current-purchase-card.reception-product-purchase .cart-checkout-stepper .stepper__segment[data-status='active'] {
+  box-shadow: none;
+}
+
+.current-purchase-card.reception-product-purchase .cart-proceed-btn.cart-primary-action-btn:not(:disabled),
+.current-purchase-card.reception-product-purchase .cart-proceed-btn.cart-primary-action-btn:hover:not(:disabled) {
+  box-shadow: none !important;
+}
+
+/* S6: cash presentation without the orange legends. */
+.current-purchase-card.reception-product-purchase .cash-change-result strong {
+  color: var(--color-ink);
+}
+
+.current-purchase-card.reception-product-purchase .reception-cash-excess {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-divider);
+  border-radius: 12px;
+  background: var(--color-surface);
+}
+
+.current-purchase-card.reception-product-purchase .reception-cash-excess-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-muted);
+}
+
+.current-purchase-card.reception-product-purchase .reception-cash-excess-heading strong {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--color-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.current-purchase-card.reception-product-purchase .reception-cash-excess-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.current-purchase-card.reception-product-purchase .reception-cash-excess-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid var(--color-boundary);
+  border-radius: 10px;
+  background: var(--color-canvas);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-ink);
+  cursor: pointer;
+}
+
+.current-purchase-card.reception-product-purchase .reception-cash-excess-option.is-selected {
+  border-color: var(--color-primary);
+  background: var(--color-soft);
+}
+
+.current-purchase-card.reception-product-purchase .reception-cash-excess-option:focus-within {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.current-purchase-card.reception-product-purchase .reception-cash-excess-option input {
+  flex: none;
+  width: auto;
+  margin: 0;
+  accent-color: var(--color-primary);
+}
+
+.current-purchase-card.reception-product-purchase .reception-cash-excess-option strong {
+  margin-left: auto;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.current-purchase-card.reception-product-purchase .reception-cash-note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--color-muted);
+}

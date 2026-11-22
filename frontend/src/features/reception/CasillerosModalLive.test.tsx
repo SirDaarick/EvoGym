@@ -1,6 +1,7 @@
-import { render, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
+import { renderWithQuery } from '@/test/renderWithQuery';
 import { CasillerosModal } from './CasillerosModal';
 
 describe('CasillerosModal live API integration', () => {
@@ -35,7 +36,7 @@ describe('CasillerosModal live API integration', () => {
       return Promise.resolve(new Response('{}', { status: 200 }));
     });
 
-    render(
+    renderWithQuery(
       <CasillerosModal
         isOpen={true}
         onClose={vi.fn()}
@@ -97,7 +98,7 @@ describe('CasillerosModal live API integration', () => {
       return Promise.resolve(new Response('{}', { status: 200 }));
     });
 
-    render(
+    renderWithQuery(
       <CasillerosModal
         isOpen={true}
         onClose={vi.fn()}
@@ -188,7 +189,7 @@ describe('CasillerosModal live API integration', () => {
       return Promise.resolve(new Response('{}', { status: 200 }));
     });
 
-    render(
+    renderWithQuery(
       <CasillerosModal
         isOpen={true}
         onClose={vi.fn()}
@@ -286,7 +287,7 @@ describe('CasillerosModal live API integration', () => {
       return Promise.resolve(new Response('{}', { status: 200 }));
     });
 
-    render(
+    renderWithQuery(
       <CasillerosModal
         isOpen={true}
         onClose={vi.fn()}
@@ -352,7 +353,7 @@ describe('CasillerosModal deposits and card (live)', () => {
     return call ? JSON.parse((call[1] as RequestInit).body as string) : undefined;
   };
   const open = (request: ReturnType<typeof makeRequest>, props: Record<string, unknown> = {}) =>
-    render(<CasillerosModal isOpen onClose={vi.fn()} apiRequest={request} branchId={branchId} registerId={registerId} {...props} />);
+    renderWithQuery(<CasillerosModal isOpen onClose={vi.fn()} apiRequest={request} branchId={branchId} registerId={registerId} {...props} />);
 
   it('assigns with expected_deposit_minor and shows the cash deposit', async () => {
     const request = makeRequest([asset()], [], (url, init) =>
@@ -449,5 +450,31 @@ describe('CasillerosModal deposits and card (live)', () => {
     await screen.findByText('Casillero asignado');
     expect(body(request, '/api/v1/rentals/lockers')).toMatchObject({ components: [], accepted_shortfall_minor: 18000 });
     expect(body(request, '/card-attempts')).toEqual({ register_id: registerId, amount_minor: 18000 });
+  });
+
+  it('uses the shared member directory and assigns the keyboard-selected member', async () => {
+    const request = makeRequest([asset()], [], (url, init) =>
+      url === '/api/v1/rentals/lockers' && init?.method === 'POST'
+        ? new Response(JSON.stringify(lockerRental({ id: 'new' })), { status: 201 })
+        : undefined);
+    open(request);
+    await screen.findAllByText('#01');
+
+    const input = screen.getByRole('combobox', { name: 'Buscar socio activo' });
+    await userEvent.type(input, 'Mariana');
+    await screen.findByText('Mariana López');
+    expect(request.mock.calls.map(([url]) => String(url)).filter(url => url.startsWith('/api/v1/members?')))
+      .toEqual(['/api/v1/members?page=1&limit=100']);
+
+    await userEvent.keyboard('{ArrowDown}{Enter}');
+    expect(screen.getByText('Socio asignado:')).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: /revisar cobro|proceder al cobro/i }));
+    await userEvent.click(screen.getByRole('radio', { name: 'Efectivo' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Confirmar cobro y asignar' }));
+
+    await screen.findByText('Casillero asignado');
+    expect(body(request, '/api/v1/rentals/lockers')).toMatchObject({
+      member_id: 'member-9', asset_id: 'asset-lock-1', expected_total_minor: 18000,
+    });
   });
 });

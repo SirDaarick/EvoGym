@@ -10,6 +10,7 @@ import { PendingBalanceModal } from './PendingBalanceModal';
 import { OvertimeSaleToggle, isShiftTransitionOrOvertime } from './OvertimeSaleToggle';
 import { PointPaymentModal, type PointVoucher } from './PointPaymentModal';
 import './CurrentPurchaseCard.css';
+import './ReceptionProductCheckout.css';
 
 export interface CheckoutPaymentBreakdown {
   mode: 'single' | 'mixed';
@@ -128,6 +129,8 @@ export function CurrentPurchaseCard({
   onPaymentMethodChange,
 }: CurrentPurchaseCardProps) {
   const dark = useIsDarkMode();
+  // Reception home product checkout opts in through its existing className, so other consumers keep today's presentation.
+  const isProductCheckout = className.split(/\s+/).includes('reception-product-purchase');
   const [internalStep, setInternalStep] = useState(1);
   const currentStep = controlledStep ?? internalStep;
 
@@ -277,6 +280,7 @@ export function CurrentPurchaseCard({
   };
 
   const tenderedMinor = parseMoney(tenderedAmount);
+  const cashExcessMinor = tenderedMinor !== null && tenderedMinor > totalMinor ? tenderedMinor - totalMinor : 0;
 
   const calculateShortfall = (): number => {
     if (selectedMethods.length === 1 && selectedMethods[0] === 'cash') {
@@ -622,7 +626,7 @@ export function CurrentPurchaseCard({
               <div className="cart-payment-context">
                 <CashTenderCalculator totalMinor={totalMinor} value={tenderedAmount} onChange={setTenderedAmount} disabled={disabled} />
                 {tenderedMinor !== null && tenderedMinor < totalMinor && (
-                  <Notice tone="warning">
+                  <Notice tone={isProductCheckout ? (assignedMember ? 'neutral' : 'error') : 'warning'}>
                     {assignedMember ? (
                       <>Monto ingresado: <strong>{formatMoney(tenderedMinor)} MXN</strong>. Al pulsar cobrar se abrirá el modal para marcar el faltante de <strong>{formatMoney(totalMinor - tenderedMinor)} MXN</strong> como saldo pendiente a <strong>{assignedMember.name}</strong>.</>
                     ) : (
@@ -630,21 +634,48 @@ export function CurrentPurchaseCard({
                     )}
                   </Notice>
                 )}
-                {canLeaveCredit && tenderedMinor !== null && tenderedMinor > totalMinor && (
-                  <div className="cart-credit-box" role="radiogroup" aria-label="Qué hacer con el excedente">
-                    <label className="cart-credit-toggle">
-                      <input type="radio" name="overpay-choice" checked={!leaveAsCredit} onChange={() => setLeaveAsCredit(false)} />
-                      Dar cambio de {formatMoney(tenderedMinor - totalMinor)}
-                    </label>
-                    <label className="cart-credit-toggle">
-                      <input type="radio" name="overpay-choice" checked={leaveAsCredit} onChange={() => setLeaveAsCredit(true)} />
-                      Dejar {formatMoney(tenderedMinor - totalMinor)} como saldo a favor
-                    </label>
-                  </div>
+                {canLeaveCredit && cashExcessMinor > 0 && (
+                  isProductCheckout ? (
+                    <div className="reception-cash-excess" role="radiogroup" aria-label="Qué hacer con el excedente">
+                      <div className="reception-cash-excess-heading">
+                        <span>Excedente</span>
+                        <strong>{`${formatMoney(cashExcessMinor)} MXN`}</strong>
+                      </div>
+                      <div className="reception-cash-excess-options">
+                        <label className={`reception-cash-excess-option${leaveAsCredit ? '' : ' is-selected'}`}>
+                          <input type="radio" name="overpay-choice" checked={!leaveAsCredit} onChange={() => setLeaveAsCredit(false)} />
+                          <span>Dar cambio</span>{' '}
+                          <strong>{`${formatMoney(cashExcessMinor)} MXN`}</strong>
+                        </label>
+                        <label className={`reception-cash-excess-option${leaveAsCredit ? ' is-selected' : ''}`}>
+                          <input type="radio" name="overpay-choice" checked={leaveAsCredit} onChange={() => setLeaveAsCredit(true)} />
+                          <span>Saldo a favor</span>{' '}
+                          <strong>{`${formatMoney(cashExcessMinor)} MXN`}</strong>
+                        </label>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="cart-credit-box" role="radiogroup" aria-label="Qué hacer con el excedente">
+                      <label className="cart-credit-toggle">
+                        <input type="radio" name="overpay-choice" checked={!leaveAsCredit} onChange={() => setLeaveAsCredit(false)} />
+                        Dar cambio de {formatMoney(cashExcessMinor)}
+                      </label>
+                      <label className="cart-credit-toggle">
+                        <input type="radio" name="overpay-choice" checked={leaveAsCredit} onChange={() => setLeaveAsCredit(true)} />
+                        Dejar {formatMoney(cashExcessMinor)} como saldo a favor
+                      </label>
+                    </div>
+                  )
                 )}
-                <Notice tone="warning">
-                  Confirma solo después de recibir el efectivo. El registro local no procesa pagos ni calcula cambio bancario.
-                </Notice>
+                {isProductCheckout ? (
+                  <p className="reception-cash-note">
+                    Confirma solo después de recibir el efectivo. El registro local no procesa pagos ni calcula cambio bancario.
+                  </p>
+                ) : (
+                  <Notice tone="warning">
+                    Confirma solo después de recibir el efectivo. El registro local no procesa pagos ni calcula cambio bancario.
+                  </Notice>
+                )}
               </div>
             )}
 

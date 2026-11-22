@@ -1,13 +1,15 @@
 import { formatMoney, parseMoney } from '@/shared/formatters/money';
 import { memberStatus } from '@/domain/membership';
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import type { LedgerEvent, PaymentMethod, Sale } from '../../domain/models';
 import { useDemo } from '../../demo/DemoProvider';
 import { expectedStock, recordMovement } from '../../demo/inventoryOperations';
 import { cartQuote, registerCart } from '../../demo/salesOperations';
-import { Button, EmptyState, Notice, PageHeader, Panel } from '../../shared/ui';
-import AnimatedList from '../catalog/react-bits/AnimatedList';
+import { EmptyState, Notice, Panel } from '../../shared/ui';
+import { ReceptionHomeHeading } from './ReceptionHomeHeading';
+import { ReceptionShortcutBar } from './home/ReceptionShortcutBar';
 import SwipeToast from '../catalog/react-bits/SwipeToast';
+import '../reception/ReceptionHomeLayout.css';
 import { CurrentPurchaseCard, type CheckoutPaymentBreakdown } from './CurrentPurchaseCard';
 import { AssignedMemberSummary } from './AssignedMemberSummary';
 import { MermaModal, type WasteItem } from './MermaModal';
@@ -17,18 +19,11 @@ import { GastoModal } from './GastoModal';
 import { ExtraModal } from './ExtraModal';
 import { CashTenderCalculator } from '../payments/CashTenderCalculator';
 import { ProductCard } from './ProductCard';
+import { ProductQuantityControls } from './ProductQuantityControls';
 import { MobileDetailPanel } from '../../shared/MobileDetailPanel';
 import { PendingBalanceModal } from './PendingBalanceModal';
-
-function TrashIcon() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
-      <line x1="10" y1="11" x2="10" y2="17" />
-      <line x1="14" y1="11" x2="14" y2="17" />
-    </svg>
-  );
-}
+import { MemberAssignmentField } from './home/MemberAssignmentField';
+import { demoMemberPickerGroups } from './home/demoMemberPickerGroups';
 
 const paymentIcons = {
   cash: (
@@ -71,47 +66,6 @@ const memberFavoriteMethods: Record<string, PaymentMethod> = {
   'demo-unknown': 'cash',
 };
 
-export const shortcutIcons = {
-  gasto: (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M21 12V7H5a2 2 0 0 1 0-4h14v4" />
-      <path d="M3 5v14a2 2 0 0 0 2 2h16v-5" />
-      <path d="M18 12a2 2 0 0 0 0 4h4v-4Z" />
-    </svg>
-  ),
-  extra: (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <circle cx="12" cy="12" r="9" />
-      <path d="M12 8v8M8 12h8" />
-    </svg>
-  ),
-  guantes: (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M6 3h8a4 4 0 0 1 4 4v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V7a4 4 0 0 1 2-3.46" />
-      <path d="M18 9h1a3 3 0 0 1 3 3v1a3 3 0 0 1-3 3h-1" />
-      <path d="M6 17v4h8v-4" />
-    </svg>
-  ),
-  suplementos: (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M7 3h10v3H7z" />
-      <path d="M5 6h14a1 1 0 0 1 1 1v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a1 1 0 0 1 1-1z" />
-      <circle cx="12" cy="13" r="3" />
-    </svg>
-  ),
-  casilleros: (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <rect x="3" y="3" width="18" height="18" rx="2" />
-      <line x1="12" y1="3" x2="12" y2="21" />
-      <line x1="3" y1="12" x2="21" y2="12" />
-      <circle cx="7.5" cy="7.5" r="1" fill="currentColor" />
-      <circle cx="16.5" cy="7.5" r="1" fill="currentColor" />
-      <circle cx="7.5" cy="16.5" r="1" fill="currentColor" />
-      <circle cx="16.5" cy="16.5" r="1" fill="currentColor" />
-    </svg>
-  ),
-};
-
 export function ReceptionHome() {
   const { state, transact } = useDemo();
   const [quantities, setQuantities] = useState<Record<string, number>>({});
@@ -151,45 +105,8 @@ export function ReceptionHome() {
     });
   }
 
-  // Theme observer for JellyRadio & AnimatedList light/dark mode adaptation
-  const [dark, setDark] = useState(() => {
-    if (typeof document === 'undefined') return false;
-    const currentTheme = document.documentElement.dataset.theme;
-    return currentTheme ? currentTheme === 'dark' : (window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false);
-  });
-
-  useEffect(() => {
-    function syncTheme() {
-      const currentTheme = document.documentElement.dataset.theme;
-      if (currentTheme) {
-        setDark(currentTheme === 'dark');
-      } else {
-        setDark(window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false);
-      }
-    }
-    const observer = new MutationObserver(syncTheme);
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-    return () => observer.disconnect();
-  }, []);
-
   // Member search in cart
-  const memberSearchContainerRef = useRef<HTMLDivElement>(null);
-  const memberInputRef = useRef<HTMLInputElement>(null);
   const [memberQuery, setMemberQuery] = useState('');
-  const [isSearchOpen, setIsSearchOpen] = useState(false);
-  const [selectedMemberIndex, setSelectedMemberIndex] = useState(-1);
-
-  useEffect(() => {
-    function handleClickOutside(event: MouseEvent | PointerEvent) {
-      if (memberSearchContainerRef.current && !memberSearchContainerRef.current.contains(event.target as Node)) {
-        setIsSearchOpen(false);
-      }
-    }
-    document.addEventListener('pointerdown', handleClickOutside);
-    return () => {
-      document.removeEventListener('pointerdown', handleClickOutside);
-    };
-  }, []);
 
   const cartId = useRef<string | null>(null);
 
@@ -236,40 +153,7 @@ export function ReceptionHome() {
     .filter(m => !hasOpenAttendance(m.id) && !hasAnyAttendance(m.id))
     .sort((a, b) => a.name.localeCompare(b.name));
 
-  const flatActiveMembers = [...withAttendance, ...withoutAttendance];
-
-  const memberGroups = [
-    ...(withAttendance.length > 0
-      ? [
-          {
-            label: 'Con asistencia',
-            items: withAttendance.map(m => ({
-              id: m.id,
-              title: m.name,
-              description: hasOpenAttendance(m.id)
-                ? '🟢 En el gimnasio · Activo'
-                : '⏱ Con asistencia · Activo',
-              meta: m.phone || undefined,
-              member: m,
-            })),
-          },
-        ]
-      : []),
-    ...(withoutAttendance.length > 0
-      ? [
-          {
-            label: 'Socios activos',
-            items: withoutAttendance.map(m => ({
-              id: m.id,
-              title: m.name,
-              description: 'Activo',
-              meta: m.phone || undefined,
-              member: m,
-            })),
-          },
-        ]
-      : []),
-  ];
+  const memberGroups = demoMemberPickerGroups(withAttendance, withoutAttendance, hasOpenAttendance, 'Socios activos');
 
   function changeQuantity(productId: string, quantity: number) {
     if (pending || !Number.isSafeInteger(quantity) || quantity < 0) return;
@@ -285,9 +169,7 @@ export function ReceptionHome() {
       return;
     }
     setAssignedMemberId(selectedId);
-    setIsSearchOpen(false);
     setMemberQuery('');
-    setSelectedMemberIndex(-1);
     const member = state.members.find(m => m.id === selectedId);
     if (member) {
       const fav =
@@ -827,105 +709,27 @@ export function ReceptionHome() {
 
   return (
     <>
-      <PageHeader
-        eyebrow="RECEPCIÓN · INICIO"
-        title="Inicio de recepción"
-        description="Socios y ventas, a un paso."
+      <ReceptionHomeHeading />
+      <ReceptionShortcutBar
+        availability={{
+          devoluciones: { disabled: pending, hint: 'Espera a que termine el cobro' },
+          merma: { disabled: pending || !hasWasteItems, hint: 'Selecciona productos en el catálogo' },
+        }}
+        onOpen={key => {
+          if (key === 'gasto') setIsGastoOpen(true);
+          else if (key === 'extra') setIsExtraOpen(true);
+          else if (key === 'suplementos') setIsSuplementosOpen(true);
+          else if (key === 'devoluciones') setIsDevolucionesOpen(true);
+          else if (key === 'merma') setIsMermaOpen(true);
+          else notifyRentalsUnavailable(key === 'guantes' ? 'Guantes' : 'Casilleros');
+        }}
       />
 
       <div className="reception-checkout">
-        {/* Left Column: Shortcuts + Product Catalog (Bounded to products width) */}
+        {/* Left Column: Product Catalog (bounded to the products column) */}
         <div className="reception-products-column">
-          {/* Top shortcuts bar */}
-          <div className="reception-shortcuts-container">
-            <div className="reception-clay-actions" role="group" aria-label="Acciones operativas rápidas">
-              <Button
-                variant="secondary"
-                className="shortcut-clay-btn"
-                onClick={() => setIsGastoOpen(true)}
-              >
-                {shortcutIcons.gasto}
-                <span>Gasto</span>
-              </Button>
-              <Button
-                variant="secondary"
-                className="shortcut-clay-btn"
-                onClick={() => setIsExtraOpen(true)}
-              >
-                {shortcutIcons.extra}
-                <span>Extra</span>
-              </Button>
-              <Button
-                variant="secondary"
-                className="shortcut-clay-btn"
-                onClick={() => notifyRentalsUnavailable('Guantes')}
-              >
-                {shortcutIcons.guantes}
-                <span>Guantes</span>
-              </Button>
-              <Button
-                variant="secondary"
-                className="shortcut-clay-btn"
-                onClick={() => setIsSuplementosOpen(true)}
-              >
-                {shortcutIcons.suplementos}
-                <span>Suplementos</span>
-              </Button>
-              <Button
-                variant="secondary"
-                className="shortcut-clay-btn"
-                onClick={() => notifyRentalsUnavailable('Casilleros')}
-              >
-                {shortcutIcons.casilleros}
-                <span>Casilleros</span>
-              </Button>
-            </div>
-          </div>
-
           {/* Product Catalog Grid */}
           <Panel className="product-catalog-panel">
-            <div className="product-catalog-header-row">
-              <div>
-                <h2>Productos disponibles</h2>
-                <p className="muted">Selecciona productos y ajusta las cantidades antes de revisar el cobro.</p>
-              </div>
-              <div className="catalog-header-actions" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <Button
-                  variant="secondary"
-                  className="catalog-devolucion-header-btn"
-                  aria-label="Devoluciones"
-                  disabled={pending}
-                  onClick={() => setIsDevolucionesOpen(true)}
-                  title="Registrar devolución de compras del día o servicios activos"
-                >
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <polyline points="1 4 1 10 7 10" />
-                    <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10" />
-                  </svg>
-                  <span>Devoluciones</span>
-                </Button>
-                <Button
-                  variant="secondary"
-                  className={`catalog-merma-header-btn ${hasWasteItems ? 'active-merma' : ''}`}
-                  aria-label="Merma"
-                  disabled={pending || !hasWasteItems}
-                  onClick={() => setIsMermaOpen(true)}
-                  title={
-                    hasWasteItems
-                      ? `Registrar merma para los productos seleccionados (${effectiveWasteItems.reduce((s, i) => s + i.quantity, 0)} uds)`
-                      : 'Selecciona productos en el catálogo para registrar merma'
-                  }
-                >
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
-                    <line x1="10" y1="11" x2="10" y2="17" />
-                    <line x1="14" y1="11" x2="14" y2="17" />
-                  </svg>
-                  <span>Merma</span>
-                </Button>
-              </div>
-            </div>
-
             {state.products.length ? (
               <div className="product-grid">
                 {state.products.map(product => {
@@ -957,6 +761,7 @@ export function ReceptionHome() {
         {/* Right Column: Cart Panel ("Carrito") */}
         <MobileDetailPanel title="Compra actual" triggerLabel="Ver compra actual" className="reception-current-purchase-slot">
         <CurrentPurchaseCard
+          className="reception-product-purchase"
           totalMinor={totalMinor}
           disabled={pending}
           shiftWindow={currentShift?.window}
@@ -995,99 +800,22 @@ export function ReceptionHome() {
           statusMessage={message}
           statusType={error ? 'error' : pending ? 'warning' : 'success'}
           memberAssignment={
-            <div className={`cart-member-section ${isSearchOpen ? 'is-dropdown-open' : ''}`}>
-              {!assignedMember ? (
-                <div className="cart-member-search" ref={memberSearchContainerRef}>
-                  <div className="field">
-                    <label htmlFor="assign-member-input">Asignar socio</label>
-                    <div className="cart-member-search-input-wrap">
-                      <input
-                        ref={memberInputRef}
-                        id="assign-member-input"
-                        type="text"
-                        role="combobox"
-                        aria-label="Asignar socio"
-                        aria-expanded={isSearchOpen}
-                        aria-autocomplete="list"
-                        autoComplete="off"
-                        placeholder="Buscar socio activo..."
-                        value={memberQuery}
-                        disabled={pending}
-                        onFocus={() => setIsSearchOpen(true)}
-                        onChange={e => {
-                          setMemberQuery(e.target.value);
-                          setIsSearchOpen(true);
-                          setSelectedMemberIndex(-1);
-                        }}
-                        onKeyDown={e => {
-                          if (e.key === 'Escape') {
-                            setIsSearchOpen(false);
-                          } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-                            e.preventDefault();
-                            setIsSearchOpen(true);
-                            const count = flatActiveMembers.length;
-                            if (count > 0) {
-                              const next =
-                                selectedMemberIndex < 0
-                                  ? e.key === 'ArrowDown' ? 0 : count - 1
-                                  : (selectedMemberIndex + (e.key === 'ArrowDown' ? 1 : -1) + count) % count;
-                              setSelectedMemberIndex(next);
-                            }
-                          } else if (e.key === 'Enter') {
-                            e.preventDefault();
-                            if (selectedMemberIndex >= 0 && selectedMemberIndex < flatActiveMembers.length) {
-                              handleAssignMember(flatActiveMembers[selectedMemberIndex].id);
-                            }
-                          }
-                        }}
-                      />
-                      {memberQuery && (
-                        <button
-                          type="button"
-                          className="cart-search-clear-btn"
-                          aria-label="Limpiar búsqueda"
-                          onClick={() => {
-                            setMemberQuery('');
-                            memberInputRef.current?.focus();
-                          }}
-                        >
-                          ×
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  {isSearchOpen && (
-                    <div className="cart-member-dropdown" onMouseDown={e => e.preventDefault()}>
-                      {flatActiveMembers.length > 0 ? (
-                        <AnimatedList
-                          id="cart-member-item"
-                          listboxId="cart-member-results"
-                          tabIndex={-1}
-                          groups={memberGroups}
-                          selectedIndex={selectedMemberIndex}
-                          onSelectedIndexChange={setSelectedMemberIndex}
-                          onItemSelect={(_item, index) => {
-                            const member = flatActiveMembers[index];
-                            if (member) handleAssignMember(member.id);
-                          }}
-                          theme={dark ? 'dark' : 'light'}
-                          accentColor="#FC6C06"
-                          frame={false}
-                          loop={false}
-                          animation="pop"
-                          width="100%"
-                          maxHeight={260}
-                        />
-                      ) : (
-                        <p className="cart-no-members-msg" role="status">
-                          No hay socios activos que coincidan.
-                        </p>
-                      )}
-                    </div>
-                  )}
-                </div>
-              ) : (
+            !assignedMember ? (
+              <MemberAssignmentField
+                member={null}
+                query={memberQuery}
+                groups={memberGroups}
+                emptyMessage="No hay socios que coincidan."
+                showClearQuery
+                locked={pending}
+                label="Asignar socio"
+                placeholder="Buscar socio activo..."
+                onQueryChange={setMemberQuery}
+                onSelect={option => handleAssignMember(option.id)}
+                onClear={() => { setAssignedMemberId(null); setMemberQuery(''); }}
+              />
+            ) : (
+              <div className="cart-member-section">
                 <div className="assigned-member-card">
                   <AssignedMemberSummary name={assignedMember.name} phone={assignedMember.phone}>
                     {assignedMember.creditMinor > 0 && (
@@ -1096,21 +824,22 @@ export function ReceptionHome() {
                       </span>
                     )}
                   </AssignedMemberSummary>
-                  <Button
-                    variant="secondary"
-                    className="button-sm"
+                  <button
+                    type="button"
+                    className="reception-assigned-member-clear"
                     aria-label="Desasignar socio"
+                    title="Desasignar socio"
                     disabled={pending}
                     onClick={() => {
                       setAssignedMemberId(null);
                       setMemberQuery('');
                     }}
                   >
-                    Desasignar
-                  </Button>
+                    ×
+                  </button>
                 </div>
-              )}
-            </div>
+              </div>
+            )
           }
         >
           {/* Step 1 Content: Cart product lines */}
@@ -1121,43 +850,13 @@ export function ReceptionHome() {
               <ul className="cart-lines">
                 {quote?.lines.map(line => (
                   <li key={line.productId} className="cart-line-row">
-                    <div className="cart-line-top-row">
+                    <div className="cart-line-info">
                       <span className="cart-line-title">{line.quantity} × {line.description}</span>
-                      <strong className="cart-line-total">{formatMoney(line.amountMinor)} MXN</strong>
-                    </div>
-                    <div className="cart-line-bottom-row">
                       <span className="cart-line-unit muted">{formatMoney(line.unitPriceMinor)} c/u</span>
-                      <div className="cart-line-actions">
-                        <button
-                          type="button"
-                          className="qty-btn"
-                          aria-label={`Disminuir ${line.description} en carrito`}
-                          disabled={pending}
-                          onClick={() => changeQuantity(line.productId, line.quantity - 1)}
-                        >
-                          −
-                        </button>
-                        <button
-                          type="button"
-                          className="qty-btn"
-                          aria-label={`Aumentar ${line.description} en carrito`}
-                          disabled={pending}
-                          onClick={() => changeQuantity(line.productId, line.quantity + 1)}
-                        >
-                          +
-                        </button>
-                        <button
-                          type="button"
-                          className="qty-btn qty-btn-remove"
-                          aria-label={`Quitar ${line.description} de carrito`}
-                          title="Quitar"
-                          disabled={pending}
-                          onClick={() => changeQuantity(line.productId, 0)}
-                        >
-                          <TrashIcon />
-                        </button>
-                      </div>
                     </div>
+                    <strong className="cart-line-total">{formatMoney(line.amountMinor)} MXN</strong>
+                    <ProductQuantityControls label={`${line.description} en carrito`} quantity={line.quantity} disabled={pending}
+                      onQuantityChange={quantity => changeQuantity(line.productId, quantity)} />
                   </li>
                 ))}
               </ul>

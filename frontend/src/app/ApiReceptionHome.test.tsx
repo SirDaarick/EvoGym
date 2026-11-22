@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithQuery as render } from '@/test/renderWithQuery';
@@ -93,7 +93,7 @@ describe('live reception cash checkout', () => {
     expect(sessionStorage.getItem('evogym:product-sale:actor')).toBeNull();
   }, 15000);
 
-  it('distinguishes same-named registers by branch', async () => {
+  it('distinguishes same-named registers by branch in the header selector', async () => {
     const request = vi.fn(async (path: string) => {
       if (path === '/api/v1/registers/product-sale-intent') return new Response('null');
       if (path.endsWith('/product-sale-intent')) return new Response('{}');
@@ -105,10 +105,141 @@ describe('live reception cash checkout', () => {
       if (path.startsWith('/api/v1/inventory/branches/')) return new Response(JSON.stringify({ items: [], total: 0 }));
       throw new Error(path);
     });
+    render(<><div id="reception-register-slot" /><ApiReceptionHome request={request} actorId="actor" /></>);
+    const slot = document.getElementById('reception-register-slot')!;
+    expect(await within(slot).findByRole('option', { name: 'Norte · Caja · front' })).toBeVisible();
+    expect(within(slot).getByRole('option', { name: 'Sur · Caja · front' })).toBeVisible();
+    expect(within(slot).getByLabelText('Caja')).toHaveValue('');
+  });
+
+  it('hides the register selector and auto-selects when only one register exists', async () => {
+    const request = vi.fn(async (path: string) => {
+      if (path === '/api/v1/registers/product-sale-intent') return new Response('null');
+      if (path.endsWith('/product-sale-intent')) return new Response('{}');
+      if (path === '/api/v1/registers') return new Response(JSON.stringify([{ id: 'register', branch_id: 'branch', code: 'front', name: 'Front', status: 'active', has_open_shift: true }]));
+      if (path === '/api/v1/inventory/branches') return new Response(JSON.stringify([{ id: 'branch', name: 'Central' }]));
+      if (path.startsWith('/api/v1/inventory/branches/')) return new Response(JSON.stringify({ items: [{ product_id: 'product', name: 'Water', price_minor: 500, quantity: 5, initialized: true, is_active: true }], total: 1 }));
+      throw new Error(path);
+    });
+    render(<><div id="reception-register-slot" /><ApiReceptionHome request={request} actorId="actor" /></>);
+    expect(await screen.findByRole('button', { name: 'Seleccionar Water' }, { timeout: 5000 })).toBeVisible();
+    expect(screen.queryByLabelText('Caja')).not.toBeInTheDocument();
+  });
+
+  it('resets the cart when the header register changes', async () => {
+    const request = vi.fn(async (path: string) => {
+      if (path === '/api/v1/registers/product-sale-intent') return new Response('null');
+      if (path.endsWith('/product-sale-intent')) return new Response('{}');
+      if (path === '/api/v1/registers') return new Response(JSON.stringify([
+        { id: 'a', branch_id: 'a', code: 'front', name: 'Caja', status: 'active', has_open_shift: true },
+        { id: 'b', branch_id: 'b', code: 'front', name: 'Caja', status: 'active', has_open_shift: true },
+      ]));
+      if (path === '/api/v1/inventory/branches') return new Response(JSON.stringify([{ id: 'a', name: 'Norte' }, { id: 'b', name: 'Sur' }]));
+      if (path.startsWith('/api/v1/inventory/branches/')) return new Response(JSON.stringify({ items: [{ product_id: 'product', name: 'Water', price_minor: 500, quantity: 5, initialized: true, is_active: true }], total: 1 }));
+      throw new Error(path);
+    });
+    render(<><div id="reception-register-slot" /><ApiReceptionHome request={request} actorId="actor" /></>);
+    const slot = document.getElementById('reception-register-slot')!;
+    await userEvent.selectOptions(await within(slot).findByLabelText('Caja'), 'a');
+    await userEvent.click(await screen.findByRole('button', { name: 'Seleccionar Water' }, { timeout: 5000 }));
+    expect(screen.queryByText('Sin productos seleccionados.')).not.toBeInTheDocument();
+    await userEvent.selectOptions(within(slot).getByLabelText('Caja'), 'b');
+    expect(await screen.findByText('Sin productos seleccionados.')).toBeVisible();
+  });
+
+  it('adjusts the current purchase with the square product controls and stock bounds', async () => {
+    const request = vi.fn(async (path: string) => {
+      if (path === '/api/v1/registers/product-sale-intent') return new Response('null');
+      if (path.endsWith('/product-sale-intent')) return new Response('{}');
+      if (path === '/api/v1/registers') return new Response(JSON.stringify([{ id: 'register', branch_id: 'branch', code: 'front', name: 'Front', status: 'active', has_open_shift: true }]));
+      if (path === '/api/v1/inventory/branches') return new Response(JSON.stringify([{ id: 'branch', name: 'Central' }]));
+      if (path.startsWith('/api/v1/inventory/branches/')) return new Response(JSON.stringify({ items: [{ product_id: 'product', name: 'Water', price_minor: 500, quantity: 5, initialized: true, is_active: true }], total: 1 }));
+      throw new Error(path);
+    });
     render(<ApiReceptionHome request={request} actorId="actor" />);
-    expect(await screen.findByRole('option', { name: 'Norte · Caja · front' })).toBeVisible();
-    expect(screen.getByRole('option', { name: 'Sur · Caja · front' })).toBeVisible();
-    expect(screen.getByLabelText('Caja')).toHaveValue('');
+    await userEvent.click(await screen.findByRole('button', { name: 'Seleccionar Water' }, { timeout: 5000 }));
+    const cart = document.querySelector('.cart-lines') as HTMLElement;
+    expect(within(cart).getByLabelText('Cantidad de Water en carrito')).toHaveTextContent('1');
+    const row = cart.querySelector('.cart-line-row') as HTMLElement;
+    const info = row.querySelector('.cart-line-info') as HTMLElement;
+    const total = row.querySelector('.cart-line-total') as HTMLElement;
+    const controls = within(row).getByLabelText('Cantidad de Water en carrito').closest('.quantity-controls') as HTMLElement;
+    expect(row.lastElementChild).toBe(controls);
+    expect(info.compareDocumentPosition(controls) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(total).toHaveTextContent('$5.00');
+    await userEvent.click(within(cart).getByRole('button', { name: 'Aumentar Water en carrito' }));
+    expect(within(cart).getByLabelText('Cantidad de Water en carrito')).toHaveTextContent('2');
+    for (let index = 0; index < 10; index += 1) await userEvent.click(within(cart).getByRole('button', { name: 'Aumentar Water en carrito' }));
+    expect(within(cart).getByLabelText('Cantidad de Water en carrito')).toHaveTextContent('5');
+    await userEvent.click(within(cart).getByRole('button', { name: 'Disminuir Water en carrito' }));
+    expect(within(cart).getByLabelText('Cantidad de Water en carrito')).toHaveTextContent('4');
+    await userEvent.click(within(cart).getByRole('button', { name: 'Quitar Water en carrito' }));
+    expect(screen.getByText('Sin productos seleccionados.')).toBeVisible();
+  });
+
+  it('searches members in an animated list and clears the assignment inline', async () => {
+    const request = vi.fn(async (path: string) => {
+      if (path === '/api/v1/registers/product-sale-intent') return new Response('null');
+      if (path.endsWith('/product-sale-intent')) return new Response('{}');
+      if (path === '/api/v1/registers') return new Response(JSON.stringify([{ id: 'register', branch_id: 'branch', code: 'front', name: 'Front', status: 'active', has_open_shift: true }]));
+      if (path === '/api/v1/inventory/branches') return new Response(JSON.stringify([{ id: 'branch', name: 'Central' }]));
+      if (path.startsWith('/api/v1/inventory/branches/')) return new Response(JSON.stringify({ items: [{ product_id: 'product', name: 'Water', price_minor: 500, quantity: 5, initialized: true, is_active: true }], total: 1 }));
+      if (path.startsWith('/api/v1/members?')) return new Response(JSON.stringify({ items: [{ id: 'm-1', full_name: 'John Doe', phone: '555' }], total: 1, page: 1, limit: 20, pages: 1 }));
+      throw new Error(path);
+    });
+    render(<ApiReceptionHome request={request} actorId="actor" />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Seleccionar Water' }, { timeout: 5000 }));
+    await userEvent.type(screen.getByRole('combobox', { name: 'Asignar socio' }), 'John');
+    expect(await screen.findByRole('listbox', { name: 'Resultados de socios' }, { timeout: 5000 })).toBeVisible();
+    await userEvent.keyboard('{ArrowDown}{Enter}');
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Asignar socio')).toHaveValue('John Doe');
+    const clear = screen.getByRole('button', { name: 'Desasignar socio' });
+    expect(clear).toHaveTextContent('×');
+    await userEvent.click(clear);
+    expect(screen.getByLabelText('Asignar socio')).toHaveValue('');
+  });
+
+  it('renders one reception heading hierarchy without duplicated catalog guidance', async () => {
+    const request = vi.fn(async (path: string) => {
+      if (path === '/api/v1/registers/product-sale-intent') return new Response('null');
+      if (path.endsWith('/product-sale-intent')) return new Response('{}');
+      if (path === '/api/v1/registers') return new Response(JSON.stringify([{ id: 'register', branch_id: 'branch', code: 'front', name: 'Front', status: 'active', has_open_shift: true }]));
+      if (path === '/api/v1/inventory/branches') return new Response(JSON.stringify([{ id: 'branch', name: 'Central' }]));
+      if (path.startsWith('/api/v1/inventory/branches/')) return new Response(JSON.stringify({ items: [], total: 0 }));
+      throw new Error(path);
+    });
+    render(<ApiReceptionHome request={request} actorId="actor" />);
+    const title = await screen.findByRole('heading', { level: 1, name: 'Inicio recepción' });
+    expect(title).toHaveClass('eyebrow');
+    const heading = within(title.closest('header')!);
+    expect(heading.getByRole('heading', { level: 2, name: 'Productos disponibles' })).toBeVisible();
+    const hint = 'Selecciona productos y ajusta las cantidades antes de revisar el cobro.';
+    expect(heading.getByText(hint)).toBeVisible();
+    expect(screen.getAllByText(hint)).toHaveLength(1);
+    expect(screen.queryByText('Socios y ventas, a un paso.')).not.toBeInTheDocument();
+  });
+
+  it('keeps all seven operational actions in one toolbar above both checkout columns', async () => {
+    const request = vi.fn(async (path: string) => {
+      if (path === '/api/v1/registers/product-sale-intent') return new Response('null');
+      if (path.endsWith('/product-sale-intent')) return new Response('{}');
+      if (path === '/api/v1/registers') return new Response(JSON.stringify([{ id: 'register', branch_id: 'branch', code: 'front', name: 'Front', status: 'active', has_open_shift: true }]));
+      if (path === '/api/v1/inventory/branches') return new Response(JSON.stringify([{ id: 'branch', name: 'Central' }]));
+      if (path.startsWith('/api/v1/inventory/branches/')) return new Response(JSON.stringify({ items: [], total: 0 }));
+      throw new Error(path);
+    });
+    render(<ApiReceptionHome request={request} actorId="actor" />);
+    const toolbar = await screen.findByRole('group', { name: 'Acciones operativas rápidas' });
+    const actions = within(toolbar).getAllByRole('button');
+    expect(actions.map(action => action.textContent?.trim())).toEqual(['Gasto', 'Extra', 'Guantes', 'Suplementos', 'Casilleros', 'Devoluciones', 'Merma']);
+    for (const action of actions) expect(action).toHaveClass('shortcut-clay-btn');
+    expect(toolbar.closest('.reception-products-column')).toBeNull();
+    expect(toolbar.closest('.reception-current-purchase-slot')).toBeNull();
+    const checkout = document.querySelector('.reception-checkout') as HTMLElement;
+    expect(toolbar.compareDocumentPosition(checkout) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(toolbar).getByRole('button', { name: 'Merma' })).toBeDisabled();
+    expect(within(document.querySelector('.product-catalog-panel') as HTMLElement).queryByRole('button', { name: 'Devoluciones' })).toBeNull();
   });
 
   it.each([403, 409])('unlocks a first-attempt %s rejection so the cart can be corrected', async status => {
@@ -475,7 +606,7 @@ it('opens guantes and casilleros modals from operational shortcuts in live mode'
     const mermaBtn = await screen.findByRole('button', { name: 'Merma' });
     await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Seleccionar Water' })).toBeEnabled());
     expect(mermaBtn).toBeDisabled();
-    expect(screen.getByText('Para registrar merma, selecciona primero los productos en el catálogo.')).toBeVisible();
+    expect(screen.queryByText('Para registrar merma, selecciona primero los productos en el catálogo.')).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('button', { name: 'Seleccionar Water' }));
     await userEvent.click(screen.getByRole('button', { name: 'Seleccionar Water' }));
@@ -514,7 +645,7 @@ it('opens guantes and casilleros modals from operational shortcuts in live mode'
       reason: 'Botella aplastada en almacén',
     });
 
-    expect(screen.getByLabelText('Cantidad de Water')).toHaveTextContent('1');
-    expect(screen.getByLabelText('Cantidad de Electrolyte')).toHaveTextContent('1');
+    expect(within(document.querySelector('.cart-lines') as HTMLElement).getByLabelText('Cantidad de Water en carrito')).toHaveTextContent('1');
+    expect(within(document.querySelector('.cart-lines') as HTMLElement).getByLabelText('Cantidad de Electrolyte en carrito')).toHaveTextContent('1');
   });
 });

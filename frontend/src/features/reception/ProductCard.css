@@ -2,6 +2,10 @@
   min-width: 0;
 }
 
+.product-card.product-clay-card {
+  min-height: 140px;
+}
+
 .product-card .product-subtitle {
   font-size: 12px;
   line-height: 1.2;
@@ -21,13 +25,7 @@
   }
 
   .product-card.product-clay-card {
-    aspect-ratio: auto;
-    min-height: 140px;
     padding: 10px;
-  }
-
-  .product-card.product-clay-card.product-selected {
-    min-height: 140px;
   }
 
   .product-card .product-tile-btn {

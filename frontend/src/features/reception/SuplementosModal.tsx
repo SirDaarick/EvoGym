@@ -1,14 +1,15 @@
 import { formatMoney, parseMoney } from '@/shared/formatters/money';
 import { memberStatus } from '@/domain/membership';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import type { PaymentMethod, SupplementProduct } from '../../domain/models';
 import { useDemo } from '../../demo/DemoProvider';
 import { quoteSupplementCart, registerSupplementCart } from '../../demo/supplementOperations';
 import { Button, Notice } from '../../shared/ui';
-import AnimatedList from '../catalog/react-bits/AnimatedList';
 import SwipeToast from '../catalog/react-bits/SwipeToast';
 import { CurrentPurchaseCard, type CheckoutPaymentBreakdown } from './CurrentPurchaseCard';
 import { ProductCard } from './ProductCard';
+import { MemberAssignmentField } from './home/MemberAssignmentField';
+import { demoMemberPickerGroups } from './home/demoMemberPickerGroups';
 import type { StockItem } from '../../api/inventoryApi';
 
 export interface SuplementosModalProps {
@@ -50,10 +51,6 @@ function DemoSuplementosModal({ isOpen, onClose }: SuplementosModalProps) {
   const [assignedMemberId, setAssignedMemberId] = useState<string | null>(null);
 
   const [memberQuery, setMemberQuery] = useState('');
-  const [isSearchOpen, setIsSearchOpen] = useState(false);
-  const [selectedMemberIndex, setSelectedMemberIndex] = useState(-1);
-  const memberSearchContainerRef = useRef<HTMLDivElement>(null);
-  const memberInputRef = useRef<HTMLInputElement>(null);
 
   const [toast, setToast] = useState<{
     open: boolean;
@@ -61,26 +58,6 @@ function DemoSuplementosModal({ isOpen, onClose }: SuplementosModalProps) {
     description: string;
     type: 'success' | 'error' | 'warning';
   } | null>(null);
-
-  const [dark, setDark] = useState(() => {
-    if (typeof document === 'undefined') return false;
-    const currentTheme = document.documentElement.dataset.theme;
-    return currentTheme ? currentTheme === 'dark' : (window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false);
-  });
-
-  useEffect(() => {
-    function syncTheme() {
-      const currentTheme = document.documentElement.dataset.theme;
-      if (currentTheme) {
-        setDark(currentTheme === 'dark');
-      } else {
-        setDark(window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false);
-      }
-    }
-    const observer = new MutationObserver(syncTheme);
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-    return () => observer.disconnect();
-  }, []);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -92,18 +69,6 @@ function DemoSuplementosModal({ isOpen, onClose }: SuplementosModalProps) {
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
-
-  useEffect(() => {
-    function handleClickOutside(event: MouseEvent | PointerEvent) {
-      if (memberSearchContainerRef.current && !memberSearchContainerRef.current.contains(event.target as Node)) {
-        setIsSearchOpen(false);
-      }
-    }
-    document.addEventListener('pointerdown', handleClickOutside);
-    return () => {
-      document.removeEventListener('pointerdown', handleClickOutside);
-    };
-  }, []);
 
   useEffect(() => {
     if (isOpen) {
@@ -155,46 +120,11 @@ function DemoSuplementosModal({ isOpen, onClose }: SuplementosModalProps) {
     .filter(m => !hasOpenAttendance(m.id) && !hasAnyAttendance(m.id))
     .sort((a, b) => a.name.localeCompare(b.name));
 
-  const flatActiveMembers = [...withAttendance, ...withoutAttendance];
-
-  const memberGroups = [
-    ...(withAttendance.length > 0
-      ? [
-          {
-            label: 'Con asistencia',
-            items: withAttendance.map(m => ({
-              id: m.id,
-              title: m.name,
-              description: hasOpenAttendance(m.id)
-                ? '🟢 En el gimnasio · Activo'
-                : '⏱ Con asistencia · Activo',
-              meta: m.phone || undefined,
-              member: m,
-            })),
-          },
-        ]
-      : []),
-    ...(withoutAttendance.length > 0
-      ? [
-          {
-            label: 'Otros socios activos',
-            items: withoutAttendance.map(m => ({
-              id: m.id,
-              title: m.name,
-              description: 'Socio activo',
-              meta: m.phone || undefined,
-              member: m,
-            })),
-          },
-        ]
-      : []),
-  ];
+  const memberGroups = demoMemberPickerGroups(withAttendance, withoutAttendance, hasOpenAttendance, 'Otros socios activos');
 
   function handleAssignMember(memberId: string) {
     setAssignedMemberId(memberId);
-    setIsSearchOpen(false);
     setMemberQuery('');
-    setSelectedMemberIndex(-1);
   }
 
   function changeQuantity(supplementId: string, nextQty: number) {
@@ -327,102 +257,25 @@ function DemoSuplementosModal({ isOpen, onClose }: SuplementosModalProps) {
               step1ActionLabel={lines.length > 0 ? `Proceder al cobro · ${formatMoney(totalMinor)} MXN →` : 'Proceder al cobro'}
               step1ActionDisabled={lines.length === 0}
               assignedMember={assignedMember ? { id: assignedMember.id, name: assignedMember.name, phone: assignedMember.phone } : null}
-              onAssignMemberClick={() => setIsSearchOpen(true)}
               onConfirmPayment={handleConfirmSale}
             >
               {/* Step 1: Member Assignment */}
               <div className="modal-cart-section">
                 <h3 className="modal-cart-section-title">Asignar cliente</h3>
                 {!assignedMember ? (
-                  <div className="cart-member-search" ref={memberSearchContainerRef}>
-                    <div className="field">
-                      <label htmlFor="sup-assign-member-input">Buscar socio activo</label>
-                      <div className="cart-member-search-input-wrap">
-                        <input
-                          ref={memberInputRef}
-                          id="sup-assign-member-input"
-                          type="text"
-                          role="combobox"
-                          aria-label="Asignar cliente"
-                          aria-expanded={isSearchOpen}
-                          aria-autocomplete="list"
-                          autoComplete="off"
-                          placeholder="Buscar socio activo..."
-                          value={memberQuery}
-                          onFocus={() => setIsSearchOpen(true)}
-                          onChange={e => {
-                            setMemberQuery(e.target.value);
-                            setIsSearchOpen(true);
-                            setSelectedMemberIndex(-1);
-                          }}
-                          onKeyDown={e => {
-                            if (e.key === 'Escape') {
-                              setIsSearchOpen(false);
-                            } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-                              e.preventDefault();
-                              setIsSearchOpen(true);
-                              const count = flatActiveMembers.length;
-                              if (count > 0) {
-                                const next =
-                                  selectedMemberIndex < 0
-                                    ? e.key === 'ArrowDown' ? 0 : count - 1
-                                    : (selectedMemberIndex + (e.key === 'ArrowDown' ? 1 : -1) + count) % count;
-                                setSelectedMemberIndex(next);
-                              }
-                            } else if (e.key === 'Enter') {
-                              e.preventDefault();
-                              if (selectedMemberIndex >= 0 && selectedMemberIndex < flatActiveMembers.length) {
-                                handleAssignMember(flatActiveMembers[selectedMemberIndex].id);
-                              }
-                            }
-                          }}
-                        />
-                        {memberQuery && (
-                          <button
-                            type="button"
-                            className="cart-search-clear-btn"
-                            aria-label="Limpiar búsqueda"
-                            onClick={() => {
-                              setMemberQuery('');
-                              memberInputRef.current?.focus();
-                            }}
-                          >
-                            ×
-                          </button>
-                        )}
-                      </div>
-                    </div>
-
-                    {isSearchOpen && (
-                      <div className="cart-member-dropdown" onMouseDown={e => e.preventDefault()}>
-                        {flatActiveMembers.length > 0 ? (
-                          <AnimatedList
-                            id="sup-member-item"
-                            listboxId="sup-member-results"
-                            tabIndex={-1}
-                            groups={memberGroups}
-                            selectedIndex={selectedMemberIndex}
-                            onSelectedIndexChange={setSelectedMemberIndex}
-                            onItemSelect={(_item, index) => {
-                              const m = flatActiveMembers[index];
-                              if (m) handleAssignMember(m.id);
-                            }}
-                            theme={dark ? 'dark' : 'light'}
-                            accentColor="#FC6C06"
-                            frame={false}
-                            loop={false}
-                            animation="pop"
-                            width="100%"
-                            maxHeight={180}
-                          />
-                        ) : (
-                          <p className="cart-no-members-msg" role="status">
-                            Sin socios activos coincidentes.
-                          </p>
-                        )}
-                      </div>
-                    )}
-                  </div>
+                  <MemberAssignmentField
+                    member={null}
+                    query={memberQuery}
+                    groups={memberGroups}
+                    emptyMessage="No hay socios que coincidan."
+                    showClearQuery
+                    locked={false}
+                    label="Buscar socio activo"
+                    placeholder="Buscar socio activo..."
+                    onQueryChange={setMemberQuery}
+                    onSelect={option => handleAssignMember(option.id)}
+                    onClear={() => { setAssignedMemberId(null); setMemberQuery(''); }}
+                  />
                 ) : (
                   <div className="assigned-member-card">
                     <div className="assigned-member-info">

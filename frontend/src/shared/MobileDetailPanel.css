@@ -45,6 +45,23 @@
   .mobile-detail-content { display: block; min-height: 0; overflow: auto; overscroll-behavior: contain; padding-block: 12px; }
   .mobile-detail-content > :first-child { margin-top: 0; }
   .mobile-detail-trigger { min-height: 44px; align-items: center; justify-content: center; padding: 8px 12px; border: 1px solid var(--color-divider, #e5e3e0); border-radius: 10px; background: var(--color-surface, #fff); color: var(--color-ink, #1f2937); font-weight: 650; }
+  /* The trigger is a bottom action bar: always reachable instead of sitting after the whole page. */
+  .mobile-detail-panel[data-open="false"] > .mobile-detail-trigger {
+    position: fixed;
+    z-index: 30;
+    left: max(16px, env(safe-area-inset-left));
+    right: max(16px, env(safe-area-inset-right));
+    bottom: max(16px, env(safe-area-inset-bottom));
+    min-height: 52px;
+    border-color: var(--color-primary, #fc6c06);
+    background: var(--color-primary, #fc6c06);
+    color: var(--color-primary-text, #080808);
+    font-size: 1rem;
+    box-shadow: 0 8px 24px rgb(0 0 0 / 28%);
+  }
+  /* Keeps the last page content clear of the fixed bar. */
+  .mobile-detail-panel[data-open="false"] { min-height: 84px; }
+  body:has(.mobile-detail-panel[data-open="false"]) .gimi-widget-root { bottom: calc(84px + env(safe-area-inset-bottom)); }
 }
 
 @media (prefers-reduced-motion: reduce) {

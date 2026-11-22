@@ -1,6 +1,7 @@
-import { render, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
+import { renderWithQuery } from '@/test/renderWithQuery';
 import { GuantesModal } from './GuantesModal';
 
 describe('GuantesModal live API integration', () => {
@@ -36,7 +37,7 @@ describe('GuantesModal live API integration', () => {
       return Promise.resolve(new Response('{}', { status: 200 }));
     });
 
-    render(
+    renderWithQuery(
       <GuantesModal
         isOpen={true}
         onClose={vi.fn()}
@@ -98,7 +99,7 @@ describe('GuantesModal live API integration', () => {
       return Promise.resolve(new Response('{}', { status: 200 }));
     });
 
-    render(
+    renderWithQuery(
       <GuantesModal
         isOpen={true}
         onClose={vi.fn()}
@@ -192,7 +193,7 @@ describe('GuantesModal live API integration', () => {
       return Promise.resolve(new Response('{}', { status: 200 }));
     });
 
-    render(
+    renderWithQuery(
       <GuantesModal
         isOpen={true}
         onClose={vi.fn()}

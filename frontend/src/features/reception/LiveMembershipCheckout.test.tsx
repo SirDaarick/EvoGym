@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { LiveMembershipCheckout } from './LiveMembershipCheckout';
 
@@ -564,6 +565,33 @@ describe('LiveMembershipCheckout', () => {
       },
       expect.any(String),
     );
+    expect(await screen.findByText(/Pago confirmado/)).toBeInTheDocument();
+  });
+
+  it('assigns a member through the shared directory picker and keeps that id in the sale', async () => {
+    const request = vi.fn(async (path: string) => {
+      if (path.startsWith('/api/v1/members')) {
+        return new Response(JSON.stringify({ items: [{ id: 'picked-member-1', full_name: 'Ana Picker', phone: '5550001234' }], total: 1 }));
+      }
+      throw new Error(path);
+    });
+    render(<LiveMembershipCheckout onClose={vi.fn()} apiRequest={request} />);
+
+    const input = await screen.findByRole('combobox', { name: 'Buscar socio' });
+    await userEvent.type(input, 'Ana');
+    await userEvent.click(await screen.findByRole('option', { name: /Ana Picker/ }));
+    expect(screen.getByRole('combobox', { name: 'Buscar socio' })).toHaveValue('Ana Picker');
+    expect(screen.getByRole('heading', { name: /Venta de membresía · Ana Picker/ })).toBeInTheDocument();
+
+    fireEvent.change(await screen.findByLabelText('Plan de membresía'), { target: { value: plan.id } });
+    fireEvent.change(screen.getByLabelText('Caja abierta'), { target: { value: register.id } });
+    await waitFor(() => expect(api.shift).toHaveBeenCalledWith(register.id, request));
+    fireEvent.click(screen.getByRole('button', { name: 'Cobrar en efectivo' }));
+
+    await waitFor(() => expect(api.cash).toHaveBeenCalledTimes(1));
+    expect(api.cash.mock.calls[0][1]).toEqual({ member_id: 'picked-member-1', plan_version_id: 'version-live-id' });
+    const memberCalls = request.mock.calls.map(([path]) => path).filter(path => path.startsWith('/api/v1/members'));
+    expect(memberCalls).toEqual(['/api/v1/members?page=1&limit=100']);
     expect(await screen.findByText(/Pago confirmado/)).toBeInTheDocument();
   });
 });

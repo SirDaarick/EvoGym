@@ -1,5 +1,6 @@
 import { formatMoney } from '@/shared/formatters/money';
 import type { Product } from '../../domain/models';
+import { ProductQuantityControls } from './ProductQuantityControls';
 import './ProductCard.css';
 
 export type ProductCardItem = {
@@ -76,37 +77,7 @@ export function ProductCard({
       {quantity !== undefined && (
         <div className="product-card-footer">
           {Boolean(quantity) && (
-            <div className="quantity-controls">
-              <button
-                type="button"
-                className="qty-btn"
-                aria-label={`Disminuir ${fullLabel}`}
-                disabled={disabled}
-                onClick={() => onQuantityChange?.(quantity - 1)}
-              >
-                −
-              </button>
-              <output aria-label={`Cantidad de ${fullLabel}`}>{quantity}</output>
-              <button
-                type="button"
-                className="qty-btn"
-                aria-label={`Aumentar ${fullLabel}`}
-                disabled={disabled}
-                onClick={() => onQuantityChange?.(quantity + 1)}
-              >
-                +
-              </button>
-              <button
-                type="button"
-                className="qty-btn qty-btn-remove"
-                aria-label={`Quitar ${fullLabel}`}
-                title="Quitar"
-                disabled={disabled}
-                onClick={() => onQuantityChange?.(0)}
-              >
-                ×
-              </button>
-            </div>
+            <ProductQuantityControls label={fullLabel} quantity={quantity} disabled={disabled} onQuantityChange={value => onQuantityChange?.(value)} />
           )}
         </div>
       )}

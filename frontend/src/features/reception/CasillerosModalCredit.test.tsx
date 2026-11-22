@@ -1,6 +1,7 @@
-import { render, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
+import { renderWithQuery } from '@/test/renderWithQuery';
 import { CasillerosModal } from './CasillerosModal';
 
 const branchId = 'branch-001';
@@ -36,7 +37,7 @@ async function openCheckout() {
 }
 
 const renderModal = (request: ReturnType<typeof makeRequest>) =>
-  render(<CasillerosModal isOpen onClose={vi.fn()} apiRequest={request} branchId={branchId} registerId={registerId} />);
+  renderWithQuery(<CasillerosModal isOpen onClose={vi.fn()} apiRequest={request} branchId={branchId} registerId={registerId} />);
 
 function postBody(request: ReturnType<typeof makeRequest>, url: string) {
   const call = request.mock.calls.find(([u, init]) => u === url && (init as RequestInit | undefined)?.method === 'POST');

@@ -1,10 +1,11 @@
 import { formatMoney } from '@/shared/formatters/money';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import type { GloveItem } from '../../domain/models';
 import { Button, FormField, Notice, useFieldErrors } from '../../shared/ui';
-import AnimatedList from '../catalog/react-bits/AnimatedList';
 import SwipeToast from '../catalog/react-bits/SwipeToast';
 import { CurrentPurchaseCard, type CheckoutPaymentBreakdown } from './CurrentPurchaseCard';
+import { LiveMemberPicker } from './home/LiveMemberPicker';
+import type { SearchMember } from './home/useMemberSearch';
 import type { AuthenticatedRequest } from '../../api/inventoryApi';
 import { getMember } from '../../api/membersApi';
 import { depositMemberCredit } from '../../api/memberCreditApi';
@@ -45,12 +46,6 @@ export interface GuantesModalProps {
   onSuccess?: () => void;
 }
 
-interface MemberSearchResult {
-  id: string;
-  full_name: string;
-  phone: string;
-}
-
 export function GuantesModal({
   isOpen,
   onClose,
@@ -70,7 +65,6 @@ export function GuantesModal({
   // Live state
   const [liveAssets, setLiveAssets] = useState<RentalAssetDTO[]>([]);
   const [liveRentals, setLiveRentals] = useState<RentalDTO[]>([]);
-  const [liveMembers, setLiveMembers] = useState<MemberSearchResult[]>([]);
   const [selectedLiveMember, setSelectedLiveMember] = useState<{ id: string; name: string; phone?: string } | null>(null);
 
   // Admin controls state
@@ -105,25 +99,12 @@ export function GuantesModal({
     return () => { active = false; };
   }, [assignedMemberId, apiRequest]);
 
-  const [memberQuery, setMemberQuery] = useState('');
-  const [isSearchOpen, setIsSearchOpen] = useState(false);
-  const [selectedMemberIndex, setSelectedMemberIndex] = useState(-1);
-  const memberSearchContainerRef = useRef<HTMLDivElement>(null);
-  const memberInputRef = useRef<HTMLInputElement>(null);
-
   const [toast, setToast] = useState<{
     open: boolean;
     title: string;
     description: string;
     type: 'success' | 'error' | 'warning';
   } | null>(null);
-
-  // Theme observer for JellyRadio & AnimatedList light/dark mode adaptation
-  const [dark, setDark] = useState(() => {
-    if (typeof document === 'undefined') return false;
-    const currentTheme = document.documentElement.dataset.theme;
-    return currentTheme ? currentTheme === 'dark' : (window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false);
-  });
 
   const refreshLive = useCallback(async () => {
     try {
@@ -153,48 +134,6 @@ export function GuantesModal({
     }
   }, [isOpen, refreshLive]);
 
-  // Live member search
-  useEffect(() => {
-    if (!isOpen) return;
-    const q = memberQuery.trim();
-    if (q.length < 2) {
-      setLiveMembers([]);
-      return;
-    }
-    let active = true;
-    const timer = setTimeout(async () => {
-      try {
-        const params = new URLSearchParams({ page: '1', limit: '20', search: q });
-        const res = await apiRequest(`/api/v1/members?${params}`);
-        if (!res.ok) return;
-        const data = (await res.json()) as { items?: MemberSearchResult[] };
-        if (active && Array.isArray(data.items)) {
-          setLiveMembers(data.items);
-        }
-      } catch {
-        if (active) setLiveMembers([]);
-      }
-    }, 250);
-    return () => {
-      active = false;
-      clearTimeout(timer);
-    };
-  }, [isOpen, apiRequest, memberQuery]);
-
-  useEffect(() => {
-    function syncTheme() {
-      const currentTheme = document.documentElement.dataset.theme;
-      if (currentTheme) {
-        setDark(currentTheme === 'dark');
-      } else {
-        setDark(window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false);
-      }
-    }
-    const observer = new MutationObserver(syncTheme);
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-    return () => observer.disconnect();
-  }, []);
-
   // Handle escape key
   useEffect(() => {
     if (!isOpen) return;
@@ -206,19 +145,6 @@ export function GuantesModal({
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
-
-  // Handle outside click for member search combobox
-  useEffect(() => {
-    function handleClickOutside(event: MouseEvent | PointerEvent) {
-      if (memberSearchContainerRef.current && !memberSearchContainerRef.current.contains(event.target as Node)) {
-        setIsSearchOpen(false);
-      }
-    }
-    document.addEventListener('pointerdown', handleClickOutside);
-    return () => {
-      document.removeEventListener('pointerdown', handleClickOutside);
-    };
-  }, []);
 
   // Reset state when opening
   useEffect(() => {
@@ -267,33 +193,14 @@ export function GuantesModal({
 
   const assignedMember = selectedLiveMember;
 
+  function handleAssignMember(member: SearchMember) {
+    setAssignedMemberId(member.id);
+    setSelectedLiveMember({ id: member.id, name: member.full_name, phone: member.phone });
+  }
 
-  const flatActiveMembers = liveMembers.map(m => ({ id: m.id, name: m.full_name, phone: m.phone }));
-
-  const memberGroups =
-    liveMembers.length > 0
-      ? [
-          {
-            label: 'Socios encontrados',
-            items: liveMembers.map(m => ({
-              id: m.id,
-              title: m.full_name,
-              description: 'Socio del gimnasio',
-              meta: m.phone || undefined,
-              member: { id: m.id, name: m.full_name, phone: m.phone },
-            })),
-          },
-        ]
-      : [];
-
-  function handleAssignMember(memberId: string, memberObj?: { id: string; name: string; phone?: string }) {
-    setAssignedMemberId(memberId);
-    if (memberObj) {
-      setSelectedLiveMember(memberObj);
-    }
-    setIsSearchOpen(false);
-    setMemberQuery('');
-    setSelectedMemberIndex(-1);
+  function clearAssignedMember() {
+    setAssignedMemberId(null);
+    setSelectedLiveMember(null);
   }
 
   function selectGlove(id: string) {
@@ -749,104 +656,21 @@ export function GuantesModal({
                   statusType="warning"
                   allowCredit
                   assignedMember={assignedMember ? { id: assignedMember.id, name: assignedMember.name, phone: assignedMember.phone, creditMinor: memberCreditMinor } : null}
-                  onAssignMemberClick={() => setIsSearchOpen(true)}
                   onConfirmPayment={handleConfirmRental}
                 >
                   {/* Step 1: Member Assignment */}
                   <div className="modal-cart-section">
                     <h3 className="modal-cart-section-title">Asignar a socio</h3>
                     {!assignedMember ? (
-                      <div className="cart-member-search" ref={memberSearchContainerRef}>
-                        <div className="field">
-                          <label htmlFor="guantes-assign-member-input">Buscar socio activo</label>
-                          <div className="cart-member-search-input-wrap">
-                            <input
-                              ref={memberInputRef}
-                              id="guantes-assign-member-input"
-                              type="text"
-                              role="combobox"
-                              aria-label="Buscar socio activo"
-                              aria-expanded={isSearchOpen}
-                              aria-autocomplete="list"
-                              autoComplete="off"
-                              placeholder="Buscar por nombre o teléfono..."
-                              value={memberQuery}
-                              onFocus={() => setIsSearchOpen(true)}
-                              onChange={e => {
-                                setMemberQuery(e.target.value);
-                                setIsSearchOpen(true);
-                                setSelectedMemberIndex(-1);
-                              }}
-                              onKeyDown={e => {
-                                if (e.key === 'Escape') {
-                                  setIsSearchOpen(false);
-                                } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-                                  e.preventDefault();
-                                  setIsSearchOpen(true);
-                                  const count = flatActiveMembers.length;
-                                  if (count > 0) {
-                                    const next =
-                                      selectedMemberIndex < 0
-                                        ? e.key === 'ArrowDown' ? 0 : count - 1
-                                        : (selectedMemberIndex + (e.key === 'ArrowDown' ? 1 : -1) + count) % count;
-                                    setSelectedMemberIndex(next);
-                                  }
-                                } else if (e.key === 'Enter') {
-                                  e.preventDefault();
-                                  if (selectedMemberIndex >= 0 && selectedMemberIndex < flatActiveMembers.length) {
-                                    const m = flatActiveMembers[selectedMemberIndex];
-                                    handleAssignMember(m.id, m);
-                                  }
-                                }
-                              }}
-                            />
-                            {memberQuery && (
-                              <button
-                                type="button"
-                                className="cart-search-clear-btn"
-                                aria-label="Limpiar búsqueda"
-                                onClick={() => {
-                                  setMemberQuery('');
-                                  memberInputRef.current?.focus();
-                                }}
-                              >
-                                ×
-                              </button>
-                            )}
-                          </div>
-                        </div>
-
-                        {/* Dropdown list */}
-                        {isSearchOpen && (
-                          <div className="cart-member-dropdown" onMouseDown={e => e.preventDefault()}>
-                            {flatActiveMembers.length > 0 ? (
-                              <AnimatedList
-                                id="guantes-member-item"
-                                listboxId="guantes-member-results"
-                                tabIndex={-1}
-                                groups={memberGroups}
-                                selectedIndex={selectedMemberIndex}
-                                onSelectedIndexChange={setSelectedMemberIndex}
-                                onItemSelect={(_item, index) => {
-                                  const m = flatActiveMembers[index];
-                                  if (m) handleAssignMember(m.id, m);
-                                }}
-                                theme={dark ? 'dark' : 'light'}
-                                accentColor="#FC6C06"
-                                frame={false}
-                                loop={false}
-                                animation="pop"
-                                width="100%"
-                                maxHeight={200}
-                              />
-                            ) : (
-                              <p className="cart-no-members-msg" role="status">
-                                No hay socios activos coincidentes.
-                              </p>
-                            )}
-                          </div>
-                        )}
-                      </div>
+                      <LiveMemberPicker
+                        request={apiRequest}
+                        member={null}
+                        locked={false}
+                        label="Buscar socio activo"
+                        placeholder="Buscar por nombre o teléfono..."
+                        onSelect={handleAssignMember}
+                        onClear={clearAssignedMember}
+                      />
                     ) : (
                       <div className="assigned-member-card">
                         <div className="assigned-member-info">
@@ -858,11 +682,7 @@ export function GuantesModal({
                           variant="secondary"
                           className="button-sm"
                           aria-label="Desasignar socio"
-                          onClick={() => {
-                            setAssignedMemberId(null);
-                            setSelectedLiveMember(null);
-                            setMemberQuery('');
-                          }}
+                          onClick={clearAssignedMember}
                         >
                           Desasignar
                         </Button>
