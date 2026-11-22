@@ -232,6 +232,9 @@ def _post_cash_sale(session, *, register_id, actor_id, member_id, items, expecte
         if total > MAX_MINOR:
             raise ValueError("Sale total exceeds supported minor units.")
         rows.append((product, item.quantity, line_total, unit_price))
+    # Rows were locked in product-id order (deadlock-free); receipts and debts list them in cart order.
+    cart_position = {item.product_id: index for index, item in enumerate(items)}
+    rows.sort(key=lambda row: cart_position[row[0].id])
     if total != expected_total_minor:
         raise ProductSaleRejected("Product prices changed; review the total.")
     _validate_sale_credit(credit_minor, total, member_id)
@@ -349,6 +352,8 @@ def post_card_product_sale(
         if total > MAX_MINOR:
             raise ValueError("Sale total exceeds supported minor units.")
         rows.append((product, item.quantity, line_total))
+    cart_position = {item.product_id: index for index, item in enumerate(items)}
+    rows.sort(key=lambda row: cart_position[row[0].id])
     if total != expected_total_minor:
         raise ProductSaleRejected("Product prices changed; review the total.")
     _validate_sale_credit(credit_minor, total, member_id)

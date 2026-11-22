@@ -188,7 +188,8 @@ def prepare_product_sale(factory, principal: Principal, register_id: UUID, paylo
 
 
 def _fingerprint_of(register_id, payload):
-    cash_amount_minor, _ = _cash_amount_args(payload)
+    # Card sale payloads carry no cash amount; they are stored with the default (None).
+    cash_amount_minor = _cash_amount_args(payload)[0] if "cash_amount_minor" in type(payload).model_fields else None
     return q.product_sale_fingerprint(
         register_id, payload.member_id, payload.items, payload.expected_total_minor, payload.credit_minor,
         cash_amount_minor)
