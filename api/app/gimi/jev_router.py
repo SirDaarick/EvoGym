@@ -6,6 +6,7 @@ thresholds (Queries: 0.68 vs Commands: 0.85) and confidence delta margin checks.
 """
 from dataclasses import dataclass
 import os
+import re
 from typing import Any
 import httpx
 
@@ -14,6 +15,11 @@ from app.gimi.tool_definitions import GimiRole, TOOL_REGISTRY, ToolKind, get_jev
 DEFAULT_QUERY_THRESHOLD = 0.68
 DEFAULT_COMMAND_THRESHOLD = 0.85
 DEFAULT_MIN_DELTA = 0.15
+
+
+def _mentions(text: str, words: tuple[str, ...]) -> bool:
+    """Keyword must start a word: 'roto' must not fire on 'protocolo', nor 'venta' on 'eventual'."""
+    return any(re.search(rf"(?<!\w){re.escape(w)}", text) for w in words)
 
 
 @dataclass(frozen=True)
@@ -140,105 +146,105 @@ class JevRouter:
         text = message.lower().strip()
 
         # Check-in action (Staff / Owner) - Command
-        if any(w in text for w in ("asistencia", "pase", "llegada", "check in", "checkin", "registra entrada")):
+        if _mentions(text, ("asistencia", "pase", "llegada", "check in", "checkin", "registra entrada")):
             choice = "staff_record_checkin"
             conf = 0.96 if choice in allowed_values else 0.0
             req_thresh = self.get_threshold_for_tool(choice)
             return JevRouteDecision(choice, conf, conf < req_thresh, req_thresh)
 
         # Expense action (Staff / Owner) - Command
-        if any(w in text for w in ("gasto", "compramos", "salida de dinero", "pago limpieza", "pague")):
+        if _mentions(text, ("gasto", "compramos", "salida de dinero", "pago limpieza", "pague")):
             choice = "staff_record_expense"
             conf = 0.95 if choice in allowed_values else 0.0
             req_thresh = self.get_threshold_for_tool(choice)
             return JevRouteDecision(choice, conf, conf < req_thresh, req_thresh)
 
         # Shrinkage action (Staff / Owner) - Command
-        if any(w in text for w in ("merma", "caducado", "roto", "abierto", "se derramo", "tirar")):
+        if _mentions(text, ("merma", "caducado", "roto", "producto abierto", "se derramo", "tirar")):
             choice = "staff_record_shrinkage"
             conf = 0.93 if choice in allowed_values else 0.0
             req_thresh = self.get_threshold_for_tool(choice)
             return JevRouteDecision(choice, conf, conf < req_thresh, req_thresh)
 
         # Restock action (Staff / Owner) - Command
-        if any(w in text for w in ("surtir", "llegaron", "reabastecer", "nuevo stock", "añadir inventario")):
+        if _mentions(text, ("surtir", "llegaron", "reabastecer", "nuevo stock", "añadir inventario")):
             choice = "staff_restock_product"
             conf = 0.91 if choice in allowed_values else 0.0
             req_thresh = self.get_threshold_for_tool(choice)
             return JevRouteDecision(choice, conf, conf < req_thresh, req_thresh)
 
         # Members Summary (Owner & Staff) - Query
-        if any(w in text for w in ("socio", "socios", "miembro", "miembros", "clientes", "cuantos socios", "cuántos socios", "base de socios", "retencion", "retención", "activos y vencidos")):
+        if _mentions(text, ("socio", "socios", "miembro", "miembros", "clientes", "cuantos socios", "cuántos socios", "base de socios", "retencion", "retención", "activos y vencidos")):
             choice = "owner_members_summary"
             conf = 0.93 if choice in allowed_values else 0.0
             req_thresh = self.get_threshold_for_tool(choice)
             return JevRouteDecision(choice, conf, conf < req_thresh, req_thresh)
 
         # Inventory Stock (Staff & Owner) - Query
-        if any(w in text for w in ("inventario", "stock", "existencias", "cuanto queda", "cuántas aguas", "cuantas aguas", "bebidas", "suplementos")):
+        if _mentions(text, ("inventario", "stock", "existencias", "cuanto queda", "cuántas aguas", "cuantas aguas", "bebidas", "suplementos")):
             choice = "staff_inventory_stock"
             conf = 0.93 if choice in allowed_values else 0.0
             req_thresh = self.get_threshold_for_tool(choice)
             return JevRouteDecision(choice, conf, conf < req_thresh, req_thresh)
 
         # Financial Overview (Owner only) - Query
-        if any(w in text for w in ("corte", "finanzas", "ingreso", "ingresos", "venta", "ventas", "vendio", "vendió", "vendimos", "cobro", "cobros", "facturacion", "resumen financiero", "ganancia", "cuanto dinero")):
+        if _mentions(text, ("corte", "finanzas", "ingreso", "ingresos", "venta", "ventas", "vendio", "vendió", "vendimos", "cobro", "cobros", "facturacion", "resumen financiero", "ganancia", "cuanto dinero")):
             choice = "owner_financial_overview"
             conf = 0.94 if choice in allowed_values else 0.0
             req_thresh = self.get_threshold_for_tool(choice)
             return JevRouteDecision(choice, conf, conf < req_thresh, req_thresh)
 
         # Attendance Analytics (Owner only) - Query
-        if any(w in text for w in ("hora pico", "aforo", "ocupacion", "ocupación", "visita", "visitas", "asistencia", "afluencia", "gente", "personas en sala")):
+        if _mentions(text, ("hora pico", "aforo", "ocupacion", "ocupación", "visita", "visitas", "asistencia", "afluencia", "gente", "personas en sala")):
             choice = "owner_attendance_analytics"
             conf = 0.92 if choice in allowed_values else 0.0
             req_thresh = self.get_threshold_for_tool(choice)
             return JevRouteDecision(choice, conf, conf < req_thresh, req_thresh)
 
         # Alerts (Owner only) - Query
-        if any(w in text for w in ("alerta", "alertas", "discrepancia", "discrepancias", "urgente", "pendientes criticos", "problemas")):
+        if _mentions(text, ("alerta", "alertas", "discrepancia", "discrepancias", "urgente", "pendientes criticos", "problemas")):
             choice = "owner_active_alerts"
             conf = 0.90 if choice in allowed_values else 0.0
             req_thresh = self.get_threshold_for_tool(choice)
             return JevRouteDecision(choice, conf, conf < req_thresh, req_thresh)
 
         # Member Status (All roles) - Query (Calibrated around 0.72 - 0.95)
-        if any(w in text for w in ("membresia", "vence", "vigencia", "mi plan", "cuando se me acaba")):
+        if _mentions(text, ("membresia", "vence", "vigencia", "mi plan", "cuando se me acaba")):
             choice = "member_membership_status"
             conf = 0.75 if choice in allowed_values else 0.0
             req_thresh = self.get_threshold_for_tool(choice)
             return JevRouteDecision(choice, conf, conf < req_thresh, req_thresh)
 
         # Member Balance (All roles) - Query
-        if any(w in text for w in ("debo", "saldo", "adeudo", "deuda", "cuanto debo")):
+        if _mentions(text, ("debo", "saldo", "adeudo", "deuda", "cuanto debo")):
             choice = "member_pending_balance"
             conf = 0.78 if choice in allowed_values else 0.0
             req_thresh = self.get_threshold_for_tool(choice)
             return JevRouteDecision(choice, conf, conf < req_thresh, req_thresh)
 
         # Member Locker (All roles) - Query
-        if any(w in text for w in ("casillero", "locker", "mi candado")):
+        if _mentions(text, ("casillero", "locker", "mi candado")):
             choice = "member_locker_status"
             conf = 0.74 if choice in allowed_values else 0.0
             req_thresh = self.get_threshold_for_tool(choice)
             return JevRouteDecision(choice, conf, conf < req_thresh, req_thresh)
 
         # Gym FAQ / Rules (All roles) - Query
-        if any(w in text for w in ("horario", "reglamento", "toalla", "precio", "cuanto cuesta", "costo", "clases")):
+        if _mentions(text, ("horario", "reglamento", "toalla", "precio", "cuanto cuesta", "costo", "clases")):
             choice = "gym_faq_and_rules"
             conf = 0.72 if choice in allowed_values else 0.0
             req_thresh = self.get_threshold_for_tool(choice)
             return JevRouteDecision(choice, conf, conf < req_thresh, req_thresh)
 
         # Human Support Escalation (All roles) - Command
-        if any(w in text for w in ("humano", "persona", "asesor", "recepcionista", "recepcion", "recepción", "hablar con alguien", "comunicame", "comunícame", "queja", "reclamo", "gerente")):
+        if _mentions(text, ("humano", "persona", "asesor", "recepcionista", "recepcion", "recepción", "hablar con alguien", "comunicame", "comunícame", "queja", "reclamo", "gerente")):
             choice = "member_request_human_support"
             conf = 0.95 if choice in allowed_values else 0.0
             req_thresh = self.get_threshold_for_tool(choice)
             return JevRouteDecision(choice, conf, conf < req_thresh, req_thresh)
 
         # Payment Link Generation (All roles) - Command
-        if any(w in text for w in ("link de pago", "link para pagar", "pagar en linea", "pagar en línea", "renovar en linea", "renovar en línea", "mandame el link", "mándame el link", "enlace de pago", "pagar membresia", "pagar membresía", "link spei", "link tarjeta")):
+        if _mentions(text, ("link de pago", "link para pagar", "pagar en linea", "pagar en línea", "renovar en linea", "renovar en línea", "mandame el link", "mándame el link", "enlace de pago", "pagar membresia", "pagar membresía", "link spei", "link tarjeta")):
             choice = "member_generate_payment_link"
             conf = 0.94 if choice in allowed_values else 0.0
             req_thresh = self.get_threshold_for_tool(choice)

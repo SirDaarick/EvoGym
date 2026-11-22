@@ -16,13 +16,23 @@ from sqlalchemy.orm import Session
 
 from app.gimi.dispatcher import DispatchResult, DispatchStatus, GimiActor, GimiDispatcher
 from app.gimi.jev_router import JevRouteDecision, JevRouter
+from app.gimi.rag.search import search as rag_search
 from app.gimi.tool_definitions import GimiRole, TOOL_REGISTRY
 from app.settings import Settings, get_settings
+
+FAQ_TOOL = "gym_faq_and_rules"
 
 SYSTEM_PROMPT = """Eres Gimi, el asistente inteligente oficial de EvoGym.
 Tu personalidad es profesional, cálida, concisa y orientada a la solución.
 No inventes información, precios ni operaciones: básate estrictamente en el contexto y los datos verificados del sistema que recibas.
 Responde de forma concisa en español neutral."""
+
+VAULT_RULES = (
+    "Reglas para esta respuesta: usa ÚNICAMENTE la información de la bóveda de conocimiento incluida arriba. "
+    "Si la bóveda no responde exactamente la pregunta, dilo con claridad y sugiere preguntar en recepción. "
+    "No agregues precios, horarios ni políticas que no aparezcan en la bóveda. "
+    "Cuando sea útil, menciona el título del documento de la bóveda del que sale el dato."
+)
 
 
 @dataclass
@@ -210,6 +220,11 @@ class GimiOrchestrator:
         # 2. Fall back to deterministic regex / heuristic extraction
         return self._extract_parameters_deterministic(tool_name, text)
 
+    @staticmethod
+    def _vault_answers(session: Session, actor: GimiActor, text: str) -> bool:
+        tool = TOOL_REGISTRY.get(FAQ_TOOL)
+        return bool(tool and actor.role in tool.allowed_roles and rag_search(session, text, limit=1))
+
     def _resolve_openrouter_key(self) -> str | None:
         if self.settings.openrouter_api_key:
             return self.settings.openrouter_api_key.get_secret_value()
@@ -244,6 +259,15 @@ class GimiOrchestrator:
             raw_params = cached_draft or {}
         else:
             decision = self.router.route_intent(clean_text, role=actor.role)
+            if decision.tool_name == "unrecognized_intent" and self._vault_answers(session, actor, clean_text):
+                # The router only knows keywords; the vault may still hold the answer, so ask it before giving up.
+                decision = JevRouteDecision(
+                    tool_name=FAQ_TOOL,
+                    confidence=self.router.query_threshold,
+                    is_ambiguous=False,
+                    required_threshold=self.router.query_threshold,
+                    explanation="Knowledge vault fallback.",
+                )
             raw_params = self._extract_parameters(decision.tool_name, clean_text)
 
         # 2. Execution Dispatcher
@@ -301,6 +325,7 @@ class GimiOrchestrator:
                     f"Resumen verificado del sistema:\n{dispatch_res.summary_for_llm}\n\n"
                     "Redacta una respuesta natural, profesional y concisa dirigida al usuario respondiendo exactamente "
                     "a su mensaje a partir del resumen verificado."
+                    + (f"\n\n{VAULT_RULES}" if dispatch_res.tool_name == FAQ_TOOL else "")
                 ),
             },
         ]

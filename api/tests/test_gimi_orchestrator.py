@@ -225,3 +225,38 @@ def test_orchestrator_slot_filling_for_missing_expense_amount(db_session):
     assert res.status == DispatchStatus.NEEDS_PARAMETERS
     assert "monto" in res.reply_text.lower()
 
+
+def test_orchestrator_answers_unrouted_question_from_knowledge_vault(db_session, monkeypatch):
+    from app.gimi.rag.ingest import Rule, ingest_rules
+
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    ingest_rules(db_session, [Rule("mascotas", "regulations", "Politica de mascotas",
+                                   "No se permiten mascotas dentro de las instalaciones.")])
+    orchestrator = GimiOrchestrator(settings=Settings(environment="test", openrouter_api_key=None))
+
+    res = orchestrator.interact(db_session, GimiActor(role=GimiRole.MEMBER), "¿Se permiten mascotas?")
+    assert res.status == DispatchStatus.SUCCESS
+    assert res.tool_called == "gym_faq_and_rules"
+    assert "No se permiten mascotas" in res.reply_text
+
+    # A question the vault does not cover still asks for clarification instead of inventing an answer.
+    res = orchestrator.interact(db_session, GimiActor(role=GimiRole.MEMBER), "hola como estas el clima de hoy")
+    assert res.status == DispatchStatus.AMBIGUOUS
+
+
+def test_orchestrator_vault_answers_are_constrained_to_vault_in_llm_prompt(db_session):
+    from app.gimi.rag.ingest import Rule, ingest_rules
+
+    ingest_rules(db_session, [Rule("toalla", "regulations", "Uso de toalla", "Es obligatorio usar toalla.")])
+    orchestrator = GimiOrchestrator(settings=Settings(environment="test", openrouter_api_key="sk-or-v1-fake"))
+    with patch.object(orchestrator.router, "route_intent", return_value=MagicMock(
+            tool_name="gym_faq_and_rules", confidence=0.9, is_ambiguous=False, required_threshold=0.68)), \
+         patch.object(orchestrator, "_extract_parameters", return_value={"query": "toalla"}), \
+         patch("httpx.Client.post") as mock_post:
+        mock_post.return_value = MagicMock(status_code=200, json=lambda: {"choices": [{"message": {"content": "ok"}}]})
+        orchestrator.interact(db_session, GimiActor(role=GimiRole.MEMBER), "¿Es obligatoria la toalla?")
+
+    prompt = mock_post.call_args.kwargs["json"]["messages"][1]["content"]
+    assert "Es obligatorio usar toalla." in prompt
+    assert "ÚNICAMENTE la información de la bóveda" in prompt
+

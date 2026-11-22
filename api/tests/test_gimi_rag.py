@@ -125,6 +125,15 @@ def test_search_orders_by_cosine_and_filters(factory):
         assert search(s, "toalla", OtherModel()) == []  # chunks embedded with another model are not comparable
 
 
+def test_search_drops_chunks_that_share_no_topic_word(factory):
+    with factory.begin() as s:
+        ingest_rules(s, RULES)
+    with factory.begin() as s:
+        assert search(s, "como estara el clima de manana", limit=3) == []
+        assert search(s, "que es lo que hay", limit=3) == []  # only filler words
+        assert [h.source_ref for h in search(s, "¿Es obligatorio llevar toallas?", limit=3)] == ["regulations/toalla"]
+
+
 def test_knowledge_search_tool_is_allowlisted_and_read_only(factory):
     assert "knowledge_search" in ALLOWED_TOOLS and authorize_tool("knowledge_search") == "knowledge_search"
     with factory.begin() as s:
