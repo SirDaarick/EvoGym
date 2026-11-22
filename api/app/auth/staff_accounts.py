@@ -19,8 +19,9 @@ from app.auth.schemas import (
     AdminBranchItem, AdminBranchPage, AdminRosterProfileItem, AdminRosterProfilePage, ReceptionStationCreateRequest,
     ReceptionStationIssued, ReceptionStationItem, ReceptionStationPage, ResolveProductSaleIntentRequest,
     StaffAccountItem, StaffAccountLinkRequest, StaffAccountLinkResult, StaffAccountPage,
+    StaffBranchesPage, StaffBranchesRequest,
 )
-from app.db.models import ProductSaleIntent, ReceptionStation
+from app.db.models import ProductSaleIntent, ReceptionStation, RoleGrant, StaffRosterProfile
 from app.errors import HttpStatusError
 from app.observability.security import SecurityEventType, make_security_event, queue_security_event
 from app.sales import service as sales_service
@@ -187,6 +188,57 @@ def list_staff_accounts(factory, principal: Principal, branch_id: UUID) -> Staff
             )
             for staff, _credential in accounts
         ])
+
+
+def get_staff_branches(factory, principal: Principal, staff_id: UUID) -> StaffBranchesPage:
+    with factory.begin() as session:
+        _require_live_admin(session, principal, target_id=staff_id)
+        return StaffBranchesPage(branch_ids=sorted(
+            {row.branch_id for row in q.lock_profiles_of_staff(session, staff_id) if row.is_active}, key=str))
+
+
+def set_staff_branches(factory, principal: Principal, staff_id: UUID, payload: StaffBranchesRequest) -> StaffBranchesPage:
+    """Make `payload.branch_ids` exactly the branches the employee can log into.
+
+    A branch is reachable at login only with an active linked roster profile AND an active receptionist
+    grant there, so both are written in one transaction. Removals deactivate, never delete (history stays).
+    """
+    wanted = sorted(set(payload.branch_ids), key=str)
+    try:
+        with factory.begin() as session:
+            _require_live_admin(session, principal, target_id=staff_id)
+            if q.lock_pin_credential(session, staff_id) is None:
+                raise HttpStatusError(404)
+            profiles = q.lock_profiles_of_staff(session, staff_id)
+            if not profiles:
+                raise HttpStatusError(409)  # nothing to copy name/position from: link a profile first
+            template = profiles[0]
+            by_branch = {row.branch_id: row for row in profiles}
+            known = set(by_branch) | set(wanted)
+            for branch_id in sorted(known, key=str):
+                if branch_id in wanted and q.lock_active_branch(session, branch_id) is None:
+                    raise HttpStatusError(404)
+                profile = by_branch.get(branch_id)
+                grant = q.lock_reception_grant(session, staff_id, branch_id)
+                keep = branch_id in wanted
+                if profile is None and keep:
+                    session.add(StaffRosterProfile(branch_id=branch_id, staff_user_id=staff_id,
+                                                   full_name=template.full_name, position=template.position))
+                elif profile is not None:
+                    profile.is_active = keep
+                if grant is None and keep:
+                    session.add(RoleGrant(staff_id=staff_id, role="receptionist", scope_kind="branch", branch_id=branch_id))
+                elif grant is not None:
+                    grant.is_active = keep
+            session.flush()
+            queue_security_event(session, make_security_event(
+                SecurityEventType.ADMIN_ROLE_GRANTED,
+                employee_id=staff_id,
+                initiating_actor_id=principal.staff_id,
+            ))
+            return StaffBranchesPage(branch_ids=wanted)
+    except IntegrityError:
+        raise HttpStatusError(409) from None
 
 
 def list_admin_branches(factory, principal: Principal) -> AdminBranchPage:

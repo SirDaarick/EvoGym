@@ -58,6 +58,15 @@ class StaffAccountLinkResult(BaseModel):
     link_state: str
 
 
+class StaffBranchesRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    branch_ids: list[UUID] = Field(min_length=1, max_length=50)
+
+
+class StaffBranchesPage(BaseModel):
+    branch_ids: list[UUID]
+
+
 class ReceptionStationCreateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     branch_id: UUID

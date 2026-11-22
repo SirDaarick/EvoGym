@@ -433,3 +433,63 @@ def test_resolving_intent_whose_key_was_used_for_a_different_request_conflicts(t
     finally:
         if client is not None: client.close()
         engine.dispose()
+
+
+def _link(client, admin, profile_id, staff_id):
+    response = client.post(f"/api/v1/admin/staff-accounts/roster-profiles/{profile_id}/link", headers=admin,
+                           json={"staff_user_id": str(staff_id)})
+    assert response.status_code == 200, response.text
+
+
+def test_admin_assigns_branches_by_syncing_profile_and_reception_grant_and_reactivates_on_return(tmp_path):
+    url, engine, factory, ids = _setup(tmp_path)
+    try:
+        client, admin = _client(url)
+        _link(client, admin, ids["profile_a"], ids["employee"])
+        path = f"/api/v1/admin/staff-accounts/{ids['employee']}/branches"
+        assert client.get(path, headers=admin).json() == {"branch_ids": [str(ids["branch_a"])]}
+
+        both = sorted([str(ids["branch_a"]), str(ids["branch_b"])])
+        assert client.put(path, headers=admin, json={"branch_ids": both}).json() == {"branch_ids": both}
+        with factory() as session:
+            created = session.scalar(select(StaffRosterProfile).where(
+                StaffRosterProfile.staff_user_id == ids["employee"], StaffRosterProfile.branch_id == ids["branch_b"]))
+            assert (created.full_name, created.position, created.is_active) == ("Employee A", "Coach", True)
+        assert client.get(path, headers=admin).json() == {"branch_ids": both}
+
+        assert client.put(path, headers=admin, json={"branch_ids": [str(ids["branch_a"])]}).status_code == 200
+        with factory() as session:
+            grants = {g.branch_id: g.is_active for g in session.scalars(
+                select(RoleGrant).where(RoleGrant.staff_id == ids["employee"], RoleGrant.role == "receptionist"))}
+            assert grants == {ids["branch_a"]: True, ids["branch_b"]: False}
+        assert client.get(path, headers=admin).json() == {"branch_ids": [str(ids["branch_a"])]}
+
+        assert client.put(path, headers=admin, json={"branch_ids": both}).status_code == 200
+        with factory() as session:
+            profiles = session.scalars(select(StaffRosterProfile).where(StaffRosterProfile.staff_user_id == ids["employee"])).all()
+            assert len(profiles) == 2 and all(p.is_active for p in profiles)
+            assert all(g.is_active for g in session.scalars(select(RoleGrant).where(RoleGrant.staff_id == ids["employee"])))
+    finally:
+        client.close()
+        engine.dispose()
+
+
+def test_staff_branch_assignment_rejects_bad_input_and_non_admins(tmp_path):
+    url, engine, factory, ids = _setup(tmp_path)
+    try:
+        client, admin = _client(url)
+        _link(client, admin, ids["profile_a"], ids["employee"])
+        path = f"/api/v1/admin/staff-accounts/{ids['employee']}/branches"
+        assert client.put(path, headers=admin, json={"branch_ids": []}).status_code == 422
+        assert client.put(path, headers=admin, json={"branch_ids": [str(ids["inactive_branch"])]}).status_code == 404
+        assert client.put(f"/api/v1/admin/staff-accounts/{ids['other']}/branches", headers=admin,
+                          json={"branch_ids": [str(ids["branch_a"])]}).status_code == 409  # no linked profile yet
+        assert client.put(path, json={"branch_ids": [str(ids["branch_a"])]}).status_code == 401
+        from app.auth.sessions import issue_session
+        receptionist = issue_session(factory, "reception@example.invalid", "2222", ids["branch_a"],
+                                     datetime.now(timezone.utc) + timedelta(hours=1))
+        assert client.put(path, headers={"Authorization": f"Bearer {receptionist.token}"},
+                          json={"branch_ids": [str(ids["branch_a"])]}).status_code == 401
+    finally:
+        client.close()
+        engine.dispose()
