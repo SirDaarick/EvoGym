@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import type { AuthenticatedRequest } from '../../api/membershipCheckoutApi';
 import { listBranches, type BranchItem } from '../../api/inventoryApi';
+import { useAdminBranch, useBranchFilter } from '../../app/AdminBranchContext';
 import { getGimiOverview } from '../../api/ownerGimiApi';
 import { formatShiftWindow, getOwnerOverview, type OwnerOverviewResponse } from '../../api/ownerOverviewApi';
 import { Button, Notice, PageHeader, SkeletonBentoOverview } from '../../shared/ui';
@@ -25,7 +26,8 @@ export function LiveOverview({ apiRequest }: { apiRequest: AuthenticatedRequest 
   const [gimiSummary, setGimiSummary] = useState<{ resolutionRate: number; totalConversations: number } | null>(null);
   const [reload, setReload] = useState(0);
   const [branches, setBranches] = useState<BranchItem[]>([]);
-  const branchId = params.get('branch_id') ?? '';
+  const branchId = useBranchFilter();
+  const headerOwnsBranch = Boolean(useAdminBranch()?.branchId);
   const scope = JSON.stringify([branchId, period?.from, period?.to]);
   const data = snapshot?.request === apiRequest ? snapshot.data : null;
   const hasSnapshot = Boolean(data && snapshot?.scope === scope);
@@ -112,7 +114,7 @@ export function LiveOverview({ apiRequest }: { apiRequest: AuthenticatedRequest 
       category: row.category, label: row.category, color: 'var(--color-warning, #d68b19)', count: row.count,
     })) }} gimiSummary={gimiSummary} retailRevenueMinor={inventory.retail_revenue_minor}
     onRefresh={refresh}
-    branch={{ options: branches, value: branchId || data.period.branch_id, onChange: id => updateParams({ branch_id: id }) }}
+    branch={headerOwnsBranch ? undefined : { options: branches, value: branchId || data.period.branch_id, onChange: id => updateParams({ branch_id: id }) }}
     live={{ updatedAt: snapshot?.updatedAt, stale: hasSnapshot && snapshot?.stale, operations: data.operations && { registers: data.operations.registers_count,
       openShifts: data.operations.open_shifts_count, syncFlags: data.operations.open_sync_flags_count },
       timezone: data.period.timezone, totalCheckIns: attendance.total_check_ins, sold: attendance.memberships_sold_count,

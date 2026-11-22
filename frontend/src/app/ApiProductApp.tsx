@@ -24,6 +24,7 @@ import { OfflineStatusBadge } from '../offline/OfflineStatusBadge';
 import { PendingCheckInLog } from '../offline/PendingCheckInLog';
 import { ApplicationShell, type ProductNavigationItem, type ShellIconName } from './ApplicationShell';
 import { homePath, navigation, rolePath } from './navigation';
+import { AdminBranchProvider, BranchSwitcher } from './AdminBranchContext';
 import type { Role } from '../domain/models';
 
 function UnavailablePage({ title }: { title: string }) {
@@ -172,7 +173,7 @@ export function ApiProductApp() {
     content = <UnavailablePage title="Personal" />;
   }
 
-  return <ApplicationShell
+  return <AdminBranchProvider request={isAdmin && admin.status === 'authenticated' ? admin.request : null}><ApplicationShell
     items={shellItems}
     brandTo={homePath(role)}
     caption={principal.identity.display_name}
@@ -185,6 +186,7 @@ export function ApiProductApp() {
       </Link>
     </>}
     headerActionsBeforeTheme={<>
+      {isAdmin && <BranchSwitcher />}
       <OfflineStatusBadge />
       {role === 'RECEPTION' && <PendingCheckInLog />}
       <ShiftHeaderButton role={role} request={apiRequest} />
@@ -195,5 +197,5 @@ export function ApiProductApp() {
     </> : undefined}
     sidebarBottomItems={appSidebarItems}
     afterMain={<GimiChatWidget role={role} request={apiRequest} />}
-  >{content}</ApplicationShell>;
+  >{content}</ApplicationShell></AdminBranchProvider>;
 }

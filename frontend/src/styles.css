@@ -97,6 +97,8 @@
   .header-search-group .global-member-search { flex: 1 1 auto; max-width: 100%; margin: 0; min-width: 0; }
   .header-new-btn { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; flex-shrink: 0; padding: 10px 16px; font-weight: 600; font-size: 14px; text-decoration: none; }
   .header-new-btn svg { flex-shrink: 0; }
+  .header-branch-name { font-weight: 600; font-size: 14px; white-space: nowrap; }
+  .header-branch-select { max-width: 200px; }
   .header-actions { justify-self: end; display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
   .header-action-control {
     display: inline-flex;

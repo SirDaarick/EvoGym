@@ -1,6 +1,7 @@
 import type { AttendancePeriod } from '@/domain/attendance';
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
+import { useBranchFilter } from '../../app/AdminBranchContext';
 import { validPeriod, type ReportingPeriod } from '@/domain/reporting';
 import type { AuthenticatedRequest } from '../../api/membershipCheckoutApi';
 import { getOwnerAttendance, setGymCapacity, type OwnerAttendance } from '../../api/ownerAttendanceApi';
@@ -52,7 +53,7 @@ export function toAttendanceSummary(data: OwnerAttendance, period: AttendancePer
 
 export function LiveAttendance({ apiRequest }: { apiRequest: AuthenticatedRequest }) {
   const [params, setParams] = useSearchParams();
-  const branchId = params.get('branch_id') || undefined;
+  const branchId = useBranchFilter() || undefined;
   const from = params.get('from') ?? '';
   const to = params.get('to') ?? '';
   const range = validPeriod({ from, to }) ? { from, to } : undefined;

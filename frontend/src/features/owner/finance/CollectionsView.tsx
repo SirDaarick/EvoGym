@@ -47,6 +47,8 @@ export interface LivePendingMoneyViewProps {
   selectedBranchId: string;
   branchOptions: PendingMoneyBranchOption[];
   onBranchChange: (branchId: string) => void;
+  /** The header selector owns the branch, so the local one is hidden. */
+  branchFromHeader?: boolean;
   reviewingPaymentId: string | null;
   reviewError: string | null;
   onReviewTransfer: (paymentId: string, status: 'confirmed' | 'pending') => void;
@@ -297,7 +299,7 @@ export function CollectionsView({
       </div>
       {livePendingMoney?.enabled ? (
         <>
-          <label className="finance-granularity" htmlFor="pending-money-branch">
+          {!livePendingMoney.branchFromHeader && <label className="finance-granularity" htmlFor="pending-money-branch">
             Sucursal
             <select
               id="pending-money-branch"
@@ -311,7 +313,7 @@ export function CollectionsView({
                 </option>
               ))}
             </select>
-          </label>
+          </label>}
           {(livePendingMoney.reviewError || livePendingMoney.error) && (
             <div role="alert">
               <Notice tone="error">{livePendingMoney.reviewError ?? livePendingMoney.error}</Notice>

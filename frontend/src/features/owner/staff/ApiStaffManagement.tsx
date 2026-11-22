@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Button, Panel, SkeletonTable } from '@/shared/ui';
+import { useAdminBranch } from '@/app/AdminBranchContext';
 import { DevicePairingModal } from '@/features/staff/DevicePairingModal';
 import { branchPayrollDate, type PayrollItem } from '@/api/payrollApi';
 import type { AdminRosterProfileChoice } from '@/api/staffCredentialsApi';
@@ -17,7 +18,10 @@ import type { StatusFilter } from './utils';
 
 /** Server-only staff management for the authenticated product shell. */
 export function ApiStaffManagement() {
-  const [branchId, setBranchId] = useState('');
+  // shortcut: local branch select stays as fallback when no header provider is mounted (standalone/tests); drop it once nothing renders this screen outside the shell.
+  const globalBranch = useAdminBranch();
+  const [localBranchId, setBranchId] = useState('');
+  const branchId = globalBranch ? globalBranch.branchId : localBranchId;
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [actionError, setActionError] = useState('');
@@ -47,11 +51,10 @@ export function ApiStaffManagement() {
 
   // With a single branch there is nothing to choose; open its roster directly.
   useEffect(() => {
-    if (!branchId && branches.length === 1) setBranchId(branches[0].id);
-  }, [branchId, branches]);
+    if (!globalBranch && !branchId && branches.length === 1) setBranchId(branches[0].id);
+  }, [globalBranch, branchId, branches]);
 
-  function selectBranch(nextBranchId: string) {
-    setBranchId(nextBranchId);
+  function resetForBranch() {
     setEditingId(null);
     setCreating(false);
     setPayrollDialog(null);
@@ -61,6 +64,15 @@ export function ApiStaffManagement() {
     payrollMutation.reset();
     actions.reset();
   }
+
+  function selectBranch(nextBranchId: string) {
+    setBranchId(nextBranchId);
+    resetForBranch();
+  }
+
+  // The header selector changes the branch from outside, so reset the same way when it moves.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (globalBranch) resetForBranch(); }, [branchId]);
 
   function openEdit(profile: AdminRosterProfileChoice) {
     setEditingId(profile.id);
@@ -132,7 +144,7 @@ export function ApiStaffManagement() {
           searchQuery={searchQuery} onSearchChange={setSearchQuery}
           statusFilter={statusFilter} onStatusChange={setStatusFilter}
           placeholder="Buscar recepcionista o turno..."
-          leading={
+          leading={globalBranch ? undefined : (
             <div className="field staff-mgmt-search">
               <label htmlFor="api-staff-branch">Sucursal</label>
               <select id="api-staff-branch" value={branchId} disabled={creating || roster.loading || !branches.length}
@@ -141,7 +153,7 @@ export function ApiStaffManagement() {
                 {branches.map(branch => <option key={branch.id} value={branch.id}>{branch.name} ({branch.code})</option>)}
               </select>
             </div>
-          }
+          )}
         />
         {error && <p role="alert" className="staff-pin-error">{error}</p>}
         {notice && <p role="status">{notice}</p>}
@@ -149,7 +161,7 @@ export function ApiStaffManagement() {
         <StaffRosterTable
           profiles={filteredProfiles} accounts={accounts} series={series} payroll={payroll}
           payrollWeekStart={payrollDate?.weekStart ?? null}
-          emptyMessage={branchId ? 'No se encontraron recepcionistas con los criterios actuales.' : 'Selecciona una sucursal para consultar al personal.'}
+          emptyMessage={branchId ? 'No se encontraron recepcionistas con los criterios actuales.' : globalBranch ? 'Selecciona una sucursal en la barra superior para consultar al personal.' : 'Selecciona una sucursal para consultar al personal.'}
           pinIssuingId={actions.issuingId} deactivationBusy={actions.deactivationBusy}
           onPayroll={openPayroll} onIssuePin={issuePin} onPairDevice={setDeviceProfile} onEdit={openEdit}
           onDeactivation={(profile, active) => actions.openDeactivation({ profile, active })}

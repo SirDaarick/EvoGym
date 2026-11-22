@@ -9,6 +9,7 @@ import type { PaginationState, SortingState, Updater } from '@tanstack/react-tab
 import type { AuthenticatedRequest } from '../../api/membershipCheckoutApi';
 import { listAdminExpenses, voidExpense, type ExpenseDTO } from '../../api/expensesApi';
 import { listBranches } from '../../api/inventoryApi';
+import { useAdminBranch } from '../../app/AdminBranchContext';
 import {
   createTransferReviewIdempotencyKey,
   getPendingMoney,
@@ -48,7 +49,10 @@ export function ExpenseReport({ apiRequest }: ExpenseReportProps) {
   const [granularity, setGranularity] = useState<FlowGranularity>('day');
 
   const [linkedBranchId] = useState(() => params.get('branch_id') || 'ALL');
-  const [selectedBranchId, setSelectedBranchId] = useState(linkedBranchId);
+  const globalBranch = useAdminBranch();
+  const [selectedBranchId, setSelectedBranchId] = useState(globalBranch ? globalBranch.branchId || 'ALL' : linkedBranchId);
+  const globalBranchId = globalBranch ? globalBranch.branchId || 'ALL' : null;
+  useEffect(() => { if (globalBranchId) setSelectedBranchId(globalBranchId); }, [globalBranchId]);
   const [branchOptions, setBranchOptions] = useState<PendingMoneyBranchOption[]>([]);
   const [pendingMoneyResponse, setPendingMoneyResponse] = useState<PendingMoneyResponse | null>(null);
   const [pendingMoneyLoading, setPendingMoneyLoading] = useState<boolean>(true);
@@ -264,6 +268,7 @@ export function ExpenseReport({ apiRequest }: ExpenseReportProps) {
               setReviewError(null);
               setSelectedBranchId(branchId);
             },
+            branchFromHeader: Boolean(globalBranch),
             reviewingPaymentId,
             reviewError,
             onReviewTransfer: (paymentId, status) => {
@@ -275,7 +280,7 @@ export function ExpenseReport({ apiRequest }: ExpenseReportProps) {
           <ExpensesView items={expenseItems} loading={expenseLoading} filters={expenseFilters} onFiltersChange={updateExpenseFilters} table={expenseTable}
             onAdd={() => setBusinessOpen(true)}
             onVoid={async (id, reason) => { await voidExpense(apiRequest, id, reason); setExpenseRefresh(value => value + 1); }}
-            branches={expenseBranches} selectedBranchId={selectedBranchId} onBranchChange={setSelectedBranchId}
+            branches={expenseBranches} selectedBranchId={selectedBranchId} onBranchChange={globalBranch ? undefined : setSelectedBranchId}
             setSorting={updater => updateSorting(setExpenseTable, updater)} setPagination={updater => updatePagination(setExpenseTable, updater)} />
           <GastoModal isOpen={businessOpen} onClose={() => setBusinessOpen(false)} apiRequest={apiRequest} mode="business" branches={expenseBranches} onSaved={() => { setBusinessOpen(false); setExpenseRefresh(value => value + 1); }} /></>
           : <LivePayrollView apiRequest={apiRequest} range={range} branchId={selectedBranchId === 'ALL' ? undefined : selectedBranchId} />;

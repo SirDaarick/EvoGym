@@ -21,6 +21,7 @@ import {
   Search01Icon,
 } from '@hugeicons/core-free-icons';
 
+import { useBranchFilter } from '../../app/AdminBranchContext';
 import {
   getInventoryAnalytics,
   type InventoryPeriod,
@@ -76,7 +77,9 @@ function LiveInventoryAnalytics({ apiRequest }: { apiRequest: AuthenticatedReque
 
   // Live API state
   const [branches, setBranches] = useState<BranchItem[]>([]);
-  const [selectedBranchId, setSelectedBranchId] = useState<string>('');
+  const headerBranchId = useBranchFilter();
+  const [selectedBranchId, setSelectedBranchId] = useState<string>(headerBranchId);
+  useEffect(() => { if (headerBranchId) setSelectedBranchId(headerBranchId); }, [headerBranchId]);
   const [liveStock, setLiveStock] = useState<StockItem[]>([]);
   const [liveMovements, setLiveMovements] = useState<StockMovementItem[]>([]);
   const [loadError, setLoadError] = useState('');

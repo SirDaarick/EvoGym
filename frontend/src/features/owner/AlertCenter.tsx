@@ -25,6 +25,7 @@ import {
   type AdminSecurityAlert,
 } from '../../api/adminSecurityAlertsApi';
 import { useOptionalAdminSession } from '../auth/AdminSessionProvider';
+import { useAdminBranch } from '../../app/AdminBranchContext';
 import { listBranches, listPurchaseCostAlerts, type AuthenticatedRequest, type BranchItem, type PurchaseCostAlert } from '../../api/inventoryApi';
 import {
   listRentalAlerts,
@@ -354,6 +355,14 @@ export function AlertCenter({ apiRequest: explicitRequest, branchId: explicitBra
       active = false;
     };
   }, [effectiveRequest]);
+
+  // A branch picked in the header wins; with "all" selected alerts keep their own selector (they are per-branch).
+  const globalBranchId = useAdminBranch()?.branchId;
+  useEffect(() => {
+    if (!globalBranchId) return;
+    setSelectedBranchId(globalBranchId);
+    setSelectedCategory('all');
+  }, [globalBranchId]);
 
   const refreshRentalAlerts = useCallback(async () => {
     if (!effectiveRequest || !selectedBranchId) {
@@ -829,7 +838,7 @@ export function AlertCenter({ apiRequest: explicitRequest, branchId: explicitBra
         <Panel className="alert-live-toolbar">
           <div className="alert-live-toolbar-meta">
             <span className="alert-period-label">Sucursal</span>
-            {branches.length > 1 ? (
+            {branches.length > 1 && !globalBranchId ? (
               <select
                 aria-label="Seleccionar sucursal de alertas"
                 className="alert-branch-select"

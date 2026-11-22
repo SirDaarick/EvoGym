@@ -36,11 +36,9 @@ vi.mock('../features/auth/AdminSessionProvider', () => ({
 vi.mock('../features/members/MemberSearch', () => ({ MemberSearch: () => null }));
 vi.mock('../features/staff/StaffProfileSelection', () => ({ StaffProfileSelection: () => <div>Profile selection</div> }));
 
-/** Branch options arrive through TanStack Query (async), so wait for the option before selecting it. */
-async function selectBranchWhenLoaded(branchId: string) {
-  const select = await screen.findByLabelText('Sucursal');
-  await waitFor(() => expect(select.querySelector(`option[value="${branchId}"]`)).not.toBeNull());
-  await userEvent.selectOptions(select, branchId);
+/** The header selector auto-selects the only branch; wait for it before interacting with the roster. */
+async function selectBranchWhenLoaded(_branchId: string) {
+  await screen.findByText('Centro', { selector: '.header-branch-name' });
 }
 
 describe('ProductRoutes mode boundary', () => {
@@ -112,6 +110,7 @@ describe('ProductRoutes mode boundary', () => {
     adminSession.status = 'authenticated';
     access.principal = { kind: 'admin', identity: { is_owner: true, can_manage_employees: true } };
     adminSession.request = vi.fn(async (path: string, init?: RequestInit) => {
+      if (path === '/api/v1/inventory/branches') return new Response(JSON.stringify([{ id: branchId, code: 'CTR', name: 'Centro' }]));
       if (path === '/api/v1/admin/staff-accounts/branches') return new Response(JSON.stringify({ branches: [{ id: branchId, code: 'CTR', name: 'Centro' }] }));
       if (path === `/api/v1/admin/staff-accounts/roster-profiles?branch_id=${branchId}`) return new Response(JSON.stringify({ profiles: [{ id: profileId, full_name: 'Ana Pérez', position: 'Recepción', is_active: true, staff_user_id: linked ? accountId : null }] }));
       if (path === `/api/v1/admin/staff-accounts?branch_id=${branchId}`) return new Response(JSON.stringify({ accounts: [{ id: accountId, login_identifier: 'ana@example.test', is_active: true, link_state: linked ? 'linked' : 'unlinked', linked_profile_id: linked ? profileId : null }] }));
@@ -157,6 +156,7 @@ describe('ProductRoutes mode boundary', () => {
     adminSession.status = 'authenticated';
     access.principal = { kind: 'admin', identity: { is_owner: true, can_manage_employees: true } };
     adminSession.request = vi.fn(async (path: string, init?: RequestInit) => {
+      if (path === '/api/v1/inventory/branches') return new Response(JSON.stringify([{ id: branchId, code: 'CTR', name: 'Centro' }]));
       if (path === '/api/v1/admin/staff-accounts/branches') return new Response(JSON.stringify({ branches: [{ id: branchId, code: 'CTR', name: 'Centro' }] }));
       if (path === `/api/v1/admin/staff-accounts/roster-profiles?branch_id=${branchId}`) return new Response(JSON.stringify({ profiles: [{ id: profileId, full_name: 'Ana Pérez', position: 'Recepción', is_active: true, staff_user_id: accountId }] }));
       if (path === `/api/v1/admin/staff-accounts?branch_id=${branchId}`) return new Response(JSON.stringify({ accounts: [{ id: accountId, login_identifier: 'ana@example.test', is_active: true, link_state: 'linked', linked_profile_id: profileId }] }));
@@ -193,6 +193,7 @@ describe('ProductRoutes mode boundary', () => {
     adminSession.status = 'authenticated';
     access.principal = { kind: 'admin', identity: { is_owner: true, can_manage_employees: true } };
     adminSession.request = vi.fn(async (path: string) => {
+      if (path === '/api/v1/inventory/branches') return new Response(JSON.stringify([{ id: branchId, code: 'CTR', name: 'Centro' }]));
       if (path === '/api/v1/admin/staff-accounts/branches') return new Response(JSON.stringify({ branches: [{ id: branchId, code: 'CTR', name: 'Centro' }] }));
       if (path === `/api/v1/admin/staff-accounts/roster-profiles?branch_id=${branchId}`) return new Response(JSON.stringify({ profiles: [{ id: profileId, full_name: 'Ana Pérez', position: 'Recepción', is_active: true, staff_user_id: accountId }] }));
       if (path === `/api/v1/admin/staff-accounts?branch_id=${branchId}`) return new Response(JSON.stringify({ accounts: [{ id: accountId, login_identifier: 'ana@example.test', is_active: true, link_state: 'linked', linked_profile_id: profileId }] }));
@@ -224,6 +225,7 @@ describe('ProductRoutes mode boundary', () => {
     adminSession.status = 'authenticated';
     access.principal = { kind: 'admin', identity: { is_owner: true, can_manage_employees: true } };
     adminSession.request = vi.fn(async (path: string) => {
+      if (path === '/api/v1/inventory/branches') return new Response(JSON.stringify([{ id: branchId, code: 'CTR', name: 'Centro' }]));
       if (path === '/api/v1/admin/staff-accounts/branches') return new Response(JSON.stringify({ branches: [{ id: branchId, code: 'CTR', name: 'Centro' }] }));
       if (path === `/api/v1/admin/staff-accounts/roster-profiles?branch_id=${branchId}`) return new Response(JSON.stringify({ profiles: [{ id: profileId, full_name: 'Ana Pérez', position: 'Recepción', is_active: true, staff_user_id: accountId }] }));
       if (path === `/api/v1/admin/staff-accounts?branch_id=${branchId}`) return new Response(JSON.stringify({ accounts: [{ id: accountId, login_identifier: 'ana@example.test', is_active: true, link_state: 'linked', linked_profile_id: profileId }] }));
@@ -248,6 +250,7 @@ describe('ProductRoutes mode boundary', () => {
     access.principal = { kind: 'admin', identity: { is_owner: true, can_manage_employees: true } };
     const branchId = '123e4567-e89b-42d3-a456-426614174000';
     adminSession.request = vi.fn(async (path: string) => {
+      if (path === '/api/v1/inventory/branches') return new Response(JSON.stringify([{ id: branchId, code: 'CTR', name: 'Centro' }]));
       if (path === '/api/v1/admin/staff-accounts/branches') return new Response(JSON.stringify({ branches: [{ id: branchId, code: 'CTR', name: 'Centro' }] }));
       throw new Error('API unavailable');
     });
@@ -263,6 +266,7 @@ describe('ProductRoutes mode boundary', () => {
     adminSession.status = 'authenticated';
     access.principal = { kind: 'admin', identity: { is_owner: true, can_manage_employees: true } };
     adminSession.request = vi.fn(async (path: string) => {
+      if (path === '/api/v1/inventory/branches') return new Response(JSON.stringify([{ id: branchId, code: 'CTR', name: 'Centro' }]));
       if (path === '/api/v1/admin/staff-accounts/branches') return new Response(JSON.stringify({ branches: [{ id: branchId, code: 'CTR', name: 'Centro' }] }));
       if (path.endsWith(`/roster-profiles?branch_id=${branchId}`)) return new Response(JSON.stringify({ profiles: [{ id: profileId, full_name: 'Ana Pérez', position: 'Recepción', is_active: true, staff_user_id: null }] }));
       if (path === `/api/v1/admin/staff-accounts?branch_id=${branchId}`) return new Response(JSON.stringify({ accounts: [{ id: accountId, login_identifier: 'ana@example.test', is_active: true, link_state: 'unlinked', linked_profile_id: null }] }));
@@ -288,6 +292,7 @@ describe('ProductRoutes mode boundary', () => {
     adminSession.status = 'authenticated';
     access.principal = { kind: 'admin', identity: { is_owner: true, can_manage_employees: true } };
     adminSession.request = vi.fn(async (path: string) => {
+      if (path === '/api/v1/inventory/branches') return new Response(JSON.stringify([{ id: firstBranch, code: 'A', name: 'Primera' }, { id: secondBranch, code: 'B', name: 'Segunda' }]));
       if (path === '/api/v1/admin/staff-accounts/branches') return new Response(JSON.stringify({ branches: [{ id: firstBranch, code: 'A', name: 'Primera' }, { id: secondBranch, code: 'B', name: 'Segunda' }] }));
       const branchId = path.includes(firstBranch) ? firstBranch : secondBranch;
       if (path.startsWith('/api/v1/admin/staff-accounts/roster-profiles?')) return new Response(JSON.stringify({ profiles: [{ id: branchId === firstBranch ? firstProfile : '523e4567-e89b-42d3-a456-426614174000', full_name: branchId === firstBranch ? 'Ana Pérez' : 'Brenda Pérez', position: 'Recepción', is_active: true, staff_user_id: branchId === firstBranch ? firstAccount : null }] }));
@@ -322,6 +327,7 @@ describe('ProductRoutes mode boundary', () => {
     adminSession.status = 'authenticated';
     access.principal = { kind: 'admin', identity: { is_owner: true, can_manage_employees: true } };
     adminSession.request = vi.fn(async (path: string) => {
+      if (path === '/api/v1/inventory/branches') return new Response(JSON.stringify([{ id: firstBranch, code: 'A', name: 'Primera' }, { id: secondBranch, code: 'B', name: 'Segunda' }]));
       if (path === '/api/v1/admin/staff-accounts/branches') return new Response(JSON.stringify({ branches: [{ id: firstBranch, code: 'A', name: 'Primera' }, { id: secondBranch, code: 'B', name: 'Segunda' }] }));
       if (path.endsWith(`/roster-profiles?branch_id=${firstBranch}`)) return new Response(JSON.stringify({ profiles: [{ id: profileId, full_name: 'Ana Pérez', position: 'Recepción', is_active: true, staff_user_id: null }] }));
       if (path === `/api/v1/admin/staff-accounts?branch_id=${firstBranch}`) return new Response(JSON.stringify({ accounts: [{ id: accountId, login_identifier: 'ana@example.test', is_active: true, link_state: 'unlinked', linked_profile_id: null }] }));
@@ -354,7 +360,7 @@ describe('ProductRoutes mode boundary', () => {
     expect(screen.queryByRole('button', { name: 'Emitir PIN' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Editar' })).not.toBeInTheDocument();
     // Only the header's register status lookup may run; the staff page itself must not call the API.
-    expect(adminSession.request.mock.calls.filter(([path]) => path !== '/api/v1/registers')).toHaveLength(0);
+    expect(adminSession.request.mock.calls.filter(([path]) => path !== '/api/v1/registers' && path !== '/api/v1/inventory/branches')).toHaveLength(0);
   });
   it('renders authenticated API shifts without falling back to demo', async () => {
     adminSession.status = 'authenticated';
