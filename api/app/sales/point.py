@@ -1,7 +1,9 @@
 """Mercado Pago Point terminal integration (Decision D08) - Port and Adapters."""
 from __future__ import annotations
 
+from decimal import ROUND_HALF_UP, Decimal
 import json
+import re
 from typing import Any, Protocol
 import urllib.error
 import urllib.request
@@ -144,125 +146,124 @@ class MockPointTerminalClient:
 
 
 class MercadoPagoPointHttpClient:
-    """Production HTTP adapter calling Mercado Pago Point Integration API."""
+    """Production adapter for Mercado Pago Point through the Orders API (`/v1/orders`, type `point`).
+
+    The terminal must be in PDV operating mode. The port keeps "payment intent" naming; the
+    provider identifier returned and polled here is the Mercado Pago order id.
+    """
+
+    # Orders give up on the terminal after this window, which bounds the reception polling loop.
+    ORDER_EXPIRATION = "PT3M"
 
     def __init__(self, access_token: str, base_url: str = "https://api.mercadopago.com") -> None:
         self.access_token = access_token.strip()
         self.base_url = base_url.rstrip("/")
 
-    def _headers(self) -> dict[str, str]:
-        return {
+    def _headers(self, idempotency_key: str | None = None, **extra: str) -> dict[str, str]:
+        headers = {
             "Authorization": f"Bearer {self.access_token}",
             "Content-Type": "application/json",
             "Accept": "application/json",
+            **extra,
         }
+        if idempotency_key:
+            headers["X-Idempotency-Key"] = idempotency_key
+        return headers
+
+    def _call(self, method: str, path: str, *, body: dict[str, Any] | None = None,
+              headers: dict[str, str] | None = None) -> tuple[int, dict[str, Any]]:
+        data = json.dumps(body).encode("utf-8") if body is not None else None
+        req = urllib.request.Request(f"{self.base_url}{path}", data=data,
+                                     headers=headers or self._headers(), method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=15.0) as resp:
+                raw = resp.read()
+                return resp.status, json.loads(raw.decode("utf-8")) if raw else {}
+        except urllib.error.HTTPError as exc:
+            err_body = exc.read().decode("utf-8", errors="replace")
+            if exc.code == 404:
+                raise ValueError(f"Mercado Pago resource not found: {path}") from exc
+            raise RuntimeError(f"Mercado Pago API error ({exc.code}): {err_body}") from exc
+
+    @staticmethod
+    def _external_reference(value: str) -> str:
+        # Orders accept only letters, digits, '-' and '_' (max 64).
+        return (re.sub(r"[^A-Za-z0-9_-]", "-", value) or "evogym")[:64]
+
+    @staticmethod
+    def _to_minor(amount: Any) -> int:
+        return int((Decimal(str(amount or "0")) * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+
+    def _to_dto(self, order: dict[str, Any], device_id: str, fallback_id: str = "",
+                fallback_amount_minor: int = 0) -> PointPaymentIntentDTO:
+        payments = (order.get("transactions") or {}).get("payments") or [{}]
+        payment = payments[0] or {}
+        order_status = str(order.get("status") or "").lower()
+        payment_status = str(payment.get("status") or "").lower()
+        if order_status == "processed" and payment_status in ("", "processed"):
+            status = "PROCESSED"
+        elif order_status in ("canceled", "cancelled", "expired", "failed", "refunded"):
+            status = "CANCELED"
+        else:
+            status = "ON_TERMINAL"
+        method = payment.get("payment_method") or {}
+        card = payment.get("card") or {}
+        amount = payment.get("amount") if payment.get("amount") is not None else order.get("total_amount")
+        brand = method.get("id")
+        return PointPaymentIntentDTO(
+            id=str(order.get("id") or fallback_id),
+            device_id=device_id,
+            amount_minor=self._to_minor(amount) if amount is not None else fallback_amount_minor,
+            status=status,
+            authorization_code=payment.get("authorization_code") or None,
+            card_brand=str(brand).upper() if brand else None,
+            last_four_digits=card.get("last_digits") or card.get("last_four_digits") or None,
+        )
 
     def create_payment_intent(
         self, device_id: str, amount_minor: int, external_reference: str
     ) -> PointPaymentIntentDTO:
-        url = f"{self.base_url}/point/integration-api/devices/{device_id}/payment-intents"
-        # In Mercado Pago Point API, amount is represented in major currency decimal units (e.g. 10.50)
-        # or integer if exact. Here amount_minor / 100.0 is used.
         payload = {
-            "amount": int(amount_minor),
-            "additional_info": {
-                "external_reference": external_reference,
-                "print_on_terminal": True,
-            },
+            "type": "point",
+            "external_reference": self._external_reference(external_reference),
+            "expiration_time": self.ORDER_EXPIRATION,
+            "transactions": {"payments": [{"amount": f"{Decimal(int(amount_minor)) / 100:.2f}"}]},
+            "config": {"point": {"terminal_id": device_id, "print_on_terminal": "no_ticket"}},
+            "description": "EvoGym",
         }
-        data = json.dumps(payload).encode("utf-8")
-        req = urllib.request.Request(url, data=data, headers=self._headers(), method="POST")
-        try:
-            with urllib.request.urlopen(req, timeout=15.0) as resp:
-                result = json.loads(resp.read().decode("utf-8"))
-        except urllib.error.HTTPError as exc:
-            err_body = exc.read().decode("utf-8")
-            raise RuntimeError(f"Mercado Pago API error ({exc.code}): {err_body}") from exc
-
-        raw_state = str(result.get("state") or result.get("status") or "OPEN").upper()
-        return PointPaymentIntentDTO(
-            id=str(result.get("id")),
-            device_id=device_id,
-            amount_minor=amount_minor,
-            status="PROCESSED" if raw_state == "FINISHED" else ("CANCELED" if raw_state in ("CANCELED", "CANCELLED", "ABANDONED") else "ON_TERMINAL"),
-        )
+        # A fresh key per attempt: a retried cart reuses its external reference, which must not replay a failed order.
+        _status, order = self._call("POST", "/v1/orders", body=payload, headers=self._headers(uuid4().hex))
+        return self._to_dto(order, device_id, fallback_amount_minor=amount_minor)
 
     def get_payment_intent_status(
         self, device_id: str, payment_intent_id: str
     ) -> PointPaymentIntentDTO:
-        url = f"{self.base_url}/point/integration-api/payment-intents/{payment_intent_id}"
-        req = urllib.request.Request(url, headers=self._headers(), method="GET")
-        try:
-            with urllib.request.urlopen(req, timeout=15.0) as resp:
-                result = json.loads(resp.read().decode("utf-8"))
-        except urllib.error.HTTPError as exc:
-            err_body = exc.read().decode("utf-8")
-            raise RuntimeError(f"Mercado Pago API error ({exc.code}): {err_body}") from exc
-
-        raw_state = str(result.get("state") or result.get("status") or "OPEN").upper()
-        payment_info = result.get("payment") or {}
-        card_info = payment_info.get("card") or {}
-
-        # Parse amount: Mercado Pago returns integer centavos in "amount"
-        raw_amount = result.get("amount") or 0
-        amount_minor = int(raw_amount)
-
-        payment_state = str(payment_info.get("state") or payment_info.get("status") or "").lower()
-        if raw_state == "FINISHED" or payment_state == "approved":
-            status = "PROCESSED"
-        elif raw_state in ("CANCELED", "CANCELLED", "ABANDONED") or payment_state in ("cancelled", "canceled", "rejected"):
-            status = "CANCELED"
-        elif raw_state in ("ERROR", "REJECTED"):
-            status = "CANCELED"
-        else:
-            status = "ON_TERMINAL"
-
-        return PointPaymentIntentDTO(
-            id=str(result.get("id", payment_intent_id)),
-            device_id=device_id,
-            amount_minor=amount_minor,
-            status=status,
-            authorization_code=payment_info.get("authorization_code"),
-            card_brand=card_info.get("brand"),
-            last_four_digits=card_info.get("last_four_digits"),
-        )
+        _status, order = self._call("GET", f"/v1/orders/{payment_intent_id}")
+        return self._to_dto(order, device_id, fallback_id=payment_intent_id)
 
     def cancel_payment_intent(
         self, device_id: str, payment_intent_id: str
     ) -> bool:
-        url = f"{self.base_url}/point/integration-api/devices/{device_id}/payment-intents/{payment_intent_id}"
-        req = urllib.request.Request(url, headers=self._headers(), method="DELETE")
+        """True when the cancellation was applied (200) or requested on the terminal (202)."""
+        headers = self._headers(uuid4().hex, **{"x-allow-cancelable-status": "at_terminal"})
         try:
-            with urllib.request.urlopen(req, timeout=15.0) as resp:
-                return resp.status in (200, 204)
-        except urllib.error.HTTPError as exc:
-            if exc.code == 404:
+            status, _order = self._call("POST", f"/v1/orders/{payment_intent_id}/cancel", body={}, headers=headers)
+        except ValueError:
+            return False
+        except RuntimeError as exc:
+            if "(409)" in str(exc):  # already processed, expired or otherwise not cancelable
                 return False
-            err_body = exc.read().decode("utf-8")
-            raise RuntimeError(f"Mercado Pago cancel error ({exc.code}): {err_body}") from exc
+            raise
+        return status in (200, 202)
 
     def get_account_info(self) -> dict[str, Any]:
         """Query authenticated user account info to verify access token validity."""
-        url = f"{self.base_url}/users/me"
-        req = urllib.request.Request(url, headers=self._headers(), method="GET")
-        try:
-            with urllib.request.urlopen(req, timeout=15.0) as resp:
-                return json.loads(resp.read().decode("utf-8"))
-        except urllib.error.HTTPError as exc:
-            err_body = exc.read().decode("utf-8")
-            raise RuntimeError(f"Mercado Pago authentication error ({exc.code}): {err_body}") from exc
+        return self._call("GET", "/users/me")[1]
 
     def list_devices(self) -> list[dict[str, Any]]:
         """List Point terminals registered under the authenticated Mercado Pago account."""
-        url = f"{self.base_url}/point/integration-api/devices"
-        req = urllib.request.Request(url, headers=self._headers(), method="GET")
-        try:
-            with urllib.request.urlopen(req, timeout=15.0) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-                return data.get("devices", [])
-        except urllib.error.HTTPError as exc:
-            err_body = exc.read().decode("utf-8")
-            raise RuntimeError(f"Mercado Pago devices query error ({exc.code}): {err_body}") from exc
+        data = self._call("GET", "/terminals/v1/list")[1]
+        return (data.get("data") or {}).get("terminals", [])
 
 
 _global_mock_client: MockPointTerminalClient | None = None

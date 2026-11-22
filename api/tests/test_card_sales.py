@@ -77,70 +77,52 @@ def test_point_client_factory_resolution():
     assert client_mp.access_token == "APP_USR-test-token-12345"
 
 
-def test_mercadopago_http_client_operations():
+def _mp_response(body, status=200):
+    resp = MagicMock()
+    resp.status = status
+    resp.read.return_value = json.dumps(body).encode("utf-8")
+    resp.__enter__.return_value = resp
+    return resp
+
+
+def test_mercadopago_orders_client_follows_point_orders_contract():
     client = MercadoPagoPointHttpClient(access_token="TEST_TOKEN")
 
-    # Test create_payment_intent
-    mock_resp_create = MagicMock()
-    mock_resp_create.read.return_value = json.dumps({"id": "mp-intent-001", "status": "OPEN", "amount": 15.00}).encode("utf-8")
-    mock_resp_create.__enter__.return_value = mock_resp_create
+    created = {"id": "ORD01", "status": "created", "transactions": {"payments": [{"id": "PAY01", "amount": "15.00", "status": "created"}]}}
+    with patch("urllib.request.urlopen", return_value=_mp_response(created, 201)) as urlopen:
+        dto = client.create_payment_intent(device_id="NEWLAND_N950__N950NCB801293324", amount_minor=1550, external_reference="rental:abc")
+    request = urlopen.call_args.args[0]
+    body = json.loads(request.data)
+    assert request.full_url == "https://api.mercadopago.com/v1/orders" and request.get_method() == "POST"
+    assert request.get_header("X-idempotency-key")
+    assert body["type"] == "point"
+    assert body["external_reference"] == "rental-abc"  # only [A-Za-z0-9_-] is accepted
+    assert body["transactions"]["payments"][0]["amount"] == "15.50"  # major units as a string
+    assert body["config"]["point"]["terminal_id"] == "NEWLAND_N950__N950NCB801293324"
+    assert (dto.id, dto.status, dto.amount_minor) == ("ORD01", "ON_TERMINAL", 1500)
 
-    with patch("urllib.request.urlopen", return_value=mock_resp_create) as mock_urlopen:
-        dto = client.create_payment_intent(device_id="DEVICE_01", amount_minor=1500, external_reference="ref-abc")
-        assert dto.id == "mp-intent-001"
-        assert dto.status == "ON_TERMINAL"  # unfinished Point states all map to ON_TERMINAL (the DTO/UI "in progress" state)
-        assert dto.amount_minor == 1500
-        mock_urlopen.assert_called_once()
+    processed = {"id": "ORD01", "status": "processed", "transactions": {"payments": [{
+        "id": "PAY01", "amount": "15.00", "status": "processed",
+        "payment_method": {"id": "master", "type": "credit_card"}, "card": {"last_digits": "1111"}}]}}
+    with patch("urllib.request.urlopen", return_value=_mp_response(processed)) as urlopen:
+        dto = client.get_payment_intent_status(device_id="D1", payment_intent_id="ORD01")
+    assert urlopen.call_args.args[0].full_url == "https://api.mercadopago.com/v1/orders/ORD01"
+    assert (dto.status, dto.amount_minor, dto.card_brand, dto.last_four_digits) == ("PROCESSED", 1500, "MASTER", "1111")
 
-    # Test get_payment_intent_status
-    mock_resp_status = MagicMock()
-    mock_resp_status.read.return_value = json.dumps({
-        "id": "mp-intent-001",
-        "state": "FINISHED",
-        "amount": 15.00,
-        "payment": {
-            "authorization_code": "MP-AUTH-999",
-            "card": {"brand": "MASTERCARD", "last_four_digits": "1111"},
-        },
-    }).encode("utf-8")
-    mock_resp_status.__enter__.return_value = mock_resp_status
+    for order_status in ("canceled", "expired", "failed", "refunded"):
+        with patch("urllib.request.urlopen", return_value=_mp_response({"id": "ORD01", "status": order_status})):
+            assert client.get_payment_intent_status("D1", "ORD01").status == "CANCELED"
+    with patch("urllib.request.urlopen", return_value=_mp_response({"id": "ORD01", "status": "at_terminal"})):
+        assert client.get_payment_intent_status("D1", "ORD01").status == "ON_TERMINAL"
 
-    with patch("urllib.request.urlopen", return_value=mock_resp_status):
-        status_dto = client.get_payment_intent_status(device_id="DEVICE_01", payment_intent_id="mp-intent-001")
-        assert status_dto.status == "PROCESSED"
-        assert status_dto.authorization_code == "MP-AUTH-999"
-        assert status_dto.card_brand == "MASTERCARD"
-        assert status_dto.last_four_digits == "1111"
+    with patch("urllib.request.urlopen", return_value=_mp_response({"id": "ORD01", "status": "at_terminal"}, 202)) as urlopen:
+        assert client.cancel_payment_intent("D1", "ORD01") is True
+    cancel = urlopen.call_args.args[0]
+    assert cancel.full_url == "https://api.mercadopago.com/v1/orders/ORD01/cancel"
+    assert cancel.get_header("X-allow-cancelable-status") == "at_terminal"
 
-    # Test cancel_payment_intent
-    mock_resp_del = MagicMock()
-    mock_resp_del.status = 200
-    mock_resp_del.__enter__.return_value = mock_resp_del
-
-    with patch("urllib.request.urlopen", return_value=mock_resp_del):
-        assert client.cancel_payment_intent("DEVICE_01", "mp-intent-001") is True
-
-    # Test get_account_info
-    mock_resp_user = MagicMock()
-    mock_resp_user.read.return_value = json.dumps({"id": 12345, "nickname": "GYM_OWNER", "email": "gym@example.com", "site_id": "MLM"}).encode("utf-8")
-    mock_resp_user.__enter__.return_value = mock_resp_user
-
-    with patch("urllib.request.urlopen", return_value=mock_resp_user):
-        account = client.get_account_info()
-        assert account["id"] == 12345
-        assert account["nickname"] == "GYM_OWNER"
-        assert account["site_id"] == "MLM"
-
-    # Test list_devices
-    mock_resp_devices = MagicMock()
-    mock_resp_devices.read.return_value = json.dumps({"devices": [{"id": "POINT_SMART_01", "operating_mode": "PDV"}]}).encode("utf-8")
-    mock_resp_devices.__enter__.return_value = mock_resp_devices
-
-    with patch("urllib.request.urlopen", return_value=mock_resp_devices):
-        devices = client.list_devices()
-        assert len(devices) == 1
-        assert devices[0]["id"] == "POINT_SMART_01"
-        assert devices[0]["operating_mode"] == "PDV"
+    with patch("urllib.request.urlopen", return_value=_mp_response({"data": {"terminals": [{"id": "T1", "operating_mode": "PDV"}]}})):
+        assert client.list_devices() == [{"id": "T1", "operating_mode": "PDV"}]
 
 
 def test_card_intent_endpoints(tmp_path):

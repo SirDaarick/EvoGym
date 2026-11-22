@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta, timezone
 from enum import Enum
 import hashlib
+from urllib.parse import urlsplit
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -269,15 +270,19 @@ class GimiDispatcher:
             return DispatchResult(
                 status=DispatchStatus.SUCCESS,
                 tool_name="gym_faq_and_rules",
-                summary_for_llm="No encontré información sobre ese tema en los reglamentos o planes.",
+                summary_for_llm=(
+                    "No encontré información sobre ese tema en la bóveda de conocimiento de EvoGym. "
+                    "Te sugiero confirmarlo en recepción."
+                ),
                 data={"hits_count": 0},
             )
 
-        formatted_context = "\n\n".join(f"[{h.title}]: {h.content}" for h in hits)
+        # Also the user-facing reply when no LLM is configured, so it reads as an answer, not a debug dump.
+        formatted_context = "\n\n".join(f"**{h.title}**\n{h.content}" for h in hits)
         return DispatchResult(
             status=DispatchStatus.SUCCESS,
             tool_name="gym_faq_and_rules",
-            summary_for_llm=f"Contexto recuperado del reglamento y planes:\n{formatted_context}",
+            summary_for_llm=f"Esto es lo que dice la bóveda de conocimiento de EvoGym:\n\n{formatted_context}",
             data={"hits": [{"title": h.title, "content": h.content, "score": h.score} for h in hits]},
         )
 
@@ -381,21 +386,34 @@ class GimiDispatcher:
             item_title = f"Renovación {plan_name} - {member.full_name}"
 
         settings = get_settings()
+        if not settings.mercado_pago_configured and not settings.point_mock_allowed:
+            # Never hand a real member a placeholder link outside development/test.
+            return DispatchResult(
+                status=DispatchStatus.EXECUTION_ERROR,
+                tool_name="member_generate_payment_link",
+                summary_for_llm="Los pagos en línea no están disponibles por ahora. El socio puede renovar directamente en recepción.",
+            )
         token = settings.mercado_pago_access_token.get_secret_value() if settings.mercado_pago_access_token else None
         client = MercadoPagoCheckoutClient(access_token=token)
         ext_ref = f"renew_{member.id}_{uuid4().hex[:8]}"
 
+        # Payment notices reach the API through the public frontend origin (Pages proxies /api/*).
+        public = urlsplit(settings.admin_recovery_base_url or "")
+        webhook_url = (f"{public.scheme}://{public.netloc}/api/v1/payments/mercadopago/webhook"
+                       if settings.mercado_pago_webhook_secret is not None and public.netloc else None)
         pref = client.create_preference(
             title=item_title,
             amount_minor=amount_minor,
             external_reference=ext_ref,
             payer_name=member.full_name,
+            webhook_url=webhook_url,
         )
 
         summary = (
             f"Link de pago seguro de Mercado Pago generado por {_format_money(amount_minor)} para {item_title}. "
             f"Enlace de pago único (válido 24h): {pref.init_point}. "
-            "Acepta tarjeta de crédito, débito y transferencia SPEI con conciliación y renovación automática."
+            "Acepta tarjeta de crédito, débito y transferencia SPEI. Recepción confirma el pago y activa la renovación; "
+            "conserva tu comprobante de Mercado Pago."
         )
 
         return DispatchResult(

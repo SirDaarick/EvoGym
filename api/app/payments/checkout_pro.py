@@ -1,7 +1,7 @@
 """Mercado Pago Checkout Pro (Preferences API) integration for EvoGym.
 
-Generates secure, unique, expiring payment links for membership renewals,
-debt settlements, and online checkouts with auto-reconciliation webhooks.
+Generates unique, expiring payment links for membership renewals and debt settlements.
+Reconciliation is manual by reception until a payment webhook is implemented.
 """
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -39,13 +39,13 @@ class MercadoPagoCheckoutClient:
         payer_email: str | None = None,
         payer_name: str | None = None,
         expiration_hours: int = 24,
-        webhook_url: str = "https://evogym.app/api/v1/payments/mercadopago/webhook",
+        webhook_url: str | None = None,
     ) -> PaymentPreferenceDTO:
         expires_at = datetime.now(timezone.utc) + timedelta(hours=expiration_hours)
         expiration_iso = expires_at.strftime("%Y-%m-%dT%H:%M:%S.000%z")
 
         # Fallback deterministic preview link when token is unconfigured (offline / demo / tests)
-        if not self.access_token or self.access_token.startswith("mock_") or "fake" in self.access_token:
+        if not self.access_token:
             pref_id = f"pref_mock_{uuid4().hex[:12]}"
             return PaymentPreferenceDTO(
                 preference_id=pref_id,
@@ -69,15 +69,11 @@ class MercadoPagoCheckoutClient:
             "external_reference": external_reference,
             "expires": True,
             "expiration_date_to": expiration_iso,
-            "back_urls": {
-                "success": "https://evogym.app/payment/success",
-                "pending": "https://evogym.app/payment/pending",
-                "failure": "https://evogym.app/payment/failure",
-            },
-            "auto_return": "approved",
-            "notification_url": webhook_url,
             "statement_descriptor": "EVOGYM",
         }
+        # shortcut: no payment webhook endpoint exists yet, so reconciliation is manual; pass one once it ships.
+        if webhook_url:
+            payload["notification_url"] = webhook_url
 
         if payer_email:
             payload["payer"] = {"email": payer_email}
@@ -108,3 +104,15 @@ class MercadoPagoCheckoutClient:
             external_reference=external_reference,
             expires_at=expires_at,
         )
+
+    def get_payment(self, payment_id: str) -> dict:
+        """Authoritative payment state; webhook bodies are only hints."""
+        req = urllib.request.Request(f"{self.base_url}/v1/payments/{payment_id}", method="GET", headers={
+            "Authorization": f"Bearer {self.access_token}", "Accept": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=12.0) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            raise RuntimeError(f"Mercado Pago payment lookup error ({exc.code})") from exc
+        except urllib.error.URLError as exc:
+            raise RuntimeError("Mercado Pago payment lookup unavailable") from exc

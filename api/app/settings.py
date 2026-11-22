@@ -35,9 +35,19 @@ class Settings(BaseSettings):
     auth_max_concurrent_hashes: int | None = Field(default=None, ge=1, le=32)
     admin_recovery_ttl_seconds: int | None = Field(default=None, ge=1800, le=1800)
     admin_recovery_base_url: str | None = None
+    # "operator_log": approval/recovery links go to the server log for the operator (no email provider yet).
+    admin_approval_delivery: Literal["none", "operator_log", "smtp"] = "none"
+    # SMTP delivery ("smtp"): STARTTLS on the given port (587 is the standard submission port).
+    smtp_host: str | None = None
+    smtp_port: int = Field(default=587, ge=1, le=65535)
+    smtp_username: str | None = None
+    smtp_password: SecretStr | None = None
+    smtp_from: str | None = None
     cors_allowed_origins: str | None = Field(default=None)
     operational_security_log_directory: Path | None = Field(default=None)
     mercado_pago_access_token: SecretStr | None = None
+    # Secret shown in Mercado Pago > Webhooks; required to accept payment notifications.
+    mercado_pago_webhook_secret: SecretStr | None = None
     whatsapp_app_secret: SecretStr | None = None
     whatsapp_verify_token: SecretStr | None = None
     whatsapp_webhook_max_bytes: int = Field(default=65536, ge=1024, le=1048576)
