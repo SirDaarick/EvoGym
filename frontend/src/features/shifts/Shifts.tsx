@@ -1,7 +1,7 @@
 import { formatMoney, parseMoney } from '@/shared/formatters/money';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { Chart } from '@tanstack/charts/react';
 import { barX, defineChart, text } from '@tanstack/charts';
 import { scaleBand } from '@tanstack/charts/scales/band';
@@ -22,7 +22,7 @@ import { ShiftOpenModal } from './ShiftOpenModal';
 import { OwnerRegistersOverview } from './OwnerRegistersOverview';
 import {
   ShiftApiError, getCurrentShift, getShift, getShiftHistory, getShiftSummary,
-  getShiftSnapshot, listCashRegisters, openShift as openApiShift,
+  getShiftSnapshot, listCashRegisters, openShift as openApiShift, SHIFT_CHANGED_EVENT,
   type ApiRequest, type CashRegisterDTO, type InventorySnapshotDTO, type ShiftDTO, type ShiftSummaryDTO,
 } from '../../api/shiftsApi';
 import {
@@ -36,6 +36,14 @@ import { isOnlineHint } from '../../offline/connectivity';
 import './ShiftDashboard.css';
 
 interface ApiShiftsProps { role: Role; apiRequest: ApiRequest; actorId: string; actorName: string; }
+
+const FAMILY_LABELS: Record<string, string> = { membership: 'Membresías', product: 'Productos', visit: 'Visitas', supplement: 'Suplementos', glove: 'Guantes', locker: 'Casilleros', rental: 'Rentas', credit: 'Saldo a favor recibido' };
+const METHOD_LABELS: Record<string, string> = { cash: 'Efectivo', card: 'Tarjeta', transfer: 'Transferencia', credit: 'Saldo a favor' };
+const STOCK_KIND_LABELS = { restock: 'Reposición', waste: 'Merma', sale: 'Venta', return: 'Devolución', open_in: 'Ajuste de apertura', open_out: 'Ajuste de apertura' } as const;
+const UNIT_LABELS: Record<string, string> = { piece: 'pza', pieces: 'pzas', unit: 'pza', units: 'pzas' };
+const familyLabel = (family: string) => FAMILY_LABELS[family] ?? 'Otros';
+const unitLabel = (unit: string) => UNIT_LABELS[unit] ?? unit;
+const formatDateTime = (value: string) => new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City', dateStyle: 'short', timeStyle: 'short' }).format(new Date(value));
 type ShiftActivityViewRow = Omit<ShiftActivityRow, 'family'> & { family: string };
 
 interface ShiftDashboardViewProps {
@@ -159,7 +167,7 @@ function ShiftDashboardView({ role, shift, isCurrentOpenShift, hasClosedCurrentS
       <Panel className="shift-activity-panel"><h2><HugeiconsIcon icon={ChartBarBigIcon} size={20} /> Actividad</h2>{dashboard.dataLoaded ? <ShiftCharts activities={dashboard.activities} /> : <SkeletonTable rows={3} columns={2} label="Cargando actividad…" />}</Panel></div>
     <Panel className="mt-6"><h2>Movimientos financieros</h2>{dashboard.dataLoaded ? <ShiftActivityTable key={shift.id} rows={dashboard.rows} /> : <SkeletonTable rows={4} columns={4} label="Cargando movimientos…" />}</Panel>
     <Panel className="mt-6"><h2><HugeiconsIcon icon={PackageIcon} size={20} /> Movimientos de inventario</h2>{dashboard.inventoryRows ? <ShiftInventoryTable key={`inventory-${shift.id}`} rows={dashboard.inventoryRows} /> : <p>Historial no disponible en esta integración.</p>}</Panel>
-    {(shift.status === 'closed' || hasClosedCurrentShift) && <Panel className="mt-6"><h2>Cierre y continuidad</h2><p className="muted">Reapertura y correcciones excepcionales no disponibles.</p>{shift.closedAt && <p>Cierre: {shift.closedAt}</p>}
+    {(shift.status === 'closed' || hasClosedCurrentShift) && <Panel className="mt-6"><h2>Cierre y continuidad</h2><p className="muted">Reapertura y correcciones excepcionales no disponibles.</p>{shift.closedAt && <p>Cierre: {formatDateTime(shift.closedAt)}</p>}
       {shift.status === 'closed' && (shift.cashDenominations?.length ? <TableRegion label="Conteo registrado"><table><caption>Desglose de efectivo guardado al cerrar</caption><thead><tr><th scope="col">Valor MXN</th><th scope="col">Cantidad</th><th scope="col">Subtotal MXN</th></tr></thead><tbody>{shift.cashDenominations.filter(row => row.quantity > 0).map(row => <tr key={row.valueMinor}><td>{formatMoney(row.valueMinor)}</td><td>{row.quantity}</td><td>{formatMoney(row.valueMinor * row.quantity)}</td></tr>)}</tbody></table></TableRegion> : <p>Sin desglose por denominación registrado.</p>)}
       {shift.notes && <p>Observaciones de apertura: {shift.notes}</p>}
       {shift.expectedOpeningCashMinor != null && <p>Fondo inicial esperado: {cash(shift.expectedOpeningCashMinor)}</p>}
@@ -170,13 +178,12 @@ function ShiftDashboardView({ role, shift, isCurrentOpenShift, hasClosedCurrentS
         <p className="muted" style={{ margin: '0 0 1rem' }}>El turno anterior ha finalizado. Realiza el conteo de caja chica y la verificación de inventario inicial para comenzar.</p>
         <Button id="shift-open-bottom-trigger" onClick={onOpen}>Abrir turno</Button>
       </div>}
-      <div role={error ? 'alert' : 'status'}>{message && <Notice tone={error ? 'error' : 'success'}>{message}</Notice>}</div>
     </Panel>}
-    <div className="flow">
+    <Panel className="mt-6 shift-quick-actions"><h2>Acciones rápidas</h2><div className="action-row">
       {onSellMembership && <Button variant="secondary" onClick={onSellMembership}>Vender membresía</Button>}
-      <Link to={rolePath(role, 'sales')}>Registrar venta</Link>
-      <Link to={rolePath(role, 'inventory')}>Revisar conteo de inventario</Link>
-    </div>
+      {!onSellMembership && <Link className="button button-secondary" to={rolePath(role, 'sales')}>Registrar venta</Link>}
+      <Link className="button button-secondary" to={rolePath(role, 'inventory')}>Revisar conteo de inventario</Link>
+    </div></Panel>
     {membershipDialog}
   </>;
 }
@@ -205,8 +212,7 @@ function ShiftPaymentMethods({ paymentMethods, pendingTransferMinor }: { payment
 }
 
 function ShiftCharts({ activities }: { activities: { family: string; count: number; amountMinor: number }[] }) {
-  const labels: Record<string, string> = { membership: 'Membresías', product: 'Productos', visit: 'Visitas', supplement: 'Suplementos', glove: 'Guantes', locker: 'Casilleros', credit: 'Saldo a favor recibido' };
-  const rows = activities.map(item => ({ family: labels[item.family] ?? item.family, count: item.count, amountMinor: item.amountMinor })).filter(item => item.count > 0);
+  const rows = activities.map(item => ({ family: familyLabel(item.family), count: item.count, amountMinor: item.amountMinor })).filter(item => item.count > 0);
   if (!rows.length) return <p className="shift-chart-empty">Sin operaciones confirmadas en este turno.</p>;
   const countChart = defineChart({ marks: [barX(rows, { x: 'count', y: 'family', fill: '#FC6C06', inset: 3, radius: 4 }),
     text(rows, { x: 'count', y: 'family', text: 'count', dx: 8, anchor: 'start', fill: 'var(--color-ink)', fontSize: 12, fontWeight: 700, key: 'family' })], scales: {
@@ -221,6 +227,7 @@ function ShiftActivityTable({ rows }: { rows: ShiftActivityViewRow[] }) {
   const [family, setFamily] = useState('all');
   const [method, setMethod] = useState('all');
   const [sorting, setSorting] = useState<SortingState>([{ id: 'recordedAt', desc: true }]);
+  const families = useMemo(() => [...new Set(rows.map(row => row.family))], [rows]);
   const filtered = useMemo(() => rows.filter(row => {
     const needle = query.trim().toLocaleLowerCase('es-MX');
     return (!needle || `${row.description} ${row.actor ?? ''} ${row.reference ?? ''}`.toLocaleLowerCase('es-MX').includes(needle))
@@ -228,7 +235,7 @@ function ShiftActivityTable({ rows }: { rows: ShiftActivityViewRow[] }) {
       && (method === 'all' || row.method === method)
   }), [rows, query, family, method]);
   const columns = useMemo<ColumnDef<ShiftActivityViewRow>[]>(() => [
-    { accessorKey: 'recordedAt', header: 'Fecha y hora', cell: ({ getValue }) => new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City', dateStyle: 'short', timeStyle: 'short' }).format(new Date(String(getValue()))) },
+    { accessorKey: 'recordedAt', header: 'Fecha y hora', cell: ({ getValue }) => formatDateTime(String(getValue())) },
     {
       accessorKey: 'description',
       header: 'Detalle',
@@ -259,15 +266,15 @@ function ShiftActivityTable({ rows }: { rows: ShiftActivityViewRow[] }) {
       ),
     },
     { accessorKey: 'actor', header: 'Comprador / persona', cell: ({ getValue }) => getValue<string | undefined>() ?? '—' },
-    { accessorKey: 'method', header: 'Método de pago', cell: ({ row }) => <>{({ cash: 'Efectivo', card: 'Tarjeta', transfer: 'Transferencia', credit: 'Saldo a favor' }[row.original.method ?? ''] ?? '—')}{row.original.status === 'pending' && <Badge tone="warning">Pendiente</Badge>}</> },
+    { accessorKey: 'method', header: 'Método de pago', cell: ({ row }) => <>{METHOD_LABELS[row.original.method ?? ''] ?? '—'}{row.original.status === 'pending' && <Badge tone="warning">Pendiente</Badge>}</> },
     { accessorKey: 'amountMinor', header: 'Monto', cell: ({ getValue }) => { const amount = getValue<number | undefined>(); return amount === undefined ? '—' : formatMoney(amount); } },
   ], []);
   const table = useReactTable({ data: filtered, columns, state: { sorting }, onSortingChange: setSorting,
     getCoreRowModel: getCoreRowModel(), getSortedRowModel: getSortedRowModel(), getPaginationRowModel: getPaginationRowModel(), initialState: { pagination: { pageSize: 10 } } });
   return <>
     <div className="shift-table-filters"><label>Buscar<input aria-label="Buscar actividad" value={query} onChange={event => setQuery(event.target.value)} /></label>
-      <label>Tipo<select aria-label="Filtrar por tipo" value={family} onChange={event => setFamily(event.target.value)}><option value="all">Todos</option>{[...new Set(rows.map(row => row.family))].map(item => <option key={item}>{item}</option>)}</select></label>
-      <label>Método<select aria-label="Filtrar por método" value={method} onChange={event => setMethod(event.target.value)}><option value="all">Todos</option>{[...new Set(rows.map(row => row.method).filter((item): item is string => Boolean(item)))].map(item => <option key={item}>{item}</option>)}</select></label>
+      {families.length > 1 && <label>Tipo<select aria-label="Filtrar por tipo" value={family} onChange={event => setFamily(event.target.value)}><option value="all">Todos</option>{families.map(item => <option key={item} value={item}>{familyLabel(item)}</option>)}</select></label>}
+      <label>Método<select aria-label="Filtrar por método" value={method} onChange={event => setMethod(event.target.value)}><option value="all">Todos</option>{[...new Set(rows.map(row => row.method).filter((item): item is string => Boolean(item)))].map(item => <option key={item} value={item}>{METHOD_LABELS[item] ?? item}</option>)}</select></label>
       </div>
     <TableRegion label="Actividad del turno"><table><caption>Movimientos financieros del turno · montos en MXN.</caption><thead>{table.getHeaderGroups().map(group => <tr key={group.id}>{group.headers.map(header => <th key={header.id} scope="col" aria-sort={header.column.getIsSorted() === 'asc' ? 'ascending' : header.column.getIsSorted() === 'desc' ? 'descending' : 'none'}><button type="button" onClick={header.column.getToggleSortingHandler()}>{flexRender(header.column.columnDef.header, header.getContext())}{header.column.getIsSorted() === 'asc' ? ' ↑' : header.column.getIsSorted() === 'desc' ? ' ↓' : ''}</button></th>)}</tr>)}</thead>
       <tbody>{table.getRowModel().rows.map(row => <tr key={row.id}>{row.getVisibleCells().map(cell => <td key={cell.id}>{flexRender(cell.column.columnDef.cell, cell.getContext())}</td>)}</tr>)}{table.getRowModel().rows.length === 0 && <tr><td colSpan={columns.length}>No hay filas que coincidan con los filtros.</td></tr>}</tbody></table></TableRegion>
@@ -282,15 +289,15 @@ function ShiftInventoryTable({ rows }: { rows: ShiftInventoryRow[] }) {
   const filtered = useMemo(() => rows.filter(row => (!query || `${row.product} ${row.movement}`.toLocaleLowerCase('es-MX').includes(query.trim().toLocaleLowerCase('es-MX')))
     && (movement === 'all' || row.movement === movement)), [rows, query, movement]);
   const columns = useMemo<ColumnDef<ShiftInventoryRow>[]>(() => [
-    { accessorKey: 'recordedAt', header: 'Fecha y hora', cell: ({ getValue }) => new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City', dateStyle: 'short', timeStyle: 'short' }).format(new Date(String(getValue()))) },
+    { accessorKey: 'recordedAt', header: 'Fecha y hora', cell: ({ getValue }) => formatDateTime(String(getValue())) },
     { accessorKey: 'movement', header: 'Movimiento' }, { accessorKey: 'product', header: 'Producto' }, { accessorKey: 'quantity', header: 'Cantidad / resultado' },
   ], []);
   const table = useReactTable({ data: filtered, columns, state: { sorting }, onSortingChange: setSorting,
     getCoreRowModel: getCoreRowModel(), getSortedRowModel: getSortedRowModel(), getPaginationRowModel: getPaginationRowModel(), initialState: { pagination: { pageSize: 10 } } });
   return <>
     <div className="shift-inventory-filters"><label>Buscar producto<input aria-label="Buscar inventario" value={query} onChange={event => setQuery(event.target.value)} /></label>
-      <label>Movimiento<select aria-label="Filtrar inventario por movimiento" value={movement} onChange={event => setMovement(event.target.value)}><option value="all">Todos</option><option>Reposición</option><option>Merma</option><option>Conteo físico</option></select></label></div>
-    <TableRegion label="Movimientos de inventario"><table><caption>Reposiciones, mermas y conteos físicos.</caption><thead>{table.getHeaderGroups().map(group => <tr key={group.id}>{group.headers.map(header => <th key={header.id} scope="col" aria-sort={header.column.getIsSorted() === 'asc' ? 'ascending' : header.column.getIsSorted() === 'desc' ? 'descending' : 'none'}><button type="button" onClick={header.column.getToggleSortingHandler()}>{flexRender(header.column.columnDef.header, header.getContext())}{header.column.getIsSorted() === 'asc' ? ' ↑' : header.column.getIsSorted() === 'desc' ? ' ↓' : ''}</button></th>)}</tr>)}</thead>
+      <label>Movimiento<select aria-label="Filtrar inventario por movimiento" value={movement} onChange={event => setMovement(event.target.value)}><option value="all">Todos</option>{[...new Set(rows.map(row => row.movement))].map(item => <option key={item}>{item}</option>)}</select></label></div>
+    <TableRegion label="Movimientos de inventario"><table><caption>Ventas, devoluciones, reposiciones, mermas y conteos físicos.</caption><thead>{table.getHeaderGroups().map(group => <tr key={group.id}>{group.headers.map(header => <th key={header.id} scope="col" aria-sort={header.column.getIsSorted() === 'asc' ? 'ascending' : header.column.getIsSorted() === 'desc' ? 'descending' : 'none'}><button type="button" onClick={header.column.getToggleSortingHandler()}>{flexRender(header.column.columnDef.header, header.getContext())}{header.column.getIsSorted() === 'asc' ? ' ↑' : header.column.getIsSorted() === 'desc' ? ' ↓' : ''}</button></th>)}</tr>)}</thead>
       <tbody>{table.getRowModel().rows.map(row => <tr key={row.id}>{row.getVisibleCells().map(cell => <td key={cell.id}>{flexRender(cell.column.columnDef.cell, cell.getContext())}</td>)}</tr>)}{!table.getRowModel().rows.length && <tr><td colSpan={columns.length}>No hay movimientos de inventario.</td></tr>}</tbody></table></TableRegion>
     <div className="shift-pagination"><span>{filtered.length} movimientos · página {table.getState().pagination.pageIndex + 1} de {Math.max(1, table.getPageCount())}</span><label>Filas por página<select aria-label="Filas de inventario por página" value={table.getState().pagination.pageSize} onChange={event => table.setPageSize(Number(event.target.value))}><option value={10}>10</option><option value={25}>25</option><option value={50}>50</option></select></label><Button variant="secondary" disabled={!table.getCanPreviousPage()} onClick={() => table.previousPage()}>Anterior</Button><Button variant="secondary" disabled={!table.getCanNextPage()} onClick={() => table.nextPage()}>Siguiente</Button></div>
   </>;
@@ -322,6 +329,9 @@ function ApiShifts({ role, apiRequest, actorId, actorName }: ApiShiftsProps) {
   const [productCatalog, setProductCatalog] = useState<Record<string, { name: string; unit: string }>>({});
   const sequence = useRef(0);
   const openIntent = useRef<{ registerId: string; snapshotId: string; shiftId?: string } | null>(null);
+  const [loadedRegister, setLoadedRegister] = useState('');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedAction = searchParams.get('action');
 
   useEffect(() => {
     let active = true;
@@ -365,6 +375,7 @@ function ApiShifts({ role, apiRequest, actorId, actorName }: ApiShiftsProps) {
       const nextSelected = chooseCurrent ? activeShift?.id ?? merged[0]?.id ?? '' : selectedId;
       setSelectedId(merged.some(row => row.id === nextSelected) ? nextSelected : merged[0]?.id ?? '');
       setSummaryRefresh(c => c + 1);
+      setLoadedRegister(targetRegister);
       return true;
     } catch (reason) {
       if (sequence.current !== current) return false;
@@ -425,6 +436,14 @@ function ApiShifts({ role, apiRequest, actorId, actorName }: ApiShiftsProps) {
       });
     }
   }
+
+  // Header shift button deep-links here with ?action=open|close; run it once the register's shifts are loaded.
+  useEffect(() => {
+    if (!requestedAction || loading || !registerId || loadedRegister !== registerId) return;
+    setSearchParams({}, { replace: true });
+    if (requestedAction === 'open' && !current) void startOpening();
+    else if (requestedAction === 'close' && current && shift?.id === current.id) openCloseDialog();
+  }, [requestedAction, loading, registerId, loadedRegister, current?.id, shift?.id]);
 
   const branchId = registers.find(item => item.id === registerId)?.branch_id;
   useEffect(() => {
@@ -547,6 +566,7 @@ function ApiShifts({ role, apiRequest, actorId, actorName }: ApiShiftsProps) {
       openIntent.current = null;
       setMessage('Turno abierto exitosamente.');
       setError(false);
+      window.dispatchEvent(new Event(SHIFT_CHANGED_EVENT));
     } catch (reason) {
       // A timeout or conflict may have committed this exact snapshot. Reconcile before retrying it.
       if (!intent.shiftId) {
@@ -570,7 +590,7 @@ function ApiShifts({ role, apiRequest, actorId, actorName }: ApiShiftsProps) {
     return <><PageHeader eyebrow="TURNO" title="Turno de trabajo" description="Resumen operativo del turno seleccionado." /><SkeletonDetail label="Cargando turno…" /></>;
   }
   const dashboardRows: ShiftActivityViewRow[] | null = summary?.payments.map(item => ({
-    id: item.id, family: 'Sin clasificar', description: item.description, method: item.method,
+    id: item.id, family: item.family ?? 'other', description: item.description, method: item.method,
     status: item.status === 'confirmed' ? 'confirmed' : 'pending', amountMinor: item.amount_minor, recordedAt: item.recorded_at,
     isOvertime: Boolean(item.is_overtime),
   })) ?? null;
@@ -606,7 +626,7 @@ function ApiShifts({ role, apiRequest, actorId, actorName }: ApiShiftsProps) {
         id: `count:${item.product_id}`,
         movement: 'Conteo físico' as const,
         product: item.name,
-        quantity: `${item.physical_quantity} ${item.unit} · esperado al abrir: ${item.initialized && item.expected_quantity !== null ? `${item.expected_quantity} ${item.unit}` : 'Sin registrar'}${item.reason ? ` · Motivo: ${item.reason}` : ''}`,
+        quantity: `${item.physical_quantity} ${unitLabel(item.unit)} · esperado al abrir: ${item.initialized && item.expected_quantity !== null ? `${item.expected_quantity} ${unitLabel(item.unit)}` : 'Sin registrar'}${item.reason ? ` · Motivo: ${item.reason}` : ''}`,
         recordedAt: shift.opened_at,
       })) ?? [];
 
@@ -618,11 +638,11 @@ function ApiShifts({ role, apiRequest, actorId, actorName }: ApiShiftsProps) {
         return time >= shiftStart && time <= shiftEnd;
       }).map(item => {
         const product = productCatalog[item.product_id];
-        const unit = product?.unit ?? 'unidades';
+        const unit = product ? unitLabel(product.unit) : 'pzas';
         const name = product?.name ?? shift.inventory_review?.observations.find(o => o.product_id === item.product_id)?.name ?? 'Producto';
         return {
           id: `stock:${item.id}`,
-          movement: item.kind === 'restock' ? ('Reposición' as const) : ('Merma' as const),
+          movement: STOCK_KIND_LABELS[item.kind] ?? 'Merma',
           product: name,
           quantity: item.reason ? `${item.quantity} ${unit} (${item.reason})` : `${item.quantity} ${unit}`,
           recordedAt: item.recorded_at,
@@ -646,6 +666,6 @@ function ApiShifts({ role, apiRequest, actorId, actorName }: ApiShiftsProps) {
     dashboard={dashboardViewData} message={!loading ? message : ''} error={error} onOpen={() => void startOpening()} onClose={openCloseDialog}
     onSellMembership={() => setMembershipModalOpen(true)}
     membershipDialog={membershipModalOpen ? <LiveMembershipCheckout apiRequest={apiRequest} onClose={() => setMembershipModalOpen(false)} onCompleted={async () => { setMembershipModalOpen(false); await reloadRegister(registerId, false); }} /> : null}
-    closeDialog={closeModalOpen && shift?.status === 'open' && summary ? <ShiftCloseDialog isOpen shiftId={shift.id} shiftName={shiftName} expectedCashMinor={summary.expected_cash_minor} expectedCashBreakdown={{ openingMinor: shift.opening_cash_minor, receiptsMinor: summary.confirmed_cash_minor, extrasMinor: summary.extra_minor, expensesMinor: summary.expense_minor }} apiRequest={apiRequest} initialDraft={shift.closing_draft} onDraftSaved={updated => setShifts(prev => prev.map(row => row.id === updated.id ? updated : row))} onClose={() => setCloseModalOpen(false)} onSuccess={async () => { setCloseModalOpen(false); setMessage('Cierre registrado.'); setError(false); await reloadRegister(registerId, false); }} /> : null}
+    closeDialog={closeModalOpen && shift?.status === 'open' && summary ? <ShiftCloseDialog isOpen shiftId={shift.id} shiftName={shiftName} expectedCashMinor={summary.expected_cash_minor} expectedCashBreakdown={{ openingMinor: shift.opening_cash_minor, receiptsMinor: summary.confirmed_cash_minor, extrasMinor: summary.extra_minor, expensesMinor: summary.expense_minor }} apiRequest={apiRequest} initialDraft={shift.closing_draft} onDraftSaved={updated => setShifts(prev => prev.map(row => row.id === updated.id ? updated : row))} onClose={() => setCloseModalOpen(false)} onSuccess={async () => { setCloseModalOpen(false); await reloadRegister(registerId, false); setMessage('Cierre registrado.'); setError(false); window.dispatchEvent(new Event(SHIFT_CHANGED_EVENT)); }} /> : null}
     openDialog={openModalOpen && inventorySnapshot ? <ShiftOpenModal isOpen liveInventory={{ products: inventorySnapshot.items.map(item => ({ id: item.product_id, name: item.name, expectedQuantity: item.initialized ? item.expected_quantity : null, initialized: item.initialized })), window: windowFor(new Date().toISOString()), openerName: actorName, expectedOpeningCashMinor: registers.find(r => r.id === registerId)?.expected_opening_cash_minor ?? shifts.find(s => s.status === 'closed')?.counted_cash_minor ?? null }} onClose={() => { setOpenModalOpen(false); setInventorySnapshot(null); openIntent.current = null; }} onConfirm={confirmOpening} /> : null} />;
 }

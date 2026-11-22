@@ -760,7 +760,7 @@ def shift_financial_summary(session: Session, shift: Shift) -> dict[str, object]
             continue
         payments.append({"id": refund.id, "description": "Reembolso de renta", "method": refund.refund_method,
                          "status": "confirmed", "amount_minor": -refund.refund_amount_minor,
-                         "recorded_at": refund.created_at})
+                         "recorded_at": refund.created_at, "family": "rental"})
         confirmed_minor -= refund.refund_amount_minor
         if refund.refund_method == "cash":
             cash_minor -= refund.refund_amount_minor
@@ -779,7 +779,7 @@ def shift_financial_summary(session: Session, shift: Shift) -> dict[str, object]
         payments.append({"id": movement.id,
                          "description": "Depósito de renta" if movement.kind == "hold" else "Devolución de depósito",
                          "method": "cash", "status": "confirmed", "amount_minor": signed,
-                         "recorded_at": movement.created_at})
+                         "recorded_at": movement.created_at, "family": "rental"})
         confirmed_minor += signed
         cash_minor += signed
         activity = families.setdefault("rental", {"family": "rental", "count": 0, "amount_minor": 0})
@@ -836,7 +836,7 @@ def shift_financial_summary(session: Session, shift: Shift) -> dict[str, object]
     for movement in credit_rows:
         payments.append({"id": movement.id, "description": "Saldo a favor recibido", "method": "cash",
                          "status": "confirmed", "amount_minor": movement.amount_minor,
-                         "recorded_at": movement.created_at})
+                         "recorded_at": movement.created_at, "family": "credit"})
         confirmed_minor += movement.amount_minor
         cash_minor += movement.amount_minor
         activity = families.setdefault("credit", {"family": "credit", "count": 0, "amount_minor": 0})

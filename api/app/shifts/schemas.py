@@ -287,6 +287,7 @@ class ShiftSummaryPaymentDTO(BaseModel):
     amount_minor: int
     recorded_at: datetime | str
     is_overtime: bool = False
+    family: str | None = None
 
     @field_serializer("recorded_at")
     def _serialize_recorded_at(self, value: datetime | str) -> str:

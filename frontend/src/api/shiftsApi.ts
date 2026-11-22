@@ -59,7 +59,7 @@ export interface ShiftSummaryDTO {
   pending_transfer_minor: number;
   payment_methods: { method: 'cash' | 'transfer' | 'credit'; count: number; amount_minor: number }[];
   activities: { family: string; count: number; amount_minor: number }[];
-  payments: { id: string; description: string; method: 'cash' | 'transfer' | 'credit'; status: 'confirmed' | 'pending' | 'under_review'; amount_minor: number; recorded_at: string; is_overtime?: boolean }[];
+  payments: { id: string; description: string; method: 'cash' | 'transfer' | 'credit'; status: 'confirmed' | 'pending' | 'under_review'; amount_minor: number; recorded_at: string; is_overtime?: boolean; family?: string | null }[];
   expected_cash_minor: number;
   expense_minor: number;
   expense_count: number;
@@ -87,6 +87,9 @@ async function requestJson<T>(request: ApiRequest, path: string, init?: RequestI
   }
   return response.json() as Promise<T>;
 }
+
+/** Window event fired after a shift is opened or closed so header status refreshes. */
+export const SHIFT_CHANGED_EVENT = 'evogym:shift-changed';
 
 export function listCashRegisters(request: ApiRequest): Promise<CashRegisterDTO[]> {
   return requestJson(request, '/api/v1/registers');

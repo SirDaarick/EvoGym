@@ -17,7 +17,7 @@ export interface ShiftActivityRow {
 }
 export interface ShiftInventoryRow {
   id: string;
-  movement: 'Reposición' | 'Merma' | 'Conteo físico';
+  movement: 'Reposición' | 'Merma' | 'Venta' | 'Devolución' | 'Ajuste de apertura' | 'Conteo físico';
   product: string;
   quantity: string;
   recordedAt: string;
