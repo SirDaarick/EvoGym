@@ -12,6 +12,30 @@ const period = { from: '2026-10-01', to: '2026-10-02', timezone: 'America/Mexico
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
 
 describe('live history', () => {
+  it('opens the pending-transfer filter from the URL without a date limit or unrelated debts', async () => {
+    const request = vi.fn(async (path: string) => {
+      if (path === '/api/v1/admin/pending-money?branch_id=b1') return json({
+        items: [
+          { item_type: 'pending_transfer', source_event_id: 'payment-01', source_event_at: '2026-01-02T15:00:00Z',
+            member_name: 'Socio con transferencia', member_number: '101', branch_name: 'Centro', order_id: 'order-01',
+            amount_minor: 5000, status: 'under_review' },
+          { item_type: 'membership_debt', source_event_id: 'debt-01', member_name: 'Socio con adeudo', amount_minor: 8000 },
+        ], total_items: 2, total_pending_minor: 13000,
+      });
+      return json({ period, items: [item('p1')], next_cursor: null });
+    });
+    render(<MemoryRouter initialEntries={['/owner/history?view=pending-transfers&branch_id=b1']}><History apiRequest={request} /></MemoryRouter>);
+
+    const filter = screen.getByRole('checkbox', { name: 'Solo transferencias pendientes' });
+    expect(filter).toBeChecked();
+    expect(await screen.findByText(/Socio con transferencia/)).toBeVisible();
+    expect(screen.getByText('$50.00 MXN')).toBeVisible();
+    expect(screen.queryByText(/Socio con adeudo|Mov p1/)).not.toBeInTheDocument();
+    expect(request).toHaveBeenCalledExactlyOnceWith('/api/v1/admin/pending-money?branch_id=b1', expect.any(Object));
+    fireEvent.click(filter);
+    expect(await screen.findByText('Mov p1')).toBeVisible();
+  });
+
   it('loads, paginates by cursor and filters', async () => {
     const request = vi.fn(async (path: string) => {
       const url = new URL(path, 'http://x');

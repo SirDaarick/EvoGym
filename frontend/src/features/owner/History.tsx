@@ -1,6 +1,24 @@
+import { useSearchParams } from 'react-router';
 import type { AuthenticatedRequest } from '../../api/membershipCheckoutApi';
+import { PageHeader } from '../../shared/ui';
 import { LiveHistory } from './LiveHistory';
+import { PENDING_TRANSFER_VIEW, PendingTransferQueue } from './PendingTransferQueue';
 
 export function History({ apiRequest }: { apiRequest: AuthenticatedRequest }) {
-  return <LiveHistory apiRequest={apiRequest} />;
+  const [params, setParams] = useSearchParams();
+  const pending = params.get('view') === PENDING_TRANSFER_VIEW;
+  return <>
+    {pending && <PageHeader eyebrow="PROPIETARIO · TRAZABILIDAD" title="Historial de movimientos"
+      description="Consulta las transferencias que todavía no se han verificado." />}
+    <label>
+      <input type="checkbox" checked={pending} onChange={event => {
+        const next = new URLSearchParams(params);
+        if (event.target.checked) next.set('view', PENDING_TRANSFER_VIEW);
+        else next.delete('view');
+        setParams(next);
+      }} />
+      Solo transferencias pendientes
+    </label>
+    {pending ? <PendingTransferQueue apiRequest={apiRequest} /> : <LiveHistory apiRequest={apiRequest} />}
+  </>;
 }

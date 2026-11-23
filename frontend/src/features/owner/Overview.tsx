@@ -2,6 +2,7 @@ import { formatMoney } from '@/shared/formatters/money';
 import { formatDateKey } from '@/shared/formatters/date';
 import { validPeriod, type ReportingPeriod } from '@/domain/reporting';
 import { Link } from 'react-router';
+import type { ReactNode } from 'react';
 import { HugeiconsIcon } from '@hugeicons/react';
 import {
   Alert01Icon,
@@ -48,6 +49,7 @@ interface OverviewViewProps {
     updatedAt?: Date; stale?: boolean; operations?: { registers: number; openShifts: number; syncFlags: number } };
   onRefresh?: () => void;
   reportSearch?: string;
+  pendingTransferPanel?: ReactNode;
   /** Branch whose numbers are shown; the selector only appears with more than one option. */
   branch?: { options: { id: string; name: string }[]; value: string; onChange: (id: string) => void };
   loading?: boolean;
@@ -71,7 +73,7 @@ function PulseTile({ to, icon, label, value, subtext, attention }: {
 
 export function OverviewView({ period, setPeriod, summary, attendance, memberAnalytics, inventory,
   alertsResult, gimiSummary, retailRevenueMinor, live, onRefresh, branch, loading, error,
-  reportSearch = '' }: OverviewViewProps) {
+  reportSearch = '', pendingTransferPanel }: OverviewViewProps) {
   const attendanceLink = `/owner/attendance${reportSearch}`;
   const alertsLink = `/owner/alerts${reportSearch}`;
   const financeLink = `/owner/expenses${reportSearch}`;
@@ -238,13 +240,13 @@ export function OverviewView({ period, setPeriod, summary, attendance, memberAna
               </div>
             </Panel>
 
-            <Panel className="clay-card">
+            {pendingTransferPanel ?? <Panel className="clay-card">
               <h2>Transferencias pendientes</h2>
               <p className="text-3xl font-bold">{formatMoney(summary.transferPendingMinor)} MXN</p>
               <Notice tone="warning">
                 No incluidas en los cobros confirmados. No validan pago, inventario ni acceso. La recepción y validación de transferencias siguen sin definir.
               </Notice>
-            </Panel>
+            </Panel>}
 
             {summary.cancellations && <Panel className="clay-card">
               <h2>Cancelaciones y reembolsos</h2>

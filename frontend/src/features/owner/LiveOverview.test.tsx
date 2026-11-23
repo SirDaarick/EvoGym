@@ -19,6 +19,22 @@ const data = {
 };
 
 describe('live overview', () => {
+  it('summarizes pending transfers across dates and links to filtered history for the same branch', async () => {
+    const request = vi.fn(async (path: string) => Response.json(
+      path.startsWith('/api/v1/admin/pending-money')
+        ? { items: [{ item_type: 'pending_transfer', amount_minor: 5000 }, { item_type: 'membership_debt', amount_minor: 8000 }] }
+        : data,
+    ));
+    render(<MemoryRouter initialEntries={['/owner/overview?branch_id=branch&from=2026-10-01&to=2026-10-01']}>
+      <Overview apiRequest={request} />
+    </MemoryRouter>);
+
+    const link = await screen.findByRole('link', { name: 'Ver pendientes en Historial' });
+    expect(link).toHaveAttribute('href', '/owner/history?view=pending-transfers&branch_id=branch');
+    expect(await within(link.closest('section')!).findByText('1 pendiente · $50.00 MXN')).toBeVisible();
+    expect(request.mock.calls.some(([path]) => path === '/api/v1/admin/pending-money?branch_id=branch')).toBe(true);
+  });
+
   it('renders API data and reloads valid periods', async () => {
     const request = vi.fn(async (_path: string) => new Response(JSON.stringify(data), { status: 200 }));
     render(<MemoryRouter><Overview apiRequest={request} /></MemoryRouter>);
@@ -225,6 +241,7 @@ describe('live overview 360 strip', () => {
       if (url.pathname.endsWith('/inventory/branches')) {
         return Response.json([{ id: 'branch', name: 'Centro' }, { id: 'b2', name: 'Norte' }]);
       }
+      if (url.pathname.endsWith('/admin/pending-money')) return Response.json({ items: [] });
       if (path.includes('/gimi/')) return Response.json(gimi);
       if (url.searchParams.get('branch_id') === 'b2') {
         return northAvailable ? Response.json({ ...withOperations, period: { ...data.period, branch_id: 'b2' },

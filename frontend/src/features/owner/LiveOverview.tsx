@@ -8,6 +8,7 @@ import { getGimiOverview } from '../../api/ownerGimiApi';
 import { formatShiftWindow, getOwnerOverview, type OwnerOverviewResponse } from '../../api/ownerOverviewApi';
 import { Button, Notice, PageHeader, SkeletonBentoOverview } from '../../shared/ui';
 import { OverviewView } from './Overview';
+import { PendingTransferQueue } from './PendingTransferQueue';
 
 export function LiveOverview({ apiRequest }: { apiRequest: AuthenticatedRequest }) {
   const [params, setParams] = useSearchParams();
@@ -85,6 +86,7 @@ export function LiveOverview({ apiRequest }: { apiRequest: AuthenticatedRequest 
   const { finances, members, attendance, inventory, alerts, staff } = data;
   const hour = (value: number | null) => value === null ? 'Sin datos' : `${String(value).padStart(2, '0')}:00`;
   return <OverviewView period={period} setPeriod={value => updateParams({ from: value.from, to: value.to })}
+    pendingTransferPanel={<PendingTransferQueue apiRequest={apiRequest} summary refresh={reload} />}
     reportSearch={`?${new URLSearchParams({ branch_id: data.period.branch_id, from: data.period.from, to: data.period.to })}`}
     loading={loading} error={error} summary={validPeriod(period) && hasSnapshot ? {
     confirmedMinor: data.pulse.confirmed_minor, confirmedCount: finances.confirmed_count,
