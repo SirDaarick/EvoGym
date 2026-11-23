@@ -150,6 +150,15 @@ export interface MemberPurchase {
   amount_minor: number;
   method: 'cash' | 'card' | 'transfer' | null;
   status: 'paid' | 'pending';
+  collectable_minor?: number;
+  payment_breakdown?: {
+    id: string;
+    method: 'cash' | 'card' | 'credit' | 'transfer';
+    status: 'confirmed' | 'pending' | 'accepted' | 'partially_accepted' | 'rejected' | 'failed';
+    recorded_at: string;
+    declared_amount_minor: number;
+    settled_amount_minor: number;
+  }[];
 }
 
 export interface MemberPurchasePage {

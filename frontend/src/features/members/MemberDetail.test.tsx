@@ -83,6 +83,31 @@ describe('member detail presentation', () => {
     expect(await screen.findByText('Compra de prueba')).toBeVisible();
   });
 
+  it('shows rental tender states and only the collectible balance to reception', async () => {
+    const recordedAt = '2026-10-04T15:00:00Z';
+    const request = vi.fn(async (path: string) => Response.json(path.includes('/check-ins') ? [] : {
+      items: [{ id: 'rental-1234', created_at: recordedAt, description: 'Casillero 21',
+        amount_minor: 10000, method: 'cash', status: 'pending', collectable_minor: 4500,
+        payment_breakdown: [
+          { id: 'cash', method: 'cash', status: 'confirmed', recorded_at: recordedAt, declared_amount_minor: 1000, settled_amount_minor: 1000 },
+          { id: 'partial', method: 'transfer', status: 'partially_accepted', recorded_at: recordedAt, declared_amount_minor: 3000, settled_amount_minor: 1500 },
+          { id: 'pending', method: 'transfer', status: 'pending', recorded_at: recordedAt, declared_amount_minor: 3000, settled_amount_minor: 0 },
+        ],
+      }], total: 1, page_size: 20,
+    }));
+    render(<MemberDetailSections member={{ id: 'm', name: 'Member', phone: '', creditMinor: 0, membership: null }}
+      now="2026-10-08T12:00:00-06:00" gloves={[]} gloveRentals={[]} lockers={[]} lockerRentals={[]}
+      payments={[]} supplementSales={[]} role="RECEPTION" liveApi apiRequest={request} />);
+
+    expect(await screen.findByText('Casillero 21')).toBeVisible();
+    await userEvent.click(screen.getByText('Ver pagos y adeudo'));
+    expect(screen.getByText(/Efectivo · Confirmado · \$10\.00/)).toBeVisible();
+    expect(screen.getByText(/Transferencia · Aceptada parcialmente · \$15\.00 de \$30\.00/)).toBeVisible();
+    expect(screen.getByText(/Transferencia · Pendiente de revisión · \$30\.00/)).toBeVisible();
+    expect(screen.getByText('Por cobrar de esta compra: $45.00 MXN')).toBeVisible();
+    expect(screen.queryByRole('button', { name: /Aceptar|Rechazar/ })).not.toBeInTheDocument();
+  });
+
   it('scales attendance squares by measured gym time and keeps unknown time attended', () => {
     render(<AttendanceCalendar now="2026-10-08T12:00:00-06:00" visits={[
       { id: 'short', memberId: 'm', observedCheckIn: '2026-10-07T08:00:00-06:00', observedCheckOut: '2026-10-07T08:30:00-06:00', autoClosedAt: null },

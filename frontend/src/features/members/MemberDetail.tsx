@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { flexRender, getCoreRowModel, useReactTable } from '@tanstack/react-table';
 import type { ColumnDef } from '@tanstack/react-table';
 import type { AttendanceVisit, GloveItem, GloveRentalRecord, LockerItem, LockerRentalRecord, MembershipPayment, Member, PaymentMethod, Role, Sale, SupplementSale } from '../../domain/models';
-import type { MemberPurchasePage, MemberReloadResponse, MemberSummary } from '../../api/memberReadsApi';
+import type { MemberPurchase, MemberPurchasePage, MemberReloadResponse, MemberSummary } from '../../api/memberReadsApi';
 import type { AuthenticatedRequest } from '../../api/membershipCheckoutApi';
 import type { MemberNoteDTO } from '../../api/membersApi';
 import { getMemberHabits } from '../../domain/memberAnalytics';
@@ -15,7 +15,13 @@ import { getMemberStatusInfo, rentalStatus } from './memberDetailUtils';
 import { Badge, Button, EmptyState, Panel, TableRegion } from '../../shared/ui';
 import './MemberDetail.css';
 
-type Purchase = { id: string; date: string; product: string; amount: number; method: PaymentMethod | null; status: string };
+type Purchase = { id: string; date: string; product: string; amount: number; method: PaymentMethod | null; status: string;
+  collectableMinor?: number; breakdown?: MemberPurchase['payment_breakdown'] };
+const purchaseMethodLabels = { cash: 'Efectivo', card: 'Tarjeta', transfer: 'Transferencia', credit: 'Saldo a favor' };
+const purchasePaymentStatuses = {
+  confirmed: 'Confirmado', pending: 'Pendiente de revisión', accepted: 'Aceptada',
+  partially_accepted: 'Aceptada parcialmente', rejected: 'Rechazada', failed: 'Fallido',
+};
 type MembershipRow = { id: string; planName: string; date: string; current: boolean; period?: boolean };
 
 function ReadOnlyMemberNotes({ note }: { note: string | null }) {
@@ -330,7 +336,10 @@ export function MemberDetailSections({
   const membershipIsCurrent = Boolean(member.membership && member.membership.startsOn <= today && member.membership.endsOn >= today);
   const glove = gloves.find(item => item.assignedMemberId === member.id);
   const locker = lockers.find(item => item.assignedMemberId === member.id);
-  const purchases = useMemo<Purchase[]>(() => liveApi ? (purchasePage?.items ?? []).map(item => ({ id: item.id, date: item.created_at, product: item.description, amount: item.amount_minor, method: item.method, status: item.status === 'paid' ? 'Pagado' : 'Pendiente' })) : [
+  const purchases = useMemo<Purchase[]>(() => liveApi ? (purchasePage?.items ?? []).map(item => ({
+    id: item.id, date: item.created_at, product: item.description, amount: item.amount_minor, method: item.method,
+    status: item.status === 'paid' ? 'Pagado' : 'Pendiente', collectableMinor: item.collectable_minor, breakdown: item.payment_breakdown,
+  })) : [
     ...payments.map(p => ({ id: p.id, date: p.recordedAt, product: `Membresía · ${p.planName}`, amount: p.amountMinor, method: p.method, status: p.status === 'paid' ? 'Pagado' : 'Pendiente' })),
     ...gloveRentals.filter(r => r.memberId === member.id).map(r => ({ id: r.id, date: r.rentedAt, product: `Renta de guantes · ${gloves.find(g => g.id === r.gloveId)?.code ?? r.gloveId}`, amount: r.priceMinor, method: r.method, status: r.status === 'paid' ? 'Pagado' : 'Pendiente' })),
     ...lockerRentals.filter(r => r.memberId === member.id).map(r => ({ id: r.id, date: r.rentedAt, product: `Renta de casillero · ${lockers.find(l => l.id === r.lockerId)?.code ?? r.lockerId}`, amount: r.priceMinor, method: r.method, status: r.status === 'paid' ? 'Pagado' : 'Pendiente' })),
@@ -365,10 +374,10 @@ export function MemberDetailSections({
       header: 'Método',
       cell: info => {
         const method = info.getValue() as PaymentMethod | null;
-        const labels: Record<string, string> = { cash: 'Efectivo', card: 'Tarjeta', transfer: 'Transferencia', credit: 'Saldo a favor' };
+        const mixed = new Set(info.row.original.breakdown?.map(part => part.method)).size > 1;
         return (
           <span className={`member-method-badge method-${method}`}>
-              {method ? labels[method] ?? method : '—'}
+              {mixed ? 'Mixto' : method ? purchaseMethodLabels[method] ?? method : '—'}
           </span>
         );
       },
@@ -376,7 +385,26 @@ export function MemberDetailSections({
     {
       accessorKey: 'status',
       header: 'Estado',
-      cell: info => <Badge tone={info.getValue() === 'Pagado' ? 'success' : 'warning'}>{String(info.getValue())}</Badge>,
+      cell: ({ row, getValue }) => {
+        const { id, collectableMinor, breakdown } = row.original;
+        return <>
+          <Badge tone={getValue() === 'Pagado' ? 'success' : 'warning'}>{String(getValue())}</Badge>
+          {collectableMinor !== undefined && <details>
+            <summary>Ver pagos y adeudo</summary>
+            <p className="muted">Folio: #{id.replaceAll('-', '').slice(0, 8).toUpperCase()}</p>
+            {Boolean(breakdown?.length) && <ul className="clean-list">
+              {breakdown?.map(part => <li key={part.id}>
+                {purchaseMethodLabels[part.method]} · {purchasePaymentStatuses[part.status]} · {
+                  part.status === 'partially_accepted'
+                    ? `${formatMoney(part.settled_amount_minor)} de ${formatMoney(part.declared_amount_minor)}`
+                    : formatMoney(part.declared_amount_minor)
+                } MXN
+              </li>)}
+            </ul>}
+            <p>Por cobrar de esta compra: {formatMoney(collectableMinor)} MXN</p>
+          </details>}
+        </>;
+      },
     },
   ], []);
   const table = useReactTable({ data: purchases, columns, getCoreRowModel: getCoreRowModel() });

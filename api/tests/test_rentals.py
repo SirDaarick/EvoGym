@@ -645,6 +645,19 @@ def test_rental_transfer_final_decision_releases_only_unpaid_balance(rental_worl
     payment = next(item for item in pending if item.get("rental_id") == rental_id and item["item_type"] == "pending_transfer")
     payment_id = payment["source_event_id"]
     assert payment["amount_minor"] == 1000
+    purchases_path = f"/api/v1/members/{rented.json()['member_id']}/purchases"
+    reception = {"Authorization": f"Bearer {token}"}
+
+    def purchase():
+        response = client.get(purchases_path, headers=reception)
+        assert response.status_code == 200, response.text
+        return next(item for item in response.json()["items"] if item["kind"] == "rental")
+
+    before = purchase()
+    assert before["collectable_minor"] == 1500
+    assert before["payment_breakdown"][0]["status"] == "pending"
+    assert before["payment_breakdown"][0]["declared_amount_minor"] == 1000
+    assert before["payment_breakdown"][0]["settled_amount_minor"] == 0
     review = f"/api/v1/rentals/receivables/{payment_id}/review"
     decision = {"status": status}
     if received is not None:
@@ -671,6 +684,12 @@ def test_rental_transfer_final_decision_releases_only_unpaid_balance(rental_worl
     detail = client.get(f"/api/v1/rentals/{rental_id}", headers={"Authorization": f"Bearer {token}"}).json()
     assert detail["paid_minor"] == settled
     assert detail["outstanding_minor"] == 2500 - settled
+    after = purchase()
+    assert after["id"] == before["id"] and after["created_at"] == before["created_at"]
+    assert after["collectable_minor"] == 2500 - settled
+    assert after["payment_breakdown"][0]["status"] == ("partially_accepted" if settled else "rejected")
+    assert after["payment_breakdown"][0]["declared_amount_minor"] == 1000
+    assert after["payment_breakdown"][0]["settled_amount_minor"] == settled
     shift_summary = client.get(f"/api/v1/shifts/{_open_shift_id(factory, branch)}/summary",
                                headers={"Authorization": f"Bearer {token}"})
     assert shift_summary.status_code == 200, shift_summary.text

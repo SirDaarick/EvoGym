@@ -27,7 +27,7 @@ from app.members.read_schemas import (
     MemberRentalDebtItemDTO,
     MemberVisitLogDTO,
 )
-from app.rentals.payments import charge_outstanding_minor, charges_for_rental, rental_outstanding_minor
+from app.rentals.payments import charge_collectable_minor, charge_outstanding_minor, charges_for_rental, rental_outstanding_minor
 from app.memberships.eligibility import MembershipAccessStatus, evaluate_membership_access
 
 _DEFAULT_ORG_ID = UUID("00000000-0000-0000-0000-000000000001")
@@ -442,10 +442,27 @@ def purchase_item(session: Session, row) -> dict:
         charge = session.get(RentalCharge, row.id)
         rental = session.get(Rental, charge.rental_id)
         asset = session.get(RentalAsset, rental.asset_id)
-        payment = session.scalar(select(Payment).where(Payment.rental_charge_id == charge.id).order_by(Payment.received_at).limit(1))
+        payments = session.scalars(select(Payment).where(Payment.rental_charge_id == charge.id)
+                                   .order_by(Payment.received_at, Payment.id)).all()
+        breakdown = []
+        for payment in payments:
+            status = payment.status
+            if payment.method == "transfer":
+                if status == "confirmed":
+                    status = "partially_accepted" if payment.declared_transfer_minor is not None else "accepted"
+                elif status == "under_review":
+                    status = "pending"
+            breakdown.append({
+                "id": payment.id, "method": payment.method, "status": status,
+                "recorded_at": _ensure_utc(payment.received_at),
+                "declared_amount_minor": payment.declared_transfer_minor or payment.amount_minor,
+                "settled_amount_minor": payment.amount_minor if payment.status == "confirmed" else 0,
+            })
         return {"description": f"{rental.kind} · {asset.code}", "amount_minor": charge.amount_minor,
-                "method": payment.method if payment else None,
-                "status": "pending" if charge_outstanding_minor(session, charge) > 0 else "paid"}
+                "method": payments[0].method if payments else None,
+                "collectable_minor": 0 if rental.status == "cancelled" else charge_collectable_minor(session, charge),
+                "payment_breakdown": breakdown,
+                "status": "pending" if sum(part["settled_amount_minor"] for part in breakdown) < charge.amount_minor else "paid"}
     if row.kind == "rental_payment":
         receipt = session.get(RentalReceipt, row.id)
         return {"description": "Rental payment", "amount_minor": receipt.amount_minor,
