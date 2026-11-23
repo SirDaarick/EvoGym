@@ -82,7 +82,7 @@ def read_card_attempt(attempt_id: UUID, settings: SettingsDep, client: PointClie
 @router.post("/receivables/{payment_id}/review", response_model=RentalTransferReviewDTO)
 def review_rental_transfer(payment_id: UUID, payload: TransferReviewInput, principal: Principal,
                            factory: Factory, idempotency_key: IdempotencyKey):
-    return service.review_rental_transfer(factory, principal, payment_id, payload.status, idempotency_key)
+    return service.review_rental_transfer(factory, principal, payment_id, payload, idempotency_key)
 
 
 @router.get("/members/{member_id}/receivables", response_model=MemberReceivablePage)

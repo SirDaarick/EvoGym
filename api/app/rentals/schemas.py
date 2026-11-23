@@ -270,14 +270,16 @@ class CardAttemptDTO(BaseModel):
 
 class TransferReviewInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    status: Literal["confirmed", "pending"]
+    status: Literal["confirmed", "pending", "rejected"]
+    received_amount_minor: StrictInt | None = Field(default=None, gt=0, le=2**63 - 1)
 
 
 class RentalTransferReviewDTO(BaseModel):
     payment_id: UUID
     rental_id: UUID
-    status: Literal["pending", "confirmed"]
+    status: Literal["pending", "confirmed", "rejected"]
     amount_minor: int
+    declared_amount_minor: int
 
 
 class MemberReceivableDTO(BaseModel):

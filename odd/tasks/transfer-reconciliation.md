@@ -12,8 +12,8 @@ Integration branch: `feat/admin-branch-selector`. Delivery: `feature-branch-chai
 ## Tasks
 
 - T1 · S1–S2 · inline after mapping · in progress — rental debt checkout routes single-method transfers to the existing pending receipt API; shared persisted tender and reconciliation are still pending. Risk: items 1, 3 and 4 for later storage and settlement changes.
-- T2 · S3 · route pending shared contract · pending — admin queue, permissions, review UI and dashboard/history navigation. Risk: items 2 and 4.
-- T3 · S4 · route pending shared contract · pending — member purchase breakdown and read-only reception view. Risk: item 2.
+- T2 · S3 · inline read-only queue; review UI depends on settlement contract · in progress — dashboard/history navigation and same-branch queue implemented; review actions pending. Risk: items 2 and 4 for review mutations.
+- T3 · S4 · inline timestamp; breakdown depends on shared contract · in progress — purchase timestamp in `152b445`; per-method and debt breakdown pending. Risk: item 2 for expanded data access.
 
 ## Log
 
@@ -27,3 +27,5 @@ Integration branch: `feat/admin-branch-selector`. Delivery: `feature-branch-chai
 - L8. Rental decision API: RED reproduced 422 for both rejection and explicit partial confirmation. GREEN: 4 focused tests passed, including queue/open-balance accounting, same-key replay, conflicting second decisions, and cash-shift totals. Added an additive migration retaining original declared amounts; refreshed migration-head expectations after observing stale-head test failures.
 - L9. Rental, pending-money and migration suite completed: 66 passed, 6 PostgreSQL-only tests skipped because no disposable connection was configured. Parent spot check: 2 final-decision tests passed. Independent verification is next; rental decision API changes are uncommitted.
 - L10. Independent rental verification launched (`ses_dfa1bc112ffeWDB0GRtRFPTeJb`). Separately, the member purchase table now includes time alongside the date, using the gym's existing display timezone; the two member-detail test files passed (46 tests), TypeScript passed, and the complete frontend suite passed (125 files, 905 tests). Payment/debt breakdown is not yet implemented.
+- L11. Owner dashboard and History read-only pending queue: RED reproduced missing link/filter; GREEN 23 focused tests, then TypeScript and whitespace checks passed. The queue uses the existing pending-money data scoped to the selected branch with no date limit, excludes debts, and shows cashier-recorded time. Full frontend suite pending (`sh_205ee9c70001Kj4xDhg7psIM32`). Review actions in History are not yet wired.
+- L12. Independent rental verification: no reproduced blocker; the candidate suite was repeated in scratch with 66 passes and 6 PostgreSQL skips. Populated live PostgreSQL preservation and lock-race proof remain unavailable. Commit the checked rental decision implementation separately from the owner queue UI.

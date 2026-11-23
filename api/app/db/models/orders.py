@@ -158,12 +158,18 @@ class Payment(Base):
         CheckConstraint("method IN ('cash', 'transfer', 'card', 'credit')", name="ck_payments_supported_method"),
         CheckConstraint(
             "(method = 'cash' AND status = 'confirmed') OR "
-            "(method = 'transfer' AND status IN ('pending', 'under_review', 'confirmed')) OR "
+            "(method = 'transfer' AND status IN ('pending', 'under_review', 'confirmed', 'rejected')) OR "
             "(method = 'card' AND status IN ('pending', 'confirmed', 'failed')) OR "
             "(method = 'credit' AND status = 'confirmed')",
             name="ck_payments_method_status",
         ),
         CheckConstraint("amount_minor >= 0", name="ck_payments_amount_nonnegative"),
+        CheckConstraint(
+            "declared_transfer_minor IS NULL OR "
+            "(method = 'transfer' AND declared_transfer_minor > amount_minor "
+            "AND ((status = 'confirmed' AND amount_minor > 0) OR (status = 'rejected' AND amount_minor = 0)))",
+            name="ck_payments_declared_transfer",
+        ),
         CheckConstraint(
             "(order_id IS NOT NULL AND rental_charge_id IS NULL) OR "
             "(order_id IS NULL AND rental_charge_id IS NOT NULL)",
@@ -206,6 +212,7 @@ class Payment(Base):
     method: Mapped[str] = mapped_column(String(24), nullable=False, default="cash", server_default="cash")
     status: Mapped[str] = mapped_column(String(24), nullable=False, default="confirmed", server_default="confirmed")
     amount_minor: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    declared_transfer_minor: Mapped[int | None] = mapped_column(BigInteger)
     received_by: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("staff_users.id", ondelete="RESTRICT"), nullable=False)
     received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     terminal_id: Mapped[UUID | None] = mapped_column(

@@ -401,7 +401,7 @@ def receivable_dto(session: Session, receipt: RentalReceipt) -> ReceivablePaymen
         method=receipt.method, status=receipt.status, amount_minor=receipt.amount_minor,
         remaining_minor=receipt.remaining_minor,
         allocations=[ReceivableAllocationDTO(charge_id=payment.rental_charge_id,
-                                             amount_minor=payment.amount_minor)
+                                             amount_minor=payment.declared_transfer_minor or payment.amount_minor)
                      for payment in allocations],
     )
 
@@ -601,15 +601,27 @@ def apply_card_attempt(
     return attempt
 
 
+def rental_transfer_branch(session: Session, payment_id: UUID) -> UUID | None:
+    return session.scalar(
+        select(Rental.branch_id).join(RentalCharge, RentalCharge.rental_id == Rental.id)
+        .join(Payment, Payment.rental_charge_id == RentalCharge.id)
+        .where(Payment.id == payment_id, Payment.method == "transfer")
+    )
+
+
 def review_rental_transfer(
     session: Session, *, payment_id: UUID, actor_id: UUID, status: str,
-    idempotency_key: str,
+    idempotency_key: str, received_amount_minor: int | None = None,
 ) -> tuple[Payment, UUID, bool]:
     clean_idempotency_key(idempotency_key)
-    if status not in ("confirmed", "pending"):
-        raise ValueError("Transfer review status must be confirmed or pending.")
+    if status not in ("confirmed", "pending", "rejected"):
+        raise ValueError("Unsupported transfer review status.")
+    if received_amount_minor is not None and (
+        status != "confirmed" or type(received_amount_minor) is not int or received_amount_minor <= 0
+    ):
+        raise ValueError("An explicit received amount requires confirmation and must be positive.")
     _lock_actor(session, actor_id)
-    payment = session.scalar(select(Payment).where(Payment.id == payment_id).with_for_update())
+    payment = session.get(Payment, payment_id)
     if payment is None or payment.rental_charge_id is None or payment.method != "transfer":
         raise RentalNotFoundError("Rental transfer payment not found.")
     charge = session.get(RentalCharge, payment.rental_charge_id)
@@ -620,7 +632,15 @@ def review_rental_transfer(
         raise RentalNotFoundError("Rental not found.")
     if rental.status == "cancelled":
         raise RentalConflictError("Cancelled rental transfers cannot be reviewed.")
-    req_fingerprint = fingerprint(str(payment_id), status, str(actor_id))
+    payment = session.scalar(
+        select(Payment).where(Payment.id == payment_id).execution_options(populate_existing=True).with_for_update()
+    )
+    if payment is None:
+        raise RentalNotFoundError("Rental transfer payment not found.")
+    fingerprint_parts = (str(payment_id), status, str(actor_id))
+    req_fingerprint = fingerprint(*fingerprint_parts) if received_amount_minor is None else fingerprint(
+        *fingerprint_parts, received_amount_minor
+    )
     prior = session.scalar(select(PaymentReviewEvent).where(
         PaymentReviewEvent.payment_id == payment.id,
         PaymentReviewEvent.idempotency_key == idempotency_key,
@@ -629,8 +649,14 @@ def review_rental_transfer(
         if prior.request_fingerprint != req_fingerprint:
             raise RentalConflictError("Review idempotency key was already used for a different decision.")
         return payment, rental.id, True
-    if payment.status not in ("under_review", "pending", "confirmed"):
+    if payment.status not in ("under_review", "pending"):
         raise RentalConflictError("Transfer payment cannot be reviewed from its current state.")
+    if received_amount_minor is not None and received_amount_minor > payment.amount_minor:
+        raise ValueError("Received amount cannot exceed the declared transfer amount.")
+    settled_amount = 0 if status == "rejected" else received_amount_minor
+    if settled_amount is not None and settled_amount < payment.amount_minor:
+        payment.declared_transfer_minor = payment.amount_minor
+        payment.amount_minor = settled_amount
     session.add(PaymentReviewEvent(
         payment_id=payment.id, actor_id=actor_id, from_status=payment.status, to_status=status,
         idempotency_key=idempotency_key, request_fingerprint=req_fingerprint,

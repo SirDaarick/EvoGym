@@ -16,7 +16,8 @@ class PaymentReviewEvent(Base):
         CheckConstraint(
             "(from_status IS NULL AND to_status = 'under_review') OR "
             "(from_status IN ('under_review', 'pending', 'confirmed') "
-            "AND to_status IN ('pending', 'confirmed'))",
+            "AND to_status IN ('pending', 'confirmed')) OR "
+            "(from_status IN ('under_review', 'pending') AND to_status = 'rejected')",
             name="ck_payment_review_events_transition",
         ),
         CheckConstraint("length(request_fingerprint) = 64", name="ck_payment_review_events_fingerprint"),
