@@ -1021,7 +1021,8 @@ export function LiveMembershipCheckout({
                   className="current-purchase-card--modal"
                   title="Venta de membresía"
                   hasOpenShift={openShiftFlag}
-                  disabledMethods={!shift && overtimeSourceShiftId ? ['card', 'transfer'] : undefined}
+                  disabledMethods={!shift && overtimeSourceShiftId ? ['card', 'transfer'] : ['card']}
+                  allowMixed={false}
                   step1Title="Membresía"
                   step2Title="Cobro"
                   totalMinor={price ?? 0}
@@ -1041,10 +1042,11 @@ export function LiveMembershipCheckout({
                   statusMessage={error}
                   statusType={error ? 'error' : 'success'}
                   onConfirmPayment={breakdown => {
+                    if (breakdown.mode !== 'single') return;
                     const credit = breakdown.creditAppliedMinor ?? 0;
                     if (breakdown.method === 'transfer') {
                       submit('transfer', undefined, credit);
-                    } else {
+                    } else if (breakdown.method === 'cash') {
                       submit('cash', breakdown.tenderedMinor, credit, breakdown.changeToCreditMinor ?? 0);
                     }
                   }}

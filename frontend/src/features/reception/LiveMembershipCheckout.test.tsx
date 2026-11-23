@@ -335,6 +335,20 @@ describe('LiveMembershipCheckout', () => {
   }
   const confirmCard = () => fireEvent.click(document.querySelector('.confirm-checkout-btn') as HTMLElement);
 
+  it('does not offer card or allow a mixed selection to masquerade as a single membership payment', async () => {
+    render(<LiveMembershipCheckout member={member} onClose={vi.fn()} />);
+    await proceedToPayment();
+    const cash = screen.getByRole('radio', { name: 'Efectivo' });
+    const transfer = screen.getByRole('radio', { name: 'Transferencia' });
+    expect(screen.getByRole('radio', { name: 'Tarjeta' })).toBeDisabled();
+    fireEvent.click(cash);
+    fireEvent.click(transfer, { ctrlKey: true });
+    expect(cash).toHaveAttribute('aria-checked', 'false');
+    expect(transfer).toHaveAttribute('aria-checked', 'true');
+    expect(api.cash).not.toHaveBeenCalled();
+    expect(api.transfer).not.toHaveBeenCalled();
+  });
+
   it('sends credit_minor and only the remaining cash when the member uses saldo a favor', async () => {
     api.getMember.mockResolvedValue({ id: member.id, credit_balance_minor: 20000 });
     api.cash.mockResolvedValueOnce({ order: { id: 'o' }, item: {}, payment: { status: 'confirmed' }, membership: null, credit_applied_minor: 20000 });
