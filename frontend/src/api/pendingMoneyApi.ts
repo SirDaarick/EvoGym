@@ -1,7 +1,7 @@
 import { getReceptionConfig, readOperationalToken } from './receptionApi';
 import type { AuthenticatedRequest } from './membershipCheckoutApi';
 
-export type PendingMoneyItemType = 'pending_transfer' | 'membership_debt';
+export type PendingMoneyItemType = 'pending_transfer' | 'membership_debt' | 'rental_receivable';
 export type TransferReviewDecisionStatus = 'confirmed' | 'pending';
 
 export interface PendingMoneyItem {
@@ -11,7 +11,8 @@ export interface PendingMoneyItem {
   member_id: string;
   member_number: string;
   member_name: string;
-  order_id: string;
+  order_id: string | null;
+  rental_id?: string | null;
   amount_minor: number;
   currency: string;
   source_event_id: string;
@@ -165,6 +166,19 @@ export async function reviewTransferPayment(
       },
       body: JSON.stringify(body),
     },
+    apiRequest,
+  );
+}
+
+export function reviewRentalTransferPayment(
+  paymentId: string,
+  status: TransferReviewDecisionStatus,
+  idempotencyKey: string,
+  apiRequest: AuthenticatedRequest,
+) {
+  return requestPendingMoney<{ payment_id: string; rental_id: string; status: string; amount_minor: number }>(
+    `/api/v1/rentals/receivables/${encodeURIComponent(paymentId)}/review`,
+    { method: 'POST', headers: { 'Idempotency-Key': idempotencyKey }, body: JSON.stringify({ status }) },
     apiRequest,
   );
 }

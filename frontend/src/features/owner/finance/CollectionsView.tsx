@@ -327,7 +327,8 @@ export function CollectionsView({
                 <li key={`${item.item_type}-${item.source_event_id}`} className="pending-item">
                   <div>
                     <span>
-                      {item.item_type === 'pending_transfer' ? 'Transferencia' : 'Adeudo en caja'} · {item.member_name} ({item.member_number}) · {item.branch_name} · Orden {shortReference(item.order_id)}
+                      {item.item_type === 'pending_transfer' ? 'Transferencia' : 'Adeudo en caja'} · {item.member_name} ({item.member_number}) · {item.branch_name}
+                      {item.rental_id ? ` · Renta ${shortReference(item.rental_id)}` : item.order_id ? ` · Orden ${shortReference(item.order_id)}` : ''}
                     </span>{' '}
                     {item.item_type === 'pending_transfer' ? (
                       <Badge tone={item.status === 'pending' ? 'error' : 'warning'}>

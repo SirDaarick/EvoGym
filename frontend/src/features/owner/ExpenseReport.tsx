@@ -13,6 +13,7 @@ import { useAdminBranch } from '../../app/AdminBranchContext';
 import {
   createTransferReviewIdempotencyKey,
   getPendingMoney,
+  reviewRentalTransferPayment,
   reviewTransferPayment,
   type PendingMoneyResponse,
 } from '../../api/pendingMoneyApi';
@@ -144,12 +145,13 @@ export function ExpenseReport({ apiRequest }: ExpenseReportProps) {
       setReviewingPaymentId(paymentId);
       setReviewError(null);
       try {
-        await reviewTransferPayment(
-          paymentId,
-          { status },
-          idempotencyKey,
-          apiRequest,
-        );
+        const payment = pendingMoneyResponse?.items.find(item =>
+          item.item_type === 'pending_transfer' && item.source_event_id === paymentId);
+        if (payment?.rental_id) {
+          await reviewRentalTransferPayment(paymentId, status, idempotencyKey, apiRequest);
+        } else {
+          await reviewTransferPayment(paymentId, { status }, idempotencyKey, apiRequest);
+        }
         reviewIdempotencyKeysRef.current.delete(keySlot);
         const refreshed = await getPendingMoney({
           branchId: selectedBranchId === 'ALL' ? undefined : selectedBranchId,
@@ -165,7 +167,7 @@ export function ExpenseReport({ apiRequest }: ExpenseReportProps) {
         setReviewingPaymentId(null);
       }
     },
-    [apiRequest, recordBranchOptions, selectedBranchId],
+    [apiRequest, pendingMoneyResponse, recordBranchOptions, selectedBranchId],
   );
 
   const previousRange = useMemo(() => getPreviousComparableRange(range), [range.from, range.to]);
