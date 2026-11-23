@@ -60,8 +60,9 @@ interface RentalRepaymentIntent {
   registerId: string;
   rentalId: string;
   creditMinor: number;
-  cashMinor: number;
-  /** The credit call already succeeded; a retry must send only the cash part. */
+  tenderMinor: number;
+  method: 'cash' | 'transfer';
+  /** The credit call already succeeded; a retry must send only the remaining tender. */
   creditDone: boolean;
 }
 
@@ -70,6 +71,7 @@ interface ReceiptView {
   creditMinor: number;
   remainingMinor: number;
   footer: string;
+  pendingTransferMinor?: number;
 }
 
 function rentalLabel(item: MemberReceivableItem): string {
@@ -418,7 +420,7 @@ export function LiveMembershipCheckout({
     setError('');
     let creditDone = intent.creditDone;
     try {
-      const call = (method: 'credit' | 'cash', amountMinor: number, key: string) => recordRentalRepayment(
+      const call = (method: 'credit' | 'cash' | 'transfer', amountMinor: number, key: string) => recordRentalRepayment(
         apiRequest ?? browserRequest,
         intent.rentalId,
         { register_id: intent.registerId, method, amount_minor: amountMinor },
@@ -429,8 +431,8 @@ export function LiveMembershipCheckout({
         last = await call('credit', intent.creditMinor, getStableDebtIdempotencyKey(intent.registerId, `rental-credit:${intent.rentalId}`, intent.creditMinor));
         creditDone = true;
       }
-      if (intent.cashMinor > 0) {
-        last = await call('cash', intent.cashMinor, getStableDebtIdempotencyKey(intent.registerId, `rental-cash:${intent.rentalId}`, intent.cashMinor));
+      if (intent.tenderMinor > 0) {
+        last = await call(intent.method, intent.tenderMinor, getStableDebtIdempotencyKey(intent.registerId, `rental-${intent.method}:${intent.rentalId}`, intent.tenderMinor));
       }
       setPendingRentalIntent(null);
       try {
@@ -443,18 +445,20 @@ export function LiveMembershipCheckout({
       }
       void loadMemberCredit(selectedMemberId);
       setRentalReceipt({
-        amountMinor: intent.creditMinor + intent.cashMinor,
+        amountMinor: intent.creditMinor + (last?.status === 'pending' ? 0 : intent.tenderMinor),
         creditMinor: intent.creditMinor,
         remainingMinor: last?.remaining_minor ?? 0,
         footer: selectedRental ? rentalLabel(selectedRental) : 'Renta',
+        pendingTransferMinor: intent.method === 'transfer' && last?.status === 'pending' ? last.amount_minor : undefined,
       });
       notifyCompleted();
     } catch (reason) {
       const message = reason instanceof Error ? reason.message : 'No se pudo registrar el abono de la renta.';
       if (creditDone && intent.creditMinor > 0) {
-        // Credit is already spent; keep only the cash part pending so a retry never re-sends it.
+        // Credit is already spent; retry only the remaining tender.
         setPendingRentalIntent({ ...intent, creditDone: true });
-        setError(`El saldo a favor (${formatMoney(intent.creditMinor)}) sí se aplicó; solo falta el efectivo (${formatMoney(intent.cashMinor)}). Reintenta el cobro en efectivo. ${message}`);
+        const method = intent.method === 'transfer' ? 'la transferencia' : 'el efectivo';
+        setError(`El saldo a favor (${formatMoney(intent.creditMinor)}) sí se aplicó; falta registrar ${method} (${formatMoney(intent.tenderMinor)}). Reintenta la misma solicitud. ${message}`);
       } else if (isObject(reason) && reason.kind === 'network') {
         setPendingRentalIntent(intent);
         setError('No se pudo confirmar si el servidor registró el abono. Conservamos la misma solicitud; reintentala para consultar el resultado sin duplicar el cobro.');
@@ -472,7 +476,7 @@ export function LiveMembershipCheckout({
     if (pendingRentalIntent) { void sendRentalPayment(pendingRentalIntent); return; }
     if (selectedRental) {
       if (!registerId || !shift || debtAmountInvalid || submittingRef.current) return;
-      void sendRentalPayment({ registerId, rentalId: selectedRental.rental_id, creditMinor: 0, cashMinor: parsedDebtMinor, creditDone: false });
+      void sendRentalPayment({ registerId, rentalId: selectedRental.rental_id, creditMinor: 0, tenderMinor: parsedDebtMinor, method: 'cash', creditDone: false });
       return;
     }
     if (!selectedMember || !registerId || !shift || !selectedDebt || debtAmountInvalid || submittingRef.current) return;
@@ -652,7 +656,9 @@ export function LiveMembershipCheckout({
           </div>
           <h3 id="checkout-title" style={{ margin: '8px 0', fontSize: '20px' }}>Abono registrado</h3>
           <p role="status">
-            {receipt.creditMinor > 0
+            {receipt.pendingTransferMinor !== undefined
+              ? `Transferencia de ${formatMoney(receipt.pendingTransferMinor)} pendiente de revisión.${receipt.creditMinor > 0 ? ` Se aplicaron ${formatMoney(receipt.creditMinor)} de saldo a favor.` : ''}`
+              : receipt.creditMinor > 0
               ? `Abono confirmado por ${formatMoney(receipt.amountMinor)}, de los cuales ${formatMoney(receipt.creditMinor)} con saldo a favor.`
               : `Abono en efectivo confirmado por ${formatMoney(receipt.amountMinor)}.`}
           </p>
@@ -824,9 +830,23 @@ export function LiveMembershipCheckout({
                 )}
               </div>
 
+              {hasDebtTarget && (
+                <div className="flow">
+                  <label htmlFor="checkout-debt-amount">Monto a abonar (MXN)</label>
+                  <input
+                    id="checkout-debt-amount"
+                    type="number"
+                    min="0.01"
+                    step="0.01"
+                    value={debtAmountMajor}
+                    onChange={e => setDebtAmountMajor(e.target.value)}
+                    disabled={Boolean(unknownDebtIntent) || Boolean(pendingRentalIntent) || submitting}
+                  />
+                </div>
+              )}
               {hasDebtTarget && owedMinor !== null && debtAmountMajor.trim() !== '' && debtAmountInvalid && (
                 <p role="alert" style={{ marginTop: '6px', color: 'var(--color-danger, #b91c1c)', fontSize: '13px' }}>
-                  El abono en efectivo debe ser mayor a cero y no superar el saldo pendiente ({formatMoney(owedMinor)}).
+                  El abono debe ser mayor a cero y no superar el saldo pendiente ({formatMoney(owedMinor)}).
                 </p>
               )}
 
@@ -843,6 +863,8 @@ export function LiveMembershipCheckout({
                 step2Title="Cobro"
                 totalMinor={owedMinor !== null ? (parsedDebtMinor > 0 && !debtAmountInvalid ? parsedDebtMinor : owedMinor) : 0}
                 allowCredit
+                allowMixed={false}
+                disabledMethods={selectedRental ? ['card'] : ['card', 'transfer']}
                 assignedMember={selectedMember ? { id: selectedMember.id, name: selectedMember.name, creditMinor: memberCreditMinor } : null}
                 step1ActionDisabled={!selectedMember || !hasDebtTarget || !registerId || !shift || debtAmountInvalid || debtsLoading || shiftLoading || submitting}
                 step1ActionLabel={
@@ -852,7 +874,7 @@ export function LiveMembershipCheckout({
                     ? 'Selecciona un adeudo'
                     : `Proceder al cobro · ${formatMoney(parsedDebtMinor > 0 && !debtAmountInvalid ? parsedDebtMinor : owedMinor)} MXN →`
                 }
-                confirmActionLabel="Registrar abono en efectivo"
+                confirmActionLabel="Registrar abono"
                 statusMessage={error}
                 statusType={error ? 'error' : 'success'}
                 onConfirmPayment={breakdown => {
@@ -864,8 +886,17 @@ export function LiveMembershipCheckout({
                     void sendRentalPayment(pendingRentalIntent);
                     return;
                   }
+                  if (breakdown.mode !== 'single') return;
+                  if (breakdown.method === 'transfer' && selectedRental && !debtAmountInvalid && parsedDebtMinor > credit) {
+                    void sendRentalPayment({
+                      registerId, rentalId: selectedRental.rental_id, creditMinor: credit,
+                      tenderMinor: parsedDebtMinor - credit, method: 'transfer', creditDone: false,
+                    });
+                    return;
+                  }
+                  if (breakdown.method !== 'cash') return;
                   if (selectedRental && paid > 0 && paid <= selectedRental.outstanding_minor) {
-                    void sendRentalPayment({ registerId, rentalId: selectedRental.rental_id, creditMinor: credit, cashMinor: paid - credit, creditDone: false });
+                    void sendRentalPayment({ registerId, rentalId: selectedRental.rental_id, creditMinor: credit, tenderMinor: paid - credit, method: 'cash', creditDone: false });
                     return;
                   }
                   if (paid > 0 && selectedDebt && paid <= selectedDebt.remaining_balance_minor) {
@@ -925,16 +956,6 @@ export function LiveMembershipCheckout({
 
             {/* Visually-hidden accessible elements for headless/form contracts and tests */}
             <div style={{ position: 'absolute', width: '1px', height: '1px', padding: 0, margin: '-1px', overflow: 'hidden', clip: 'rect(0, 0, 0, 0)', whiteSpace: 'nowrap', border: 0 }}>
-              <label htmlFor="checkout-debt-amount">Monto a abonar (MXN)</label>
-              <input
-                id="checkout-debt-amount"
-                type="number"
-                min="0.01"
-                step="0.01"
-                value={debtAmountMajor}
-                onChange={e => setDebtAmountMajor(e.target.value)}
-                disabled={Boolean(unknownDebtIntent) || Boolean(pendingRentalIntent) || submitting || !hasDebtTarget}
-              />
               <button
                 type="button"
                 onClick={submitDebtPayment}
