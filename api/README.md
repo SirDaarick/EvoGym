@@ -37,6 +37,8 @@ Overview also carries `branch_id`, `from`, and `to` into Finance collections and
 
 `GET /api/v1/inventory/branches/{branch_id}/movements` returns the recorded `amount_minor` for sales and refund-linked movements, including refunds whose items were discarded. These amounts are unsigned; the Owner Inventory report subtracts refunds. An ordinary waste or unlinked movement has a null amount. The report flags missing historical amounts instead of estimating them from current catalog prices.
 
+`POST /api/v1/registers/{register_id}/product-returns` records an eligible product refund using the actual `payout_method`: `cash`, `card` or `transfer`. Cash refunds are limited to the recorded cash available in that register. Card and transfer payouts are recorded only after completing them outside the API; this endpoint does not move bank funds.
+
 Apply migration `0068_branch_gym_capacity` before running this API version. Existing branches retain the previous default of 50 and their records are preserved. A downgrade drops the capacity setting, so save configured values before any explicitly authorized rollback; no production migration or rollback is performed automatically.
 
 Run the deterministic in-process suite from the repository root:

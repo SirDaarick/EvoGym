@@ -224,7 +224,7 @@ export interface ProductReturnInput {
   order_item_id: string;
   reason: string;
   disposition: 'restock' | 'waste';
-  payout_method: 'cash' | 'card';
+  payout_method: 'cash' | 'card' | 'transfer';
 }
 
 export interface ProductRefundResult {
@@ -237,7 +237,7 @@ export interface ProductRefundResult {
   actor_id: string;
   reason: string;
   disposition: 'restock' | 'waste';
-  payout_method: 'cash' | 'card';
+  payout_method: 'cash' | 'card' | 'transfer';
   amount_minor: number;
   quantity: number;
   idempotency_key: string;

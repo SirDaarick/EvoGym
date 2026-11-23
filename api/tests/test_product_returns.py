@@ -551,16 +551,24 @@ def test_return_rejected_when_no_shifts_ever_opened(tmp_path):
         engine.dispose()
 
 
-@pytest.mark.parametrize("sale_method,payout", [("cash", "card"), ("card", "cash")])
-def test_return_payout_must_match_original_payment_method(tmp_path, sale_method, payout):
+@pytest.mark.parametrize("sale_method,sale_status,payout,opening_units,expected_status,cash_after", [
+    ("cash", "confirmed", "transfer", 1, 201, 1300),
+    ("card", "confirmed", "cash", 12, 201, 0),
+    ("card", "confirmed", "cash", 1, 409, 100),
+    ("transfer", "pending", "transfer", 12, 409, 1200),
+])
+def test_return_payout_uses_selected_method_and_enforces_available_cash(
+    tmp_path, sale_method, sale_status, payout, opening_units, expected_status, cash_after,
+):
     url, engine, factory = _setup_db(tmp_path)
     try:
         branch_id = _seed_branch(factory)
         staff_id, token = _seed_receptionist(factory, branch_id)
         with factory.begin() as session:
             register = create_cash_register(session, branch_id, "reg-match", "Match Register")
-            open_shift(session, register_id=register.id, opened_by=staff_id,
-                       denomination_counts=[{"denomination_minor": 100, "quantity": 1}])
+            shift = open_shift(session, register_id=register.id, opened_by=staff_id,
+                               denomination_counts=[{"denomination_minor": 100, "quantity": opening_units}])
+            shift_id = shift.id
             member, product1, _ = _seed_products_and_member(session, branch_id, staff_id)
             register_id, member_id, p1_id = register.id, member.id, str(product1.id)
 
@@ -573,19 +581,29 @@ def test_return_payout_must_match_original_payment_method(tmp_path, sale_method,
             order_item_id = sale_res.json()["items"][0]["id"]
             with factory.begin() as session:
                 order_id = session.scalar(select(OrderItem.order_id).where(OrderItem.id == UUID(order_item_id)))
-                session.scalar(select(Payment).where(Payment.order_id == order_id)).method = sale_method
+                payment = session.scalar(select(Payment).where(Payment.order_id == order_id))
+                payment.method = sale_method
+                payment.status = sale_status
 
             res = client.post(
                 f"/api/v1/registers/{register_id}/product-returns",
                 headers={"Authorization": f"Bearer {token}", "Idempotency-Key": "ret-match"},
-                json={"order_item_id": order_item_id, "reason": "Wrong method", "disposition": "restock",
+                json={"order_item_id": order_item_id, "reason": "Product return", "disposition": "restock",
                       "payout_method": payout},
             )
-            assert res.status_code == 409
-            assert res.json()["error"]["code"] == "product_return_rejected"
+            assert res.status_code == expected_status, res.text
+            if expected_status == 201:
+                assert res.json()["payout_method"] == payout
+            else:
+                assert res.json()["error"]["code"] == "product_return_rejected"
+                assert ("Insufficient register cash" if sale_status == "confirmed" else "confirmed payment") in res.text
+            cash = client.get(f"/api/v1/shifts/{shift_id}/summary", headers=headers)
+            assert cash.status_code == 200, cash.text
+            assert cash.json()["expected_cash_minor"] == cash_after
             with factory.begin() as session:
-                assert session.scalar(select(ProductRefund.id)) is None
-                assert get_on_hand_stock(session, branch_id=branch_id, product_id=UUID(p1_id)) == 4
+                refund = session.scalar(select(ProductRefund))
+                assert (refund.payout_method if refund else None) == (payout if expected_status == 201 else None)
+                assert get_on_hand_stock(session, branch_id=branch_id, product_id=UUID(p1_id)) == (5 if refund else 4)
     finally:
         engine.dispose()
 

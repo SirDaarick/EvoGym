@@ -46,7 +46,7 @@ interface DisplayItem {
   type: ReturnTargetType;
   title: string;
   amountMinor: number;
-  originalMethod: 'cash' | 'card';
+  originalMethod: 'cash' | 'card' | 'transfer';
 }
 
 export function DevolucionesModal({
@@ -63,7 +63,7 @@ export function DevolucionesModal({
   const [selectedMemberId, setSelectedMemberId] = useState<string>(initialMemberId ?? '');
   const [selectedTargetId, setSelectedTargetId] = useState<string>('');
   const [reason, setReason] = useState<string>('');
-  const [refundMethod, setRefundMethod] = useState<'cash' | 'card'>('cash');
+  const [refundMethod, setRefundMethod] = useState<DisplayItem['originalMethod']>('cash');
   const [disposition, setDisposition] = useState<'restock' | 'waste'>('restock');
   const [errorMessage, setErrorMessage] = useState<string>('');
   const [reasonError, setReasonError] = useState<string>('');
@@ -157,7 +157,8 @@ export function DevolucionesModal({
     type: 'product',
     title: `${item.product_name} (${item.quantity} ud${item.quantity > 1 ? 's' : ''})`,
     amountMinor: item.line_total_minor,
-    originalMethod: item.original_payment_method === 'card' ? 'card' : 'cash',
+    originalMethod: item.original_payment_method === 'card' || item.original_payment_method === 'transfer'
+      ? item.original_payment_method : 'cash',
   }));
 
   const selectedItem = eligibleItems.find(i => i.id === selectedTargetId);
@@ -186,7 +187,7 @@ export function DevolucionesModal({
 
   function handleSelectItem(item: DisplayItem) {
     setSelectedTargetId(item.id);
-    setRefundMethod(item.originalMethod === 'card' ? 'card' : 'cash');
+    setRefundMethod(item.originalMethod);
     setErrorMessage('');
   }
 
@@ -242,8 +243,6 @@ export function DevolucionesModal({
       setSubmitting(false);
     }
   }
-
-  const refundMethodLabel = refundMethod === 'card' ? 'Tarjeta (reverso en terminal)' : 'Efectivo de caja';
 
   return (
     <div
@@ -400,9 +399,19 @@ export function DevolucionesModal({
               )}
 
               <div className="devoluciones-refund-method">
-                <span>Reembolso en</span>
-                <strong>{refundMethodLabel}</strong>
-                <span className="muted">Se usa el método del pago original.</span>
+                <label htmlFor="product-refund-method">Método de devolución</label>
+                <select id="product-refund-method" value={refundMethod} disabled={submitting} onChange={event => {
+                  const value = event.target.value;
+                  if (value === 'cash' || value === 'card' || value === 'transfer') setRefundMethod(value);
+                  setErrorMessage('');
+                }}>
+                  <option value="cash">Efectivo de caja</option>
+                  <option value="card">Tarjeta (reverso en terminal)</option>
+                  <option value="transfer">Transferencia bancaria</option>
+                </select>
+                {refundMethod === 'transfer'
+                  ? <span className="muted">Registra la devolución solo después de enviar la transferencia. El sistema no envía dinero.</span>
+                  : refundMethod === 'cash' && <span className="muted">Verifica el efectivo en caja antes de devolverlo.</span>}
               </div>
 
               <FormField

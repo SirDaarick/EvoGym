@@ -4,7 +4,7 @@ import { expect, it, vi } from 'vitest';
 import { DevolucionesModal } from './DevolucionesModal';
 import { renderWithQuery } from '@/test/renderWithQuery';
 
-it('fixes the refund method to the original card payment and submits it', async () => {
+it.each(['card', 'transfer'])('defaults to the original card method and allows recording a %s refund', async payout => {
   const bodies: Array<Record<string, unknown>> = [];
   const request = vi.fn(async (path: string, init?: RequestInit) => {
     if (path.includes('/eligible-product-returns')) {
@@ -37,12 +37,13 @@ it('fixes the refund method to the original card payment and submits it', async 
   await userEvent.click(await screen.findByRole('radio', { name: /Seleccionar Water/ }));
   await userEvent.click(screen.getByRole('button', { name: /^Continuar/ }));
 
-  // The payout follows the original payment: shown as read-only info, never as a choice.
-  expect(screen.getByText('Tarjeta (reverso en terminal)')).toBeVisible();
-  expect(screen.queryByRole('button', { name: /Efectivo|Tarjeta/ })).not.toBeInTheDocument();
+  const method = screen.getByLabelText('Método de devolución');
+  expect(method).toHaveValue('card');
+  await userEvent.selectOptions(method, payout);
+  if (payout === 'transfer') expect(screen.getByText(/Registra la devolución solo después de enviar/)).toBeVisible();
 
   await userEvent.type(screen.getByPlaceholderText(/Ej\. Producto/), 'Defective product');
   await userEvent.click(screen.getByRole('button', { name: /Confirmar devoluci/ }));
   await vi.waitFor(() => expect(bodies).toHaveLength(1));
-  expect(bodies[0].payout_method).toBe('card');
+  expect(bodies[0].payout_method).toBe(payout);
 });

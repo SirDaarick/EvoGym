@@ -237,7 +237,7 @@ class ProductRefund(Base):
     __table_args__ = (
         CheckConstraint("length(trim(reason)) > 0", name="ck_product_refunds_reason_nonempty"),
         CheckConstraint("disposition IN ('restock', 'waste')", name="ck_product_refunds_disposition"),
-        CheckConstraint("payout_method IN ('cash', 'card')", name="ck_product_refunds_payout_method"),
+        CheckConstraint("payout_method IN ('cash', 'card', 'transfer')", name="ck_product_refunds_payout_method"),
         CheckConstraint("amount_minor > 0", name="ck_product_refunds_amount_positive"),
         CheckConstraint("quantity > 0", name="ck_product_refunds_quantity_positive"),
         CheckConstraint("length(idempotency_key) BETWEEN 1 AND 128", name="ck_product_refunds_idempotency_key_length"),

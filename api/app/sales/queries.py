@@ -445,6 +445,7 @@ _PUBLIC_RETURN_MESSAGES = frozenset({
     "Cash register is not active.",
     "Cross-branch returns are not allowed.",
     "Idempotency key was already used for a different request.",
+    "Insufficient register cash for this refund. Choose another payout method.",
     "Only orders with confirmed payment can be returned.",
     "Only product order items can be returned.",
     "Only product orders can be returned.",
@@ -578,8 +579,8 @@ def post_product_return(
         raise ValueError("Reason must be between 1 and 240 characters.")
     if disposition not in ("restock", "waste"):
         raise ValueError("Disposition must be 'restock' or 'waste'.")
-    if payout_method not in ("cash", "card"):
-        raise ValueError("Payout method must be 'cash' or 'card'.")
+    if payout_method not in ("cash", "card", "transfer"):
+        raise ValueError("Unsupported refund payout method.")
 
     actor = session.scalar(select(StaffUser).where(StaffUser.id == actor_id).with_for_update(key_share=True))
     if actor is None or not actor.is_active:
@@ -639,8 +640,6 @@ def post_product_return(
         raise ProductReturnConflictError("Cross-branch returns are not allowed.")
     if order.payment is None or order.payment.status != "confirmed":
         raise ProductReturnConflictError("Only orders with confirmed payment can be returned.")
-    if payout_method != order.payment.method:
-        raise ProductReturnConflictError("Refund must use the original payment method.")
     if credit_applied_for_order(session, order.id):
         raise ProductReturnConflictError("Orders paid with saldo a favor cannot be returned yet.")
     debt_block = _order_debt_return_block(session, order.id, lock=True)
@@ -663,6 +662,22 @@ def post_product_return(
     )
     if already_refunded is not None:
         raise ProductReturnConflictError("This product order item has already been returned.")
+
+    if payout_method == "cash":
+        from app.shifts.queries import expected_cash_for_shift, expected_opening_cash_for_register
+
+        if is_overtime:
+            available_cash, _ = expected_opening_cash_for_register(session, register_id)
+            previous_cash_refunds = session.scalar(select(func.coalesce(func.sum(ProductRefund.amount_minor), 0)).where(
+                ProductRefund.register_id == register_id,
+                ProductRefund.financial_shift_id.is_(None),
+                ProductRefund.payout_method == "cash",
+            ))
+            available_cash -= int(previous_cash_refunds)
+        else:
+            available_cash = expected_cash_for_shift(session, shift)
+        if order_item.line_total_minor > available_cash:
+            raise ProductReturnConflictError("Insufficient register cash for this refund. Choose another payout method.")
 
     session.scalar(
         select(StockInitialization).where(

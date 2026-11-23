@@ -232,7 +232,7 @@ class ProductReturnRequest(BaseModel):
     order_item_id: UUID
     reason: str = Field(min_length=1, max_length=240)
     disposition: Literal["restock", "waste"]
-    payout_method: Literal["cash", "card"]
+    payout_method: Literal["cash", "card", "transfer"]
 
 
 class ProductRefundDTO(BaseModel):
@@ -247,7 +247,7 @@ class ProductRefundDTO(BaseModel):
     actor_id: UUID
     reason: str
     disposition: Literal["restock", "waste"]
-    payout_method: Literal["cash", "card"]
+    payout_method: Literal["cash", "card", "transfer"]
     amount_minor: int
     quantity: int
     idempotency_key: str
