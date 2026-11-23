@@ -12,6 +12,39 @@ const period = { from: '2026-10-01', to: '2026-10-02', timezone: 'America/Mexico
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
 
 describe('live history', () => {
+  it.each([
+    ['Aceptar', 'Confirmar importe recibido', { status: 'confirmed', received_amount_minor: 2500 }],
+    ['Rechazar', 'Confirmar rechazo', { status: 'rejected' }],
+  ])('can %s a pending rental transfer without marking the full amount as confirmed', async (action, confirm, body) => {
+    const payment = { item_type: 'pending_transfer', source_event_id: 'rent-pay', source_event_at: '2026-01-02T15:00:00Z',
+      member_name: 'Socio de renta', member_number: '101', branch_name: 'Centro', order_id: null, rental_id: 'locker-1',
+      amount_minor: 5000, status: 'pending' };
+    let items = [payment];
+    const post = vi.fn();
+    const request = vi.fn(async (path: string, init?: RequestInit) => {
+      if (path === '/api/v1/rentals/receivables/rent-pay/review') {
+        post(JSON.parse(String(init?.body)), new Headers(init?.headers).get('Idempotency-Key'));
+        items = [];
+        return json({ payment_id: 'rent-pay', rental_id: 'locker-1', status: body.status });
+      }
+      return json({ items });
+    });
+    render(<MemoryRouter initialEntries={['/owner/history?view=pending-transfers']}><History apiRequest={request} /></MemoryRouter>);
+
+    fireEvent.click(await screen.findByRole('button', { name: action }));
+    const dialog = screen.getByRole('dialog');
+    if (action === 'Aceptar') {
+      fireEvent.change(within(dialog).getByLabelText('Monto recibido (MXN)'), { target: { value: '25.00' } });
+      expect(within(dialog).getByText(/\$25\.00 MXN quedarán por cobrar/)).toBeVisible();
+    } else {
+      expect(within(dialog).getByText(/\$50\.00 MXN quedarán por cobrar/)).toBeVisible();
+    }
+    expect(post).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole('button', { name: confirm }));
+    await waitFor(() => expect(screen.queryByText(/Socio de renta/)).not.toBeInTheDocument());
+    expect(post).toHaveBeenCalledExactlyOnceWith(body, expect.stringMatching(/^tx-review-/));
+  });
+
   it('opens the pending-transfer filter from the URL without a date limit or unrelated debts', async () => {
     const request = vi.fn(async (path: string) => {
       if (path === '/api/v1/admin/pending-money?branch_id=b1') return json({

@@ -172,13 +172,14 @@ export async function reviewTransferPayment(
 
 export function reviewRentalTransferPayment(
   paymentId: string,
-  status: TransferReviewDecisionStatus,
+  decision: TransferReviewDecisionStatus | { status: 'confirmed'; received_amount_minor: number } | { status: 'rejected' },
   idempotencyKey: string,
   apiRequest: AuthenticatedRequest,
 ) {
   return requestPendingMoney<{ payment_id: string; rental_id: string; status: string; amount_minor: number }>(
     `/api/v1/rentals/receivables/${encodeURIComponent(paymentId)}/review`,
-    { method: 'POST', headers: { 'Idempotency-Key': idempotencyKey }, body: JSON.stringify({ status }) },
+    { method: 'POST', headers: { 'Idempotency-Key': idempotencyKey },
+      body: JSON.stringify(typeof decision === 'string' ? { status: decision } : decision) },
     apiRequest,
   );
 }
