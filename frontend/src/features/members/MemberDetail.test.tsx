@@ -72,6 +72,9 @@ describe('member detail presentation', () => {
     expect(await screen.findByText('No se pudo cargar la asistencia de este mes.')).toBeVisible();
     expect(screen.queryByText('Sin asistencias en este mes.')).not.toBeInTheDocument();
     expect(await screen.findByText('Compra de prueba')).toBeVisible();
+    expect(screen.getByRole('columnheader', { name: 'Fecha y hora' })).toBeVisible();
+    expect(screen.getByRole('time')).toHaveTextContent('09:00');
+    expect(screen.getByRole('time')).toHaveAttribute('datetime', '2026-10-04T15:00:00Z');
     await userEvent.click(screen.getByRole('button', { name: 'Siguiente' }));
     expect(await screen.findByText('No se pudo cargar el historial de compras.')).toBeVisible();
     expect(screen.queryByText('Compra de prueba')).not.toBeInTheDocument();
@@ -103,7 +106,7 @@ describe('member detail presentation', () => {
         { id: 'linked', supplementId: 's', name: 'Proteína', scoops: 1, unitPriceMinor: 3500, amountMinor: 3500, memberId: 'm', method: 'cash', status: 'confirmed', shiftId: 'shift', recordedAt: '2026-10-08T10:00:00-06:00' },
         { id: 'unlinked', supplementId: 's', name: 'Unlinked', scoops: 1, unitPriceMinor: 3500, amountMinor: 3500, memberId: null, method: 'cash', status: 'confirmed', shiftId: 'shift', recordedAt: '2026-10-08T10:00:00-06:00' },
       ]} />);
-    expect(screen.getByRole('columnheader', { name: 'Fecha' })).toBeVisible();
+    expect(screen.getByRole('columnheader', { name: 'Fecha y hora' })).toBeVisible();
     expect(screen.getByRole('columnheader', { name: 'Producto' })).toBeVisible();
     expect(screen.getByRole('columnheader', { name: 'Importe' })).toBeVisible();
     expect(screen.getByRole('columnheader', { name: 'Método' })).toBeVisible();

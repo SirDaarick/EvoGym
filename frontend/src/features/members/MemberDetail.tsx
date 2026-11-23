@@ -339,11 +339,11 @@ export function MemberDetailSections({
   const columns = useMemo<ColumnDef<Purchase>[]>(() => [
     {
       accessorKey: 'date',
-      header: 'Fecha',
+      header: 'Fecha y hora',
       cell: info => (
-        <span className="member-purchase-date">
-          {new Intl.DateTimeFormat('es-MX', { dateStyle: 'medium', timeZone: 'America/Mexico_City' }).format(new Date(String(info.getValue())))}
-        </span>
+        <time className="member-purchase-date" dateTime={String(info.getValue())}>
+          {new Intl.DateTimeFormat('es-MX', { dateStyle: 'medium', timeStyle: 'short', hourCycle: 'h23', timeZone: 'America/Mexico_City' }).format(new Date(String(info.getValue())))}
+        </time>
       ),
     },
     {
