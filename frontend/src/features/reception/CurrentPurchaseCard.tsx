@@ -25,6 +25,8 @@ export interface CheckoutPaymentBreakdown {
   creditAppliedMinor?: number;
   /** Cash tendered above what is due that the member leaves as saldo a favor instead of change. */
   changeToCreditMinor?: number;
+  transferAmountMinor?: number;
+  transferReference?: string;
 }
 
 export interface CurrentPurchaseCardProps {
@@ -144,6 +146,7 @@ export function CurrentPurchaseCard({
   const [mixedAmount1, setMixedAmount1] = useState('');
   const [mixedAmount2, setMixedAmount2] = useState('');
   const [tenderedAmount, setTenderedAmount] = useState('');
+  const [transferTender, setTransferTender] = useState({ amount: '', cash: '', reference: '' });
   const [holdingMethod, setHoldingMethod] = useState<PaymentMethod | null>(null);
   const [isPendingModalOpen, setIsPendingModalOpen] = useState(false);
   // Automatic Overtime classification: obligatory when selling during shift cut or transition
@@ -253,6 +256,7 @@ export function CurrentPurchaseCard({
     setMixedAmount1('');
     setMixedAmount2('');
     setTenderedAmount('');
+    setTransferTender({ amount: '', cash: '', reference: '' });
     setUseCredit(false);
     setLeaveAsCredit(false);
     setInternalError(null);
@@ -275,6 +279,9 @@ export function CurrentPurchaseCard({
   };
 
   const tenderedMinor = parseMoney(tenderedAmount);
+  const captureProductTransfer = isProductCheckout && selectedMethods.length === 1 && selectedMethods[0] === 'transfer';
+  const transferAmount = parseMoney(transferTender.amount);
+  const transferCash = transferTender.cash.trim() ? parseMoney(transferTender.cash) : 0;
   const cashExcessMinor = tenderedMinor !== null && tenderedMinor > totalMinor ? tenderedMinor - totalMinor : 0;
 
   const calculateShortfall = (): number => {
@@ -343,6 +350,26 @@ export function CurrentPurchaseCard({
     }
 
     const singleMethod = selectedMethods[0];
+    if (captureProductTransfer) {
+      if (!assignedMember?.id || isOvertime) {
+        setInternalError('Para registrar una transferencia necesitas un socio y un turno abierto.');
+        return;
+      }
+      if (transferAmount === null || transferAmount <= 0 || transferCash === null || transferCash + transferAmount > totalMinor) {
+        setInternalError('Captura el importe transferido y el efectivo recibido sin superar el total por cobrar.');
+        return;
+      }
+      const shortfall = totalMinor - transferAmount - transferCash;
+      if (shortfall > 0 && !forcePendingShortfall) {
+        setIsPendingModalOpen(true);
+        return;
+      }
+      onConfirmPayment?.({
+        mode: 'single', method: 'transfer', tenderedMinor: transferCash, transferAmountMinor: transferAmount,
+        transferReference: transferTender.reference.trim(), shortfallMinor: shortfall, isOvertime, creditAppliedMinor,
+      }, forcePendingShortfall);
+      return;
+    }
     if (singleMethod === 'cash') {
       const isTenderSpecified = tenderedAmount.trim() !== '';
       const tendered = isTenderSpecified ? (tenderedMinor ?? 0) : totalMinor;
@@ -387,9 +414,9 @@ export function CurrentPurchaseCard({
     );
   };
 
-  const shortfall = calculateShortfall();
+  const shortfall = captureProductTransfer ? Math.max(0, totalMinor - (transferAmount ?? 0) - (transferCash ?? 0)) : calculateShortfall();
   const coveredMinor =
-    selectedMethods.length === 2
+    captureProductTransfer ? (transferAmount ?? 0) + (transferCash ?? 0) : selectedMethods.length === 2
       ? (parseMoney(mixedAmount1) ?? 0) + (parseMoney(mixedAmount2) ?? 0)
       : (tenderedMinor ?? 0);
 
@@ -667,7 +694,23 @@ export function CurrentPurchaseCard({
               </div>
             )}
 
-            {selectedMethods.length === 1 && selectedMethods[0] === 'transfer' && (
+            {captureProductTransfer ? (
+              <div className="cart-payment-context flow">
+                <Notice tone="warning">La transferencia no cuenta como cobrada hasta que administración la revise.</Notice>
+                <label>Monto de la transferencia (MXN)
+                  <input inputMode="decimal" value={transferTender.amount} disabled={disabled}
+                    onChange={event => setTransferTender({ ...transferTender, amount: event.target.value })} />
+                </label>
+                <label>Efectivo recibido (MXN)
+                  <input inputMode="decimal" value={transferTender.cash} disabled={disabled}
+                    onChange={event => setTransferTender({ ...transferTender, cash: event.target.value })} />
+                </label>
+                <label>Referencia bancaria (opcional)
+                  <input value={transferTender.reference} disabled={disabled} maxLength={128}
+                    onChange={event => setTransferTender({ ...transferTender, reference: event.target.value })} />
+                </label>
+              </div>
+            ) : selectedMethods.length === 1 && selectedMethods[0] === 'transfer' && (
               <div className="cart-payment-context">
                 <Notice tone="warning">
                   <strong>Control de seguridad de transferencia (T03):</strong> Verifica que el comprobante recibido coincida exactamente con {formatMoney(totalMinor)} MXN. La compra se registrará con estado <em>pendiente</em> sin cobro confirmado ni descuento de inventario.

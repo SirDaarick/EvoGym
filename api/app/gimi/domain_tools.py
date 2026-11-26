@@ -28,7 +28,7 @@ def member_pending_balance(session, member_id: UUID) -> str:
     total = 0
     if branch_ids:
         total += sum(p.amount_minor for p, _o, m in q.pending_order_transfers(session, branch_ids) if m.id == member_id)
-        total += sum(d.initial_outstanding_minor - paid for d, _o, m, paid in q.open_debts(session, branch_ids)
+        total += sum(d.principal_minor - paid for d, _o, m, paid in q.open_debts(session, branch_ids)
                      if m.id == member_id)
         for rental, m in q.billable_rentals(session, branch_ids):
             if m.id == member_id:

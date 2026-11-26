@@ -13,6 +13,9 @@ export interface PendingMoneyItem {
   member_name: string;
   order_id: string | null;
   rental_id?: string | null;
+  order_kind?: 'product';
+  order_created_at?: string;
+  transfer_reference?: string;
   amount_minor: number;
   currency: string;
   source_event_id: string;
@@ -35,7 +38,8 @@ export interface PendingMoneyResponse {
 export type PendingMoneyResponseDTO = PendingMoneyResponse;
 
 export interface ReviewTransferPaymentInput {
-  status: TransferReviewDecisionStatus;
+  status: TransferReviewDecisionStatus | 'rejected';
+  received_amount_minor?: number;
 }
 
 export interface ReviewTransferPaymentResponse {

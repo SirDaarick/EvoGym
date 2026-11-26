@@ -11,6 +11,10 @@ import { isOnlineHint } from '@/offline/connectivity';
 
 export function saleSuccessMessage(payload: ProductSaleInput): string {
   const due = payload.expected_total_minor - (payload.credit_minor ?? 0);
+  if (payload.transfer_amount_minor !== undefined) {
+    const remainder = due - payload.transfer_amount_minor - (payload.cash_amount_minor ?? 0);
+    return `Transferencia de ${formatMoney(payload.transfer_amount_minor)} pendiente de revisión.${remainder > 0 ? ` Quedan ${formatMoney(remainder)} por cobrar.` : ''}`;
+  }
   if (payload.cash_amount_minor !== undefined && payload.cash_amount_minor < due) {
     return `Compra registrada con saldo pendiente de ${formatMoney(due - payload.cash_amount_minor)} MXN.`;
   }
@@ -90,12 +94,13 @@ export async function runCashSale(ctx: SaleContext) {
   const isOnline = isOnlineHint();
   // Contingency sales cannot spend saldo a favor or leave member debt, so neither ever goes offline.
   const usesCredit = (submitted.payload.credit_minor ?? 0) > 0;
+  const usesTransfer = submitted.payload.transfer_amount_minor !== undefined;
   const isPartialCash = submitted.payload.cash_amount_minor !== undefined;
 
   if (!isOnline) {
-    if (usesCredit || isPartialCash) {
+    if (usesTransfer || usesCredit || isPartialCash) {
       ui.setError(true);
-      ui.setMessage(isPartialCash
+      ui.setMessage(usesTransfer ? 'Las transferencias requieren conexión. No se registró la compra.' : isPartialCash
         ? 'Sin conexión no se puede dejar saldo pendiente. Cobra el total en efectivo o espera a recuperar la conexión.'
         : 'Sin conexión no se puede usar saldo a favor. Desmarca el saldo a favor o espera a recuperar la conexión.');
       intents.clearIntent?.();
@@ -124,7 +129,7 @@ export async function runCashSale(ctx: SaleContext) {
   } catch (failure) {
     if (failure instanceof ProductSaleError && failure.definitelyRejected) {
       await handleSaleFailure(failure, ctx, NOT_CONFIRMED);
-    } else if (usesCredit || isPartialCash) {
+    } else if (usesTransfer || usesCredit || isPartialCash) {
       await handleSaleFailure(failure, ctx, NOT_CONFIRMED);
     } else {
       // Network error or uncertain response: fallback to offline dispatch with online_idempotency_key

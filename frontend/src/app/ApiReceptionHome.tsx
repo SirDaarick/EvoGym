@@ -93,7 +93,7 @@ export function ApiReceptionHome({ request, actorId }: { request: AuthenticatedR
     : null;
   const purchaseContent = <>
     <CurrentPurchaseCard className="reception-product-purchase" totalMinor={total} disabled={locked} step={step} onStepChange={setStep}
-      allowCredit allowMixed={false} disabledMethods={['transfer']} hasOpenShift={hasOpenShift}
+      allowCredit allowMixed={false} disabledMethods={member && hasOpenShift ? [] : ['transfer']} hasOpenShift={hasOpenShift}
       step1ActionDisabled={!selected.length || !registerId || locked} onConfirmPayment={(value: CheckoutPaymentBreakdown) => void sale.submit(value)}
       statusMessage={message} statusType={error ? 'error' : pending ? 'warning' : 'success'}
       assignedMember={member ? { id: member.id, name: member.full_name, phone: member.phone, creditMinor: member.credit_balance_minor ?? 0 } : null}

@@ -149,10 +149,10 @@ def post_membership_transfer_endpoint(
     return dto
 
 
-@router.post("/transfer-payments/{payment_id}/review", response_model=CashMembershipSaleDTO)
+@router.post("/transfer-payments/{payment_id}/review", response_model=CashMembershipSaleDTO | CashProductSaleDTO)
 def review_membership_transfer_endpoint(
     payment_id: UUID, payload: TransferReviewRequest, idempotency_key: IdempotencyKey,
     principal: Principal, *, session: SessionDep,
-) -> CashMembershipSaleDTO:
-    """Record an authorized bank-transfer review decision for its linked membership period."""
+) -> CashMembershipSaleDTO | CashProductSaleDTO:
+    """Record an authorized bank-transfer review decision for its linked order."""
     return service.review_membership_transfer(session, principal, payment_id, payload, idempotency_key)

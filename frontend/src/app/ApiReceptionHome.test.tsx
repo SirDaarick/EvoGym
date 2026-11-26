@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithQuery as render } from '@/test/renderWithQuery';
@@ -201,6 +201,42 @@ describe('live reception cash checkout', () => {
   });
 
 
+
+  it('records actual cash and a pending transfer separately for an assigned member', async () => {
+    const request = vi.fn(async (path: string, init?: RequestInit) => {
+      if (path === '/api/v1/registers/product-sale-intent') return Response.json(null);
+      if (path.endsWith('/product-sale-intent')) return Response.json({});
+      if (path === '/api/v1/registers') return Response.json([{ id: 'register', branch_id: 'branch', code: 'front', name: 'Front', status: 'active', has_open_shift: true }]);
+      if (path === '/api/v1/inventory/branches') return Response.json([{ id: 'branch', name: 'Central' }]);
+      if (path.startsWith('/api/v1/inventory/branches/')) return Response.json({ items: [{ product_id: 'product', name: 'Water', price_minor: 500, quantity: 5, initialized: true, is_active: true }], total: 1 });
+      if (path.startsWith('/api/v1/members?')) return Response.json({ items: [{ id: 'm-1', full_name: 'John Doe', phone: '555' }], total: 1, page: 1, limit: 20, pages: 1 });
+      if (path.endsWith('/product-sales/resolve')) return Response.json({ status: 'completed', order_id: 'order', total_minor: 500 });
+      if (path.endsWith('/product-sales') && init?.method === 'POST') {
+        const transfer = { amount_minor: 300, method: 'transfer', status: 'pending' };
+        return Response.json({ order: { id: 'order', total_minor: 500 }, items: [], payment: transfer,
+          payments: [transfer, { amount_minor: 200, method: 'cash', status: 'confirmed' }] }, { status: 201 });
+      }
+      throw new Error(path);
+    });
+    render(<ApiReceptionHome request={request} actorId="actor" />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Seleccionar Water' }));
+    await userEvent.type(screen.getByRole('combobox', { name: 'Asignar socio' }), 'John');
+    await userEvent.click(await screen.findByRole('option', { name: /John Doe/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Revisar cobro' }));
+    await userEvent.click(screen.getByRole('radio', { name: 'Transferencia' }));
+    await userEvent.type(screen.getByLabelText('Monto de la transferencia (MXN)'), '3');
+    await userEvent.type(screen.getByLabelText('Efectivo recibido (MXN)'), '2');
+    await userEvent.type(screen.getByLabelText('Referencia bancaria (opcional)'), 'SPEI-42');
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar compra pendiente' }));
+    await waitFor(() => expect(request.mock.calls.some(([path, init]) =>
+      path.endsWith('/product-sales') && init?.method === 'POST')).toBe(true));
+    const posted = request.mock.calls.find(([path, init]) => path.endsWith('/product-sales') && init?.method === 'POST');
+    expect(JSON.parse(String(posted?.[1]?.body))).toEqual({
+      member_id: 'm-1', items: [{ product_id: 'product', quantity: 1 }], expected_total_minor: 500,
+      cash_amount_minor: 200, transfer_amount_minor: 300, transfer_reference: 'SPEI-42',
+    });
+    expect(await screen.findByText(/Transferencia de \$3\.00 pendiente de revisión/)).toBeVisible();
+  }, 15000);
 
   it.each([403, 409])('unlocks a first-attempt %s rejection so the cart can be corrected', async status => {
     const request = vi.fn(async (path: string) => {

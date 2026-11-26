@@ -349,7 +349,7 @@ class GimiDispatcher:
             total_debt = 0
             if branch_ids:
                 total_debt += sum(p.amount_minor for p, _o, m in fq.pending_order_transfers(session, branch_ids) if m.id == actor.member_id)
-                total_debt += sum(d.initial_outstanding_minor - paid for d, _o, m, paid in fq.open_debts(session, branch_ids) if m.id == actor.member_id)
+                total_debt += sum(d.principal_minor - paid for d, _o, m, paid in fq.open_debts(session, branch_ids) if m.id == actor.member_id)
                 for rental, m in fq.billable_rentals(session, branch_ids):
                     if m.id == actor.member_id:
                         total_debt += sum(charge_collectable_minor(session, c) for c in charges_for_rental(session, rental.id))

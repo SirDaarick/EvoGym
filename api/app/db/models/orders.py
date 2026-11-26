@@ -71,7 +71,11 @@ class Order(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
     items: Mapped[list["OrderItem"]] = relationship(back_populates="order", cascade="all, delete-orphan", lazy="selectin", order_by="OrderItem.line_number")
-    payment: Mapped["Payment | None"] = relationship(back_populates="order", cascade="all, delete-orphan", uselist=False, lazy="selectin")
+    payment: Mapped["Payment | None"] = relationship(
+        primaryjoin="and_(Order.id == Payment.order_id, Payment.is_primary.is_(True))",
+        viewonly=True, uselist=False, lazy="selectin",
+    )
+    payments: Mapped[list["Payment"]] = relationship(back_populates="order", cascade="all, delete-orphan")
 
 
 class ProductSaleResolution(Base):
@@ -183,7 +187,12 @@ class Payment(Base):
             "request_fingerprint IS NULL OR length(request_fingerprint) = 64",
             name="ck_payments_fingerprint_length",
         ),
-        UniqueConstraint("order_id", name="uq_payments_order"),
+        UniqueConstraint("order_id", "is_primary", name="uq_payments_order_primary"),
+        CheckConstraint("is_primary OR (order_id IS NOT NULL AND method = 'cash')", name="ck_payments_secondary_cash"),
+        CheckConstraint(
+            "transfer_reference IS NULL OR (method = 'transfer' AND length(trim(transfer_reference)) BETWEEN 1 AND 128)",
+            name="ck_payments_transfer_reference",
+        ),
         UniqueConstraint("received_by", "idempotency_key", name="uq_payments_received_by_idempotency"),
         Index("ix_payments_rental_receipt_id", "rental_receipt_id"),
         Index(
@@ -211,6 +220,8 @@ class Payment(Base):
     )
     method: Mapped[str] = mapped_column(String(24), nullable=False, default="cash", server_default="cash")
     status: Mapped[str] = mapped_column(String(24), nullable=False, default="confirmed", server_default="confirmed")
+    is_primary: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default=text("true"))
+    transfer_reference: Mapped[str | None] = mapped_column(String(128))
     amount_minor: Mapped[int] = mapped_column(BigInteger, nullable=False)
     declared_transfer_minor: Mapped[int | None] = mapped_column(BigInteger)
     received_by: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("staff_users.id", ondelete="RESTRICT"), nullable=False)
@@ -226,7 +237,7 @@ class Payment(Base):
     idempotency_key: Mapped[str | None] = mapped_column(String(128), nullable=True)
     request_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
-    order: Mapped[Order | None] = relationship(back_populates="payment")
+    order: Mapped[Order | None] = relationship(back_populates="payments")
     terminal: Mapped["PaymentTerminal | None"] = relationship(lazy="selectin")
 
 

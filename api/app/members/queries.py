@@ -228,7 +228,7 @@ def get_member_pending_balance_minor(session: Session, member_id: UUID) -> int:
     """Return remaining partial-sale debt after explicit order-specific cash receipts."""
     debts: dict[UUID, int] = {}
     for debt_id, initial_amount in session.execute(
-        select(MembershipDebt.id, MembershipDebt.initial_outstanding_minor)
+        select(MembershipDebt.id, MembershipDebt.principal_minor)
         .where(MembershipDebt.member_id == member_id)
     ):
         if type(initial_amount) is not int or initial_amount <= 0 or initial_amount > 2**63 - 1:
@@ -540,4 +540,3 @@ def revoke_member_eligibility(
         record.revoked_by = revoked_by
         session.flush()
     return record
-

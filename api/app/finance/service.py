@@ -76,6 +76,9 @@ def list_pending_money(factory, principal, branch_id) -> PendingMoneyResponse:
                 source_event_id=payment.id, source_event_at=payment.received_at,
                 status=payment.status, status_event_id=status_event.id if status_event else None,
                 status_event_at=status_event.created_at if status_event else None,
+                order_kind="product" if order.order_kind == "product" else None,
+                transfer_reference=payment.transfer_reference,
+                order_created_at=order.created_at if order.order_kind == "product" else None,
             ))
 
         for debt, order, member, paid_amount in q.open_debts(session, branch_ids):
@@ -85,12 +88,12 @@ def list_pending_money(factory, principal, branch_id) -> PendingMoneyResponse:
                 branch_name=branch_names[order.branch_id], member_id=member.id,
                 member_number=member.member_number, member_name=member.full_name,
                 order_id=order.id,
-                amount_minor=debt.initial_outstanding_minor - paid_amount,
+                amount_minor=debt.principal_minor - paid_amount,
                 currency=order.currency, source_event_id=debt.id,
                 source_event_at=debt.created_at, status="outstanding",
                 status_event_id=last_payment.id if last_payment else None,
                 status_event_at=last_payment.created_at if last_payment else None,
-                initial_amount_minor=debt.initial_outstanding_minor,
+                initial_amount_minor=debt.principal_minor,
                 paid_amount_minor=paid_amount,
             ))
 

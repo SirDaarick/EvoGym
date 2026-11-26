@@ -340,7 +340,7 @@ export function CollectionsView({
                   </div>
                   <div>
                     <strong>{mxn(item.amount_minor)}</strong>
-                    {item.item_type === 'pending_transfer' && (
+                    {item.item_type === 'pending_transfer' && item.order_kind !== 'product' && (
                       <div className="finance-budget-actions pending-actions">
                         <Button
                           variant="primary"

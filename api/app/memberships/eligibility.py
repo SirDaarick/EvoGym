@@ -41,7 +41,7 @@ def evaluate_membership_access(
         .join(OrderItem, OrderItem.id == MembershipPeriod.order_item_id)
         .join(Order, Order.id == OrderItem.order_id)
         .join(Payment, Payment.order_id == Order.id)
-        .where(MembershipPeriod.id == period_id)
+        .where(MembershipPeriod.id == period_id, Payment.is_primary.is_(True))
     ).one_or_none()
     if row is None:
         return MembershipAccessDecision(False, MembershipAccessStatus.NOT_FOUND, "membership_not_found")
@@ -59,7 +59,7 @@ def evaluate_membership_access(
         paid = session.scalar(select(func.coalesce(func.sum(MembershipDebtPayment.amount_minor), 0)).where(
             MembershipDebtPayment.debt_id == debt.id,
         )) or 0
-        outstanding = max(debt.initial_outstanding_minor - paid, 0)
+        outstanding = max(debt.principal_minor - paid, 0)
 
     latest = session.scalar(select(MemberAccessDecision).where(
         MemberAccessDecision.period_id == period.id,

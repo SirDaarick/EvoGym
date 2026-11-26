@@ -60,7 +60,7 @@ def open_debts(session, branch_ids):
         .outerjoin(MembershipDebtPayment, MembershipDebtPayment.debt_id == MembershipDebt.id)
         .where(Order.branch_id.in_(branch_ids))
         .group_by(MembershipDebt.id, Order.id, Member.id)
-        .having(MembershipDebt.initial_outstanding_minor > func.coalesce(func.sum(MembershipDebtPayment.amount_minor), 0))
+        .having(MembershipDebt.principal_minor > func.coalesce(func.sum(MembershipDebtPayment.amount_minor), 0))
         .order_by(MembershipDebt.created_at, MembershipDebt.id)
     ).all()
 
@@ -267,7 +267,7 @@ def stock_movement_totals(session, branch_id):
 def retail_totals(session, branch_id, start, end):
     return session.execute(select(func.coalesce(func.sum(OrderItem.quantity), 0),
         func.coalesce(func.sum(OrderItem.line_total_minor), 0)).join(Order).join(Payment, Payment.order_id == Order.id).where(
-        Order.branch_id == branch_id, Payment.status == "confirmed",
+        Order.branch_id == branch_id, Payment.is_primary.is_(True), Payment.status == "confirmed",
         OrderItem.item_kind == "product", Order.created_at >= start, Order.created_at < end)).one()
 
 

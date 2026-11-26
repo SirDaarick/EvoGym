@@ -39,6 +39,8 @@ Overview also carries `branch_id`, `from`, and `to` into Finance collections and
 
 `POST /api/v1/registers/{register_id}/product-returns` records an eligible product refund using the actual `payout_method`: `cash`, `card` or `transfer`. Cash refunds are limited to the recorded cash available in that register. Card and transfer payouts are recorded only after completing them outside the API; this endpoint does not move bank funds.
 
+Online product sale intent, checkout, and resolution accept `transfer_amount_minor` and optional `transfer_reference` for sales assigned to a member on an open shift. Send `cash_amount_minor` only for the cash collected; a transfer defaults cash to zero. The transfer appears separately as pending and only the remainder not covered by cash, credit, or the pending transfer becomes collectible debt at checkout.
+
 Apply migration `0068_branch_gym_capacity` before running this API version. Existing branches retain the previous default of 50 and their records are preserved. A downgrade drops the capacity setting, so save configured values before any explicitly authorized rollback; no production migration or rollback is performed automatically.
 
 Run the deterministic in-process suite from the repository root:

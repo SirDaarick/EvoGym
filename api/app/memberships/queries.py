@@ -101,7 +101,7 @@ def lock_entitlement(session: Session, entitlement_id: UUID):
 def sample_purchase(session: Session, order_item_id: UUID):
     return session.execute(select(Order, Payment).join(
         OrderItem, OrderItem.order_id == Order.id).join(
-        Payment, Payment.order_id == Order.id).where(OrderItem.id == order_item_id)).one_or_none()
+        Payment, Payment.order_id == Order.id).where(OrderItem.id == order_item_id, Payment.is_primary.is_(True))).one_or_none()
 
 
 def has_transfer_voucher(session: Session, payment_id: UUID) -> bool:
@@ -118,7 +118,7 @@ def has_outstanding_debt(session: Session, order_id: UUID) -> bool:
         return False
     paid = session.scalar(select(func.coalesce(func.sum(MembershipDebtPayment.amount_minor), 0)).where(
         MembershipDebtPayment.debt_id == debt.id)) or 0
-    return max(debt.initial_outstanding_minor - paid, 0) > 0
+    return max(debt.principal_minor - paid, 0) > 0
 
 
 def sample_event_for_entitlement(session: Session, entitlement_id: UUID):

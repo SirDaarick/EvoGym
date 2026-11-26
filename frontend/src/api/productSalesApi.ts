@@ -8,6 +8,8 @@ export interface ProductSaleInput {
   credit_minor?: number;
   /** Cash collected upfront when partial; remainder becomes assigned member debt. */
   cash_amount_minor?: number;
+  transfer_amount_minor?: number;
+  transfer_reference?: string;
 }
 
 /** What the payment itself must carry once the credit part is deducted. */
@@ -25,6 +27,7 @@ export interface ProductSaleResult {
     card_last_four?: string | null;
     authorization_code?: string | null;
   };
+  payments?: ProductSaleResult['payment'][];
 }
 
 export class ProductSaleError extends Error {
@@ -50,10 +53,24 @@ export async function submitCashProductSale(request: AuthenticatedRequest, regis
       || !('items' in result) || !Array.isArray(result.items)
       || !result.order || typeof result.order !== 'object' || !('id' in result.order)
       || typeof result.order.id !== 'string' || !('total_minor' in result.order)
-      || result.order.total_minor !== payload.expected_total_minor || !result.payment
-      || typeof result.payment !== 'object' || !('status' in result.payment) || result.payment.status !== 'confirmed'
-      || !('method' in result.payment) || result.payment.method !== 'cash'
-      || !('amount_minor' in result.payment) || result.payment.amount_minor !== (payload.cash_amount_minor ?? dueMinor(payload))) {
+      || result.order.total_minor !== payload.expected_total_minor || !result.payment) {
+    throw new Error('No se pudo confirmar el resultado. Reintenta sin cambiar la compra.');
+  }
+  const matches = (payment: unknown, method: string, status: string, amount: number): boolean =>
+    !!payment && typeof payment === 'object'
+      && 'method' in payment && payment.method === method && 'status' in payment && payment.status === status
+      && 'amount_minor' in payment && payment.amount_minor === amount;
+  const transfer = payload.transfer_amount_minor;
+  if (transfer !== undefined) {
+    const cash = payload.cash_amount_minor ?? 0;
+    const parts = 'payments' in result && Array.isArray(result.payments) ? result.payments : [];
+    if (!matches(result.payment, 'transfer', 'pending', transfer)
+        || parts.length !== (cash > 0 ? 2 : 1)
+        || !parts.some(part => matches(part, 'transfer', 'pending', transfer))
+        || (cash > 0 && !parts.some(part => matches(part, 'cash', 'confirmed', cash)))) {
+      throw new Error('No se pudo confirmar el desglose de la compra. Verifica el resultado antes de reintentar.');
+    }
+  } else if (!matches(result.payment, 'cash', 'confirmed', payload.cash_amount_minor ?? dueMinor(payload))) {
     throw new Error('No se pudo confirmar el resultado. Reintenta sin cambiar la compra.');
   }
   return result as ProductSaleResult;

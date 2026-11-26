@@ -27,6 +27,7 @@ MAX_MINOR = 2**63 - 1
 
 def product_sale_fingerprint(
     register_id, member_id, items, expected_total_minor, credit_minor=0, cash_amount_minor=None,
+    transfer_amount_minor=None, transfer_reference=None,
 ):
     lines = sorted((str(item.product_id), item.quantity) for item in items)
     parts = (str(register_id), str(member_id), lines, expected_total_minor)
@@ -37,6 +38,8 @@ def product_sale_fingerprint(
         canonical = parts + (credit_minor,)
     else:
         canonical = parts
+    if transfer_amount_minor is not None:
+        canonical += ("transfer", transfer_amount_minor, transfer_reference)
     return sha256(repr(canonical).encode()).hexdigest()
 
 
@@ -61,16 +64,35 @@ def _validate_sale_cash_amount(cash_amount_minor, cash_amount_provided, payable_
     return cash_amount_minor
 
 
+def _validate_product_transfer(member_id, transfer_amount_minor, transfer_reference) -> None:
+    if transfer_amount_minor is None:
+        if transfer_reference is not None:
+            raise ValueError("A transfer reference requires a transfer amount.")
+        return
+    if type(transfer_amount_minor) is not int or not 0 < transfer_amount_minor <= MAX_MINOR:
+        raise ValueError("Transfer amount must be a positive signed 64-bit integer.")
+    if member_id is None:
+        raise ValueError("A transfer requires an assigned member.")
+    if transfer_reference is not None and (
+        not isinstance(transfer_reference, str) or not 0 < len(transfer_reference.strip()) <= 128
+    ):
+        raise ValueError("Transfer reference must contain 1 to 128 characters.")
+
+
 def get_product_sale_intent(session, *, actor_id):
     return session.get(ProductSaleIntent, actor_id)
 
 
 def prepare_product_sale(session, *, register_id, actor_id, member_id, items, expected_total_minor, idempotency_key,
-                         credit_minor=0, cash_amount_minor=None, cash_amount_provided=False):
+                         credit_minor=0, cash_amount_minor=None, cash_amount_provided=False,
+                         transfer_amount_minor=None, transfer_reference=None):
+    _validate_product_transfer(member_id, transfer_amount_minor, transfer_reference)
     if not cash_amount_provided and cash_amount_minor is not None:
         raise ValueError("Cash amount must be explicitly marked as provided.")
     if cash_amount_provided and (type(cash_amount_minor) is not int or not 0 <= cash_amount_minor <= MAX_MINOR):
         raise ValueError("Cash amount must be a non-negative signed 64-bit integer.")
+    if transfer_amount_minor is not None and transfer_amount_minor + credit_minor + (cash_amount_minor or 0) > expected_total_minor:
+        raise ValueError("Tendered amounts exceed the expected sale total.")
     seller = session.scalar(select(StaffUser).where(StaffUser.id == actor_id).with_for_update(key_share=True))
     if seller is None or not seller.is_active:
         raise CashSaleConflictError("Staff account is inactive.")
@@ -79,6 +101,7 @@ def prepare_product_sale(session, *, register_id, actor_id, member_id, items, ex
         raise CashSaleNotFoundError("Cash register not found.")
     fingerprint = product_sale_fingerprint(
         register_id, member_id, items, expected_total_minor, credit_minor, cash_amount_minor,
+        transfer_amount_minor, transfer_reference,
     )
     existing = session.get(ProductSaleIntent, actor_id)
     if existing:
@@ -95,7 +118,9 @@ def prepare_product_sale(session, *, register_id, actor_id, member_id, items, ex
         "items": [{"product_id": str(item.product_id), "quantity": item.quantity} for item in items],
         "expected_total_minor": expected_total_minor,
         **({"credit_minor": credit_minor} if credit_minor else {}),
-        **({"cash_amount_minor": cash_amount_minor} if cash_amount_minor is not None else {})})
+        **({"cash_amount_minor": cash_amount_minor} if cash_amount_minor is not None else {}),
+        **({"transfer_amount_minor": transfer_amount_minor} if transfer_amount_minor is not None else {}),
+        **({"transfer_reference": transfer_reference} if transfer_reference is not None else {})})
     session.add(intent)
     session.flush()
     return intent
@@ -117,7 +142,8 @@ class ContingencySaleResult:
 
 
 def post_cash_product_sale(session, *, register_id, actor_id, member_id, items, expected_total_minor, idempotency_key,
-                           credit_minor=0, cash_amount_minor=None, cash_amount_provided=False):
+                           credit_minor=0, cash_amount_minor=None, cash_amount_provided=False,
+                           transfer_amount_minor=None, transfer_reference=None):
     """Online sale: server-priced, rejects insufficient or uninitialized stock.
 
     `credit_minor` of the total is drawn from the member's saldo a favor; cash covers the rest
@@ -127,7 +153,8 @@ def post_cash_product_sale(session, *, register_id, actor_id, member_id, items, 
     order, replayed, _, _ = _post_cash_sale(
         session, register_id=register_id, actor_id=actor_id, member_id=member_id, items=items,
         expected_total_minor=expected_total_minor, idempotency_key=idempotency_key, policy=SalePolicy.ONLINE,
-        credit_minor=credit_minor, cash_amount_minor=cash_amount_minor, cash_amount_provided=cash_amount_provided)
+        credit_minor=credit_minor, cash_amount_minor=cash_amount_minor, cash_amount_provided=cash_amount_provided,
+        transfer_amount_minor=transfer_amount_minor, transfer_reference=transfer_reference)
     return order, replayed
 
 
@@ -150,8 +177,10 @@ def post_contingency_cash_sale(
 
 def _post_cash_sale(session, *, register_id, actor_id, member_id, items, expected_total_minor, idempotency_key,
                     policy, occurred_at=None, unit_prices=None, offline_receipt_number=None, shift_id=None,
-                    credit_minor=0, cash_amount_minor=None, cash_amount_provided=False):
+                    credit_minor=0, cash_amount_minor=None, cash_amount_provided=False,
+                    transfer_amount_minor=None, transfer_reference=None):
     contingency = policy is SalePolicy.CONTINGENCY
+    _validate_product_transfer(member_id, transfer_amount_minor, transfer_reference)
     unit_prices = unit_prices or {}
     if not cash_amount_provided and cash_amount_minor is not None:
         raise ValueError("Cash amount must be explicitly marked as provided.")
@@ -166,8 +195,11 @@ def _post_cash_sale(session, *, register_id, actor_id, member_id, items, expecte
         raise ProductSaleRejected("Saldo a favor cannot be used in offline sales.")
     if contingency and cash_amount_provided:
         raise ProductSaleRejected("Partial cash payments are not supported in offline sales.")
+    if contingency and transfer_amount_minor:
+        raise ProductSaleRejected("Transfers require online checkout.")
     fingerprint = product_sale_fingerprint(
         register_id, member_id, items, expected_total_minor, credit_minor, cash_amount_minor,
+        transfer_amount_minor, transfer_reference,
     )
     cancellation = session.get(ProductSaleCancellation, (actor_id, register.branch_id, idempotency_key))
     if cancellation is not None:
@@ -188,6 +220,8 @@ def _post_cash_sale(session, *, register_id, actor_id, member_id, items, expecte
         shift_filter.append(Shift.id == shift_id)
     shift = session.scalar(select(Shift).where(*shift_filter).with_for_update())
     is_overtime = shift is None
+    if is_overtime and transfer_amount_minor:
+        raise ProductSaleRejected("Pending transfers require the current open shift.")
     if is_overtime:
         shift = session.scalar(select(Shift).where(
             Shift.cash_register_id == register_id, Shift.status == "closed", Shift.closed_at.is_not(None)
@@ -239,7 +273,14 @@ def _post_cash_sale(session, *, register_id, actor_id, member_id, items, expecte
         raise ProductSaleRejected("Product prices changed; review the total.")
     _validate_sale_credit(credit_minor, total, member_id)
     payable_minor = total - credit_minor
-    received_minor = _validate_sale_cash_amount(cash_amount_minor, cash_amount_provided, payable_minor, member_id)
+    transfer_minor = transfer_amount_minor or 0
+    if transfer_minor > payable_minor:
+        raise ProductSaleRejected("Transfer amount exceeds the payable total.")
+    cash_payable_minor = payable_minor - transfer_minor
+    received_minor = (
+        0 if transfer_minor and not cash_amount_provided else
+        _validate_sale_cash_amount(cash_amount_minor, cash_amount_provided, cash_payable_minor, member_id)
+    )
     order = Order(branch_id=register.branch_id, register_id=register_id, shift_id=shift.id,
                   financial_shift_id=None if is_overtime else shift.id, is_overtime=is_overtime,
                   member_id=member_id, seller_id=actor_id, order_kind="product", idempotency_key=idempotency_key,
@@ -264,16 +305,20 @@ def _post_cash_sale(session, *, register_id, actor_id, member_id, items, expecte
                                  idempotency_key=f"sale:{line.id}",
                                  recorded_at=occurred_at or datetime.now(timezone.utc))
         session.add(movement)
-    payment = Payment(order_id=order.id, method="cash", status="confirmed", amount_minor=received_minor,
-                      received_by=actor_id)
-    if occurred_at is not None:
-        payment.created_at = occurred_at
-    session.add(payment)
+    if not transfer_minor or received_minor:
+        payment = Payment(order_id=order.id, method="cash", status="confirmed", amount_minor=received_minor,
+                          received_by=actor_id, is_primary=not transfer_minor)
+        if occurred_at is not None:
+            payment.created_at = occurred_at
+        session.add(payment)
+    if transfer_minor:
+        session.add(Payment(order_id=order.id, method="transfer", status="pending", amount_minor=transfer_minor,
+                            received_by=actor_id, transfer_reference=transfer_reference))
     session.flush()
-    if received_minor < payable_minor:
+    if received_minor < cash_payable_minor:
         session.add(MembershipDebt(
             id=uuid4(), order_id=order.id, member_id=member.id,
-            initial_outstanding_minor=payable_minor - received_minor,
+            initial_outstanding_minor=cash_payable_minor - received_minor,
         ))
         session.flush()
     if credit_minor:
@@ -402,7 +447,9 @@ def post_card_product_sale(
 
 
 def resolve_product_sale(session, *, register_id, actor_id, member_id, items, expected_total_minor, idempotency_key,
-                         credit_minor=0, cash_amount_minor=None, cash_amount_provided=False):
+                         credit_minor=0, cash_amount_minor=None, cash_amount_provided=False,
+                         transfer_amount_minor=None, transfer_reference=None):
+    _validate_product_transfer(member_id, transfer_amount_minor, transfer_reference)
     if not cash_amount_provided and cash_amount_minor is not None:
         raise ValueError("Cash amount must be explicitly marked as provided.")
     if cash_amount_provided and (type(cash_amount_minor) is not int or not 0 <= cash_amount_minor <= MAX_MINOR):
@@ -414,6 +461,7 @@ def resolve_product_sale(session, *, register_id, actor_id, member_id, items, ex
         raise CashSaleNotFoundError("Cash register not found.")
     fingerprint = product_sale_fingerprint(
         register_id, member_id, items, expected_total_minor, credit_minor, cash_amount_minor,
+        transfer_amount_minor, transfer_reference,
     )
     order = session.scalar(select(Order).where(Order.seller_id == actor_id, Order.branch_id == register.branch_id,
                                                Order.idempotency_key == idempotency_key))
@@ -473,7 +521,7 @@ def _order_debt_return_block(session: Session, order_id: UUID, *, lock: bool = F
             func.coalesce(func.sum(MembershipDebtPayment.credit_minor), 0),
         ).where(MembershipDebtPayment.debt_id == debt.id)
     ).one()
-    if int(paid_minor) < debt.initial_outstanding_minor:
+    if int(paid_minor) < debt.principal_minor:
         return "Orders with an outstanding balance cannot be returned."
     if int(credit_repaid_minor) > 0:
         return "Orders paid with saldo a favor cannot be returned yet."
@@ -1257,11 +1305,11 @@ def post_membership_debt_payment(
         if type(prior_amount) is not int or not 0 < prior_amount <= MAX_MINOR or paid_total > MAX_MINOR - prior_amount:
             raise ValueError("Recorded repayments exceed supported minor-unit bounds.")
         paid_total += prior_amount
-    if type(debt.initial_outstanding_minor) is not int or not 0 < debt.initial_outstanding_minor <= MAX_MINOR:
-        raise ValueError("Initial membership debt is outside supported minor-unit bounds.")
-    if paid_total > debt.initial_outstanding_minor:
-        raise ValueError("Recorded repayments exceed the initial membership debt.")
-    remaining = debt.initial_outstanding_minor - paid_total
+    if type(debt.principal_minor) is not int or not 0 < debt.principal_minor <= MAX_MINOR:
+        raise ValueError("Membership debt principal is outside supported minor-unit bounds.")
+    if paid_total > debt.principal_minor:
+        raise ValueError("Recorded repayments exceed the membership debt principal.")
+    remaining = debt.principal_minor - paid_total
     if remaining == 0:
         raise CashSaleConflictError("Membership debt is already fully repaid.")
     if amount_minor > remaining:
@@ -1328,7 +1376,7 @@ def list_register_member_open_debts(
     open_rows = [
         (debt, order, int(paid_minor or 0))
         for debt, order, paid_minor in rows
-        if debt.initial_outstanding_minor - int(paid_minor or 0) > 0
+        if debt.principal_minor - int(paid_minor or 0) > 0
     ]
     if not open_rows:
         return []
@@ -1352,9 +1400,9 @@ def list_register_member_open_debts(
             description_snapshot=", ".join(descriptions_by_order.get(order.id, [])) or (
                 "Productos" if order.order_kind == "product" else "Membresía"
             ),
-            initial_outstanding_minor=debt.initial_outstanding_minor,
+            initial_outstanding_minor=debt.principal_minor,
             paid_amount_minor=paid,
-            remaining_balance_minor=debt.initial_outstanding_minor - paid,
+            remaining_balance_minor=debt.principal_minor - paid,
             created_at=debt.created_at,
         )
         for debt, order, paid in open_rows

@@ -77,6 +77,8 @@ def _product_sale_dto(order, session) -> CashProductSaleDTO:
         items=[ProductSaleItemDTO.model_validate(item) for item in order.items],
         payment=ProductSalePaymentDTO.model_validate(order.payment),
         credit_applied_minor=credit_applied_for_order(session, order.id),
+        payments=[ProductSalePaymentDTO.model_validate(payment) for payment in order.payments]
+        if order.payment.method == "transfer" else None,
     )
 
 
@@ -172,6 +174,13 @@ def _cash_amount_args(payload: CashProductSaleRequest) -> tuple[int | None, bool
     return payload.cash_amount_minor, provided
 
 
+def _transfer_args(payload) -> dict:
+    return {
+        "transfer_amount_minor": getattr(payload, "transfer_amount_minor", None),
+        "transfer_reference": getattr(payload, "transfer_reference", None),
+    }
+
+
 def prepare_product_sale(factory, principal: Principal, register_id: UUID, payload, idempotency_key: str):
     cash_amount_minor, cash_amount_provided = _cash_amount_args(payload)
     with http_errors((CashSaleNotFoundError, 404), (CashSaleConflictError, 409), (ValueError, 422)):
@@ -181,7 +190,7 @@ def prepare_product_sale(factory, principal: Principal, register_id: UUID, paylo
                 session, register_id=register_id, actor_id=principal.staff_id, member_id=payload.member_id,
                 items=payload.items, expected_total_minor=payload.expected_total_minor,
                 idempotency_key=idempotency_key, credit_minor=payload.credit_minor,
-                cash_amount_minor=cash_amount_minor, cash_amount_provided=cash_amount_provided)
+                cash_amount_minor=cash_amount_minor, cash_amount_provided=cash_amount_provided, **_transfer_args(payload))
             result = _intent_response(intent)
             session.commit()
             return result
@@ -192,7 +201,7 @@ def _fingerprint_of(register_id, payload):
     cash_amount_minor = _cash_amount_args(payload)[0] if "cash_amount_minor" in type(payload).model_fields else None
     return q.product_sale_fingerprint(
         register_id, payload.member_id, payload.items, payload.expected_total_minor, payload.credit_minor,
-        cash_amount_minor)
+        cash_amount_minor, **_transfer_args(payload))
 
 
 def post_cash_product_sale(factory, principal: Principal, register_id: UUID, payload, idempotency_key: str):
@@ -214,7 +223,7 @@ def post_cash_product_sale(factory, principal: Principal, register_id: UUID, pay
                     session, register_id=register_id, actor_id=principal.staff_id, member_id=payload.member_id,
                     items=payload.items, expected_total_minor=payload.expected_total_minor,
                     idempotency_key=idempotency_key, credit_minor=payload.credit_minor,
-                    cash_amount_minor=cash_amount_minor, cash_amount_provided=cash_amount_provided)
+                    cash_amount_minor=cash_amount_minor, cash_amount_provided=cash_amount_provided, **_transfer_args(payload))
                 session.commit()
                 return _product_sale_dto(order, session), replayed
     except IntegrityError:
@@ -235,7 +244,7 @@ def resolve_product_sale(factory, principal: Principal, register_id: UUID, paylo
                 session, register_id=register_id, actor_id=principal.staff_id, member_id=payload.member_id,
                 items=payload.items, expected_total_minor=payload.expected_total_minor,
                 idempotency_key=idempotency_key, credit_minor=payload.credit_minor,
-                cash_amount_minor=cash_amount_minor, cash_amount_provided=cash_amount_provided)
+                cash_amount_minor=cash_amount_minor, cash_amount_provided=cash_amount_provided, **_transfer_args(payload))
             intent = session.get(ProductSaleIntent, principal.staff_id)
             if (intent is not None and intent.register_id == register_id
                     and intent.idempotency_key == idempotency_key
@@ -255,7 +264,7 @@ def resolve_intent_as_admin(session, admin_id: UUID, seller_id: UUID, intent: Pr
         session, register_id=intent.register_id, actor_id=seller_id, member_id=payload.member_id,
         items=payload.items, expected_total_minor=payload.expected_total_minor,
         idempotency_key=intent.idempotency_key, credit_minor=payload.credit_minor,
-        cash_amount_minor=cash_amount_minor, cash_amount_provided=cash_amount_provided)
+        cash_amount_minor=cash_amount_minor, cash_amount_provided=cash_amount_provided, **_transfer_args(payload))
     result = "completed" if order is not None else "cancelled"
     session.add(ProductSaleResolution(actor_id=admin_id, seller_id=seller_id, register_id=intent.register_id,
                                       idempotency_key=intent.idempotency_key, result=result))
@@ -483,7 +492,7 @@ def post_membership_transfer(factory, principal: Principal, register_id: UUID, p
 
 
 def review_membership_transfer(session, principal: Principal, payment_id: UUID, payload, idempotency_key: str):
-    """Record an authorized bank-transfer review decision for its linked membership period."""
+    """Record an authorized bank-transfer review decision for its linked order."""
     with http_errors((CashSaleNotFoundError, 404), (CashSaleConflictError, 409), (ValueError, 422)):
         order = q.load_transfer_review_order(session, payment_id)
         if order is None:
@@ -492,6 +501,16 @@ def review_membership_transfer(session, principal: Principal, payment_id: UUID, 
             authorize(session, principal.staff_id, Permission.TRANSFER_REVIEW, order.branch_id)
         except AuthorizationDenied as exc:
             raise HttpStatusError(403) from exc
+        if order.order_kind == "product":
+            from app.sales.transfer_review import review_product_transfer
+
+            review_product_transfer(session, order=order, payment_id=payment_id, actor_id=principal.staff_id,
+                                    status=payload.status, received_amount_minor=payload.received_amount_minor,
+                                    idempotency_key=idempotency_key)
+            session.commit()
+            return _product_sale_dto(order, session)
+        if payload.received_amount_minor is not None:
+            raise ValueError("This membership transfer review does not accept an explicit received amount.")
         result = q.review_membership_transfer(
             session, payment_id=payment_id, actor_id=principal.staff_id,
             status=payload.status, idempotency_key=idempotency_key)

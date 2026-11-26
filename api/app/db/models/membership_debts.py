@@ -2,10 +2,11 @@
 from datetime import datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, Index, Uuid, UniqueConstraint, event, func
-from sqlalchemy.orm import Mapped, Session, mapped_column
+from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, Index, Uuid, UniqueConstraint, cast, event, func, select
+from sqlalchemy.orm import Mapped, Session, column_property, mapped_column
 
 from app.db.base import Base
+from app.db.models.orders import Payment
 
 
 class MembershipDebt(Base):
@@ -13,7 +14,7 @@ class MembershipDebt(Base):
 
     __tablename__ = "membership_debts"
     __table_args__ = (
-        CheckConstraint("initial_outstanding_minor > 0", name="ck_membership_debts_positive_amount"),
+        CheckConstraint("initial_outstanding_minor >= 0", name="ck_membership_debts_nonnegative_amount"),
         UniqueConstraint("order_id", name="uq_membership_debts_order"),
         Index("ix_membership_debts_member_created", "member_id", "created_at"),
     )
@@ -26,6 +27,13 @@ class MembershipDebt(Base):
         Uuid(as_uuid=True), ForeignKey("members.id", ondelete="RESTRICT"), nullable=False
     )
     initial_outstanding_minor: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    principal_minor: Mapped[int] = column_property(
+        cast(initial_outstanding_minor
+        + select(func.coalesce(func.sum(Payment.declared_transfer_minor - Payment.amount_minor), 0))
+        .where(Payment.order_id == order_id, Payment.declared_transfer_minor.is_not(None))
+        .correlate_except(Payment)
+        .scalar_subquery(), BigInteger)
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
 

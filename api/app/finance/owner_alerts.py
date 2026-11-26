@@ -75,7 +75,7 @@ def _build_sales_alerts(
     alerts: list[dict] = []
 
     for debt, order, member, paid_amount in open_debt_rows:
-        remaining_minor = int(debt.initial_outstanding_minor) - int(paid_amount)
+        remaining_minor = int(debt.principal_minor) - int(paid_amount)
         paid_total_minor = max(0, int(order.total_minor) - remaining_minor)
         alerts.append({
             "id": f"sale-debt-{debt.id}",
@@ -266,7 +266,7 @@ def list_owner_alerts(factory, principal, branch_id: UUID | None, from_date: dat
         debt_sales_query = (
             debt_sales_query
             .group_by(MembershipDebt.id, Order.id, Member.id)
-            .having(MembershipDebt.initial_outstanding_minor > func.coalesce(func.sum(MembershipDebtPayment.amount_minor), 0))
+            .having(MembershipDebt.principal_minor > func.coalesce(func.sum(MembershipDebtPayment.amount_minor), 0))
             .order_by(MembershipDebt.created_at.desc(), MembershipDebt.id.desc())
         )
         open_debt_rows = list(session.execute(debt_sales_query))

@@ -25,6 +25,9 @@ class PendingMoneyItem(BaseModel):
     paid_amount_minor: int | None = None
     rental_id: UUID | None = None
     rental_charge_id: UUID | None = None
+    order_kind: Literal["product"] | None = Field(default=None, exclude_if=lambda kind: kind is None)
+    transfer_reference: str | None = Field(default=None, exclude_if=lambda reference: reference is None)
+    order_created_at: datetime | None = Field(default=None, exclude_if=lambda date: date is None)
 
     @model_serializer(mode="wrap")
     def _strip_unset_rental_fields(self, handler):

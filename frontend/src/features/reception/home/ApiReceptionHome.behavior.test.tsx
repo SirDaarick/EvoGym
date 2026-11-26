@@ -36,6 +36,7 @@ describe('ApiReceptionHome data flow', () => {
     const stockCalls = () => count(request, path => path.startsWith('/api/v1/inventory/branches/'));
     expect(stockCalls()).toBe(1);
     await userEvent.click(screen.getByRole('button', { name: 'Revisar cobro' }));
+    expect(screen.getByRole('radio', { name: 'Transferencia' })).toBeDisabled();
     await userEvent.click(screen.getByRole('radio', { name: 'Efectivo' }));
     await userEvent.click(screen.getByRole('button', { name: 'Realizar cobro' }));
     expect(await screen.findByText('Compra registrada.')).toBeVisible();
@@ -109,7 +110,7 @@ describe('ApiReceptionHome data flow', () => {
     await userEvent.click(await screen.findByRole('option', { name: /Carlos Ruiz/ }));
 
     await userEvent.click(screen.getByRole('button', { name: 'Revisar cobro' }));
-    expect(screen.getByRole('radio', { name: 'Transferencia' })).toBeDisabled();
+    expect(screen.getByRole('radio', { name: 'Transferencia' })).toBeEnabled();
     await userEvent.click(screen.getByRole('radio', { name: 'Efectivo' }));
     await userEvent.type(screen.getByLabelText('Monto recibido'), tendered);
     await userEvent.click(screen.getByRole('button', { name: 'Realizar cobro' }));

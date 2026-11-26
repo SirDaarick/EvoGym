@@ -8,6 +8,7 @@ from uuid import uuid4
 import pytest
 from alembic import command
 from alembic.config import Config
+from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, func, inspect, select, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import sessionmaker
@@ -162,7 +163,7 @@ def test_rental_migration_0048_preserves_assets_on_postgres(monkeypatch):
                 column["name"] for column in inspect(engine).get_columns("payments")}
             with engine.connect() as connection:
                 assert connection.execute(text("SELECT code FROM rental_assets")).scalar_one() == "legacy-glove"
-                assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0050_payroll"
+                assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == ScriptDirectory.from_config(config).get_current_head()
         finally:
             engine.dispose()
     finally:

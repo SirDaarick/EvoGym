@@ -22,6 +22,8 @@ class CashProductSaleRequest(BaseModel):
         default=None, ge=0, le=2**63 - 1,
         description="Cash collected at sale time when partial; remainder becomes member debt.",
     )
+    transfer_amount_minor: StrictInt | None = Field(default=None, gt=0, le=2**63 - 1)
+    transfer_reference: str | None = Field(default=None, min_length=1, max_length=128)
 
 
 class CardProductSaleRequest(BaseModel):
@@ -86,6 +88,7 @@ class ProductSalePaymentDTO(BaseModel):
     card_brand: str | None = None
     card_last_four: str | None = None
     authorization_code: str | None = None
+    transfer_reference: str | None = Field(default=None, exclude_if=lambda reference: reference is None)
 
 
 class CashProductSaleDTO(BaseModel):
@@ -93,6 +96,7 @@ class CashProductSaleDTO(BaseModel):
     items: list[ProductSaleItemDTO]
     payment: ProductSalePaymentDTO
     credit_applied_minor: int = 0
+    payments: list[ProductSalePaymentDTO] | None = Field(default=None, exclude_if=lambda payments: payments is None)
 
 
 class CashMembershipSaleRequest(BaseModel):
@@ -108,7 +112,8 @@ class CashMembershipSaleRequest(BaseModel):
 class TransferReviewRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    status: Literal["confirmed", "pending"]
+    status: Literal["confirmed", "pending", "rejected"]
+    received_amount_minor: StrictInt | None = Field(default=None, gt=0, le=2**63 - 1)
 
 
 class MembershipDebtPaymentRequest(BaseModel):

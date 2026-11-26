@@ -19,12 +19,13 @@ function TransferDecision({ item, reject, apiRequest, onClose, onSettled }: {
   onClose: () => void;
   onSettled: () => void;
 }) {
+  const canSettlePartially = Boolean(item.rental_id || item.order_kind === 'product');
   const [input, setInput] = useState(() => (item.amount_minor / 100).toFixed(2));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const inFlight = useRef(false);
   const keys = useRef(new Map<number, string>());
-  const received = reject ? 0 : item.rental_id ? parseMoney(input) : item.amount_minor;
+  const received = reject ? 0 : canSettlePartially ? parseMoney(input) : item.amount_minor;
   const valid = received !== null && (reject || (received > 0 && received <= item.amount_minor));
 
   async function submit() {
@@ -39,7 +40,10 @@ function TransferDecision({ item, reject, apiRequest, onClose, onSettled }: {
         await reviewRentalTransferPayment(item.source_event_id,
           reject ? { status: 'rejected' } : { status: 'confirmed', received_amount_minor: received }, key, apiRequest);
       } else {
-        await reviewTransferPayment(item.source_event_id, 'confirmed', key, apiRequest);
+        await reviewTransferPayment(item.source_event_id,
+          item.order_kind === 'product'
+            ? reject ? { status: 'rejected' } : { status: 'confirmed', received_amount_minor: received }
+            : 'confirmed', key, apiRequest);
       }
       onSettled();
     } catch (reason) {
@@ -58,7 +62,7 @@ function TransferDecision({ item, reject, apiRequest, onClose, onSettled }: {
       </Button>
     </>}>
     <p>{item.member_name} · Importe declarado: {formatMoney(item.amount_minor)} MXN</p>
-    {!reject && item.rental_id && <label>
+    {!reject && canSettlePartially && <label>
       Monto recibido (MXN)
       <input inputMode="decimal" value={input} disabled={saving} onChange={event => setInput(event.target.value)} />
     </label>}
@@ -113,12 +117,16 @@ export function PendingTransferQueue({ apiRequest, summary = false, refresh = 0 
             <td><time dateTime={item.source_event_at}>{formatExpenseDate(item.source_event_at)} {formatExpenseTime(item.source_event_at)}</time></td>
             <td>{item.member_name} ({item.member_number})</td>
             <td>{item.branch_name}</td>
-            <td>{item.rental_id ? `Renta ${shortReference(item.rental_id)}` : item.order_id ? `Orden ${shortReference(item.order_id)}` : shortReference(item.source_event_id)}</td>
+            <td>
+              {item.rental_id ? `Renta ${shortReference(item.rental_id)}` : item.order_id ? `Orden ${shortReference(item.order_id)}` : shortReference(item.source_event_id)}
+              {item.transfer_reference && <p>Referencia bancaria: {item.transfer_reference}</p>}
+              {item.order_created_at && <p>Venta: {formatExpenseDate(item.order_created_at)} {formatExpenseTime(item.order_created_at)}</p>}
+            </td>
             <td>{formatMoney(item.amount_minor)} MXN</td>
             <td>{item.status === 'under_review' ? 'En revisión' : 'Pendiente'}</td>
             <td>
               <Button variant="secondary" onClick={() => setDecision({ item, reject: false })}>Aceptar</Button>
-              {item.rental_id && <Button variant="secondary" onClick={() => setDecision({ item, reject: true })}>Rechazar</Button>}
+              {(item.rental_id || item.order_kind === 'product') && <Button variant="secondary" onClick={() => setDecision({ item, reject: true })}>Rechazar</Button>}
             </td>
           </tr>)}</tbody>
         </table>

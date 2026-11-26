@@ -61,14 +61,21 @@ export function useProductSaleSubmit(p: Params) {
       setMessage('La venta de productos no admite pago mixto; usa un solo método de cobro.');
       return;
     }
-    if (breakdown && breakdown.method !== 'cash' && breakdown.method !== 'card') {
+    const isTransfer = breakdown?.method === 'transfer';
+    if (isTransfer && !cart.memberId) {
       setError(true);
-      setMessage('La venta de productos solo acepta efectivo o tarjeta.');
+      setMessage('Para registrar una transferencia debes asignar un socio.');
       return;
     }
     const creditMinor = cart.memberId ? breakdown?.creditAppliedMinor ?? 0 : 0;
     const changeToCreditMinor = cart.memberId ? breakdown?.changeToCreditMinor ?? 0 : 0;
     const payableMinor = cart.total - creditMinor;
+    const transferAmountMinor = isTransfer ? breakdown.transferAmountMinor ?? 0 : 0;
+    const actualCashMinor = isTransfer ? breakdown.tenderedMinor ?? 0 : 0;
+    if (isTransfer && (!Number.isSafeInteger(transferAmountMinor) || transferAmountMinor <= 0
+        || !Number.isSafeInteger(actualCashMinor) || actualCashMinor < 0 || actualCashMinor + transferAmountMinor > payableMinor)) {
+      setError(true); setMessage('Los importes de efectivo y transferencia no coinciden con el total por cobrar.'); return;
+    }
     const shortfallMinor = breakdown?.shortfallMinor ?? 0;
     if (breakdown?.method === 'card' && shortfallMinor > 0) {
       setError(true);
@@ -85,13 +92,15 @@ export function useProductSaleSubmit(p: Params) {
       setMessage('El monto pendiente no puede exceder el total por cobrar.');
       return;
     }
-    const cashAmountMinor = breakdown?.method === 'cash' && shortfallMinor > 0
+    const cashAmountMinor = isTransfer ? actualCashMinor : breakdown?.method === 'cash' && shortfallMinor > 0
       ? payableMinor - shortfallMinor
       : undefined;
     const submitted: Intent = { key: crypto.randomUUID(), registerId, payload: {
       member_id: cart.memberId, items: cart.items, expected_total_minor: cart.total,
       ...(creditMinor > 0 ? { credit_minor: creditMinor } : {}),
       ...(cashAmountMinor !== undefined ? { cash_amount_minor: cashAmountMinor } : {}),
+      ...(isTransfer ? { transfer_amount_minor: transferAmountMinor,
+        ...(breakdown.transferReference ? { transfer_reference: breakdown.transferReference } : {}) } : {}),
     } };
     try {
       saleIntent.persistIntent(submitted);

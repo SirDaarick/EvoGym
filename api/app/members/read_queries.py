@@ -255,7 +255,7 @@ def get_member_reload_data(
                 MembershipDebtPayment.debt_id == debt.id
             )
         ) or 0
-        remaining = max(0, debt.initial_outstanding_minor - paid)
+        remaining = max(0, debt.principal_minor - paid)
         if remaining > 0:
             total_remaining_minor += remaining
             debt_branch_id = order.branch_id if order else caller_branch_id
@@ -267,7 +267,7 @@ def get_member_reload_data(
                     order_id=debt.order_id,
                     branch_id=debt_branch_id,
                     currency="MXN",
-                    initial_outstanding_minor=debt.initial_outstanding_minor,
+                    initial_outstanding_minor=debt.principal_minor,
                     remaining_balance_minor=remaining,
                     created_at=_ensure_utc(debt.created_at),
                 )
@@ -427,6 +427,21 @@ def list_purchase_events(session: Session, member_id: UUID, branch: UUID, from_d
     return total, rows
 
 
+def _purchase_tender(payment: Payment) -> dict:
+    status = payment.status
+    if payment.method == "transfer":
+        if status == "confirmed":
+            status = "partially_accepted" if payment.declared_transfer_minor is not None else "accepted"
+        elif status == "under_review":
+            status = "pending"
+    return {
+        "id": payment.id, "method": payment.method, "status": status,
+        "recorded_at": _ensure_utc(payment.received_at),
+        "declared_amount_minor": payment.declared_transfer_minor or payment.amount_minor,
+        "settled_amount_minor": payment.amount_minor if payment.status == "confirmed" else 0,
+    }
+
+
 def purchase_item(session: Session, row) -> dict:
     """Description/amount/method/status of one purchase event row."""
     if row.kind == "order":
@@ -434,30 +449,24 @@ def purchase_item(session: Session, row) -> dict:
         debt = session.scalar(select(MembershipDebt).where(MembershipDebt.order_id == order.id))
         paid = session.scalar(select(func.coalesce(func.sum(MembershipDebtPayment.amount_minor), 0))
                               .where(MembershipDebtPayment.debt_id == debt.id)) if debt else 0
-        status = "pending" if (debt and debt.initial_outstanding_minor > paid) or not order.payment or order.payment.status != "confirmed" else "paid"
-        return {"description": ", ".join(line.description_snapshot for line in order.items),
-                "amount_minor": order.total_minor, "method": order.payment.method if order.payment else None,
-                "status": status}
+        collectable = max(0, debt.principal_minor - int(paid)) if debt else 0
+        payment = order.payment
+        status = "pending" if collectable or not payment or payment.status not in {"confirmed", "rejected"} else "paid"
+        result = {"description": ", ".join(line.description_snapshot for line in order.items),
+                  "amount_minor": order.total_minor, "method": payment.method if payment else None,
+                  "status": status}
+        if debt is not None or (payment is not None and payment.method == "transfer"):
+            result["collectable_minor"] = collectable
+            result["payment_breakdown"] = [_purchase_tender(part) for part in
+                                           sorted(order.payments, key=lambda part: (part.received_at, part.id))]
+        return result
     if row.kind == "rental":
         charge = session.get(RentalCharge, row.id)
         rental = session.get(Rental, charge.rental_id)
         asset = session.get(RentalAsset, rental.asset_id)
         payments = session.scalars(select(Payment).where(Payment.rental_charge_id == charge.id)
                                    .order_by(Payment.received_at, Payment.id)).all()
-        breakdown = []
-        for payment in payments:
-            status = payment.status
-            if payment.method == "transfer":
-                if status == "confirmed":
-                    status = "partially_accepted" if payment.declared_transfer_minor is not None else "accepted"
-                elif status == "under_review":
-                    status = "pending"
-            breakdown.append({
-                "id": payment.id, "method": payment.method, "status": status,
-                "recorded_at": _ensure_utc(payment.received_at),
-                "declared_amount_minor": payment.declared_transfer_minor or payment.amount_minor,
-                "settled_amount_minor": payment.amount_minor if payment.status == "confirmed" else 0,
-            })
+        breakdown = [_purchase_tender(payment) for payment in payments]
         return {"description": f"{rental.kind} · {asset.code}", "amount_minor": charge.amount_minor,
                 "method": payments[0].method if payments else None,
                 "collectable_minor": 0 if rental.status == "cancelled" else charge_collectable_minor(session, charge),
@@ -489,7 +498,7 @@ def summary_data(session: Session, member_id: UUID, branch: UUID, now: datetime)
         MembershipDebtPayment.debt_id,
         func.sum(MembershipDebtPayment.amount_minor).label("paid"),
     ).where(MembershipDebtPayment.member_id == member_id).group_by(MembershipDebtPayment.debt_id).subquery()
-    outstanding = MembershipDebt.initial_outstanding_minor - func.coalesce(repayments.c.paid, 0)
+    outstanding = MembershipDebt.principal_minor - func.coalesce(repayments.c.paid, 0)
     debts = session.execute(
         select(MembershipDebt.order_id, outstanding.label("remaining"))
         .join(Order, Order.id == MembershipDebt.order_id)
@@ -515,7 +524,8 @@ def summary_data(session: Session, member_id: UUID, branch: UUID, now: datetime)
         select(OrderItem.description_snapshot).join(Order, Order.id == OrderItem.order_id)
         .join(Payment, Payment.order_id == Order.id)
         .where(Order.member_id == member_id, Order.branch_id == branch, OrderItem.item_kind == "product",
-               Payment.status == "confirmed", Order.created_at >= now - timedelta(days=60), Order.created_at <= now)
+               Payment.is_primary.is_(True), Payment.status == "confirmed",
+               Order.created_at >= now - timedelta(days=60), Order.created_at <= now)
         .group_by(OrderItem.product_id, OrderItem.description_snapshot)
         .order_by(func.sum(OrderItem.quantity).desc(), OrderItem.description_snapshot).limit(1)
     )
