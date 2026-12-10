@@ -240,6 +240,10 @@ Este documento centraliza **todas las tareas pendientes, correcciones de segurid
 - [ ] **T7.6 — Entregar la cuenta de dueño al cliente**
   - **Detalle:** La cuenta actual es de prueba. Si la base solo tiene datos de prueba, recrearla vacía y correr `bootstrap_owner --production` con el correo del cliente.
 
+- [ ] **T7.7 — Alta de sucursales desde el panel del dueño y arranque desde cero**
+  - **Detalle:** No existe pantalla ni endpoint para crear sucursales; en desarrollo las crea `seed_dev.py`. En producción la sucursal `EvoGym` (`code=evogym`) se insertó a mano con SQL. Agregar alta/edición de sucursales para el dueño y un asistente de primer uso (sucursal → caja → planes → personal) para empezar con una base vacía.
+  - **Nota:** `VITE_BRANCH_ID` se incrusta al compilar el frontend; con varias sucursales la recepción debería elegirla en lugar de depender de esa variable.
+
 ---
 
 ## 📌 Guía de Uso del Roadmap
