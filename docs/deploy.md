@@ -31,7 +31,8 @@ git clone <repo> evogym && cd evogym
 cp deploy/production.env.example .env.production
 nano .env.production   # reemplaza cada change-me con: openssl rand -hex 32
                        # API_DOMAIN=api.tudominio.com
-                       # EVOGYM_ADMIN_RECOVERY_BASE_URL=https://app.tudominio.com
+                       # EVOGYM_ADMIN_RECOVERY_BASE_URL=https://app.tudominio.com/admin
+                       # (debe terminar en /admin: ahí vive la página de aprobación y recuperación)
 docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build
 docker compose -f docker-compose.prod.yml --env-file .env.production run --rm api alembic upgrade head
 ```
