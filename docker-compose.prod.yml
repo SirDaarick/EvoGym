@@ -21,11 +21,26 @@ services:
 
   api:
     build: ./api
+    image: evogym-api:latest
     container_name: evogym-api
     restart: always
     env_file: .env.production
     environment:
+      # Runtime role: EVOGYM_APP_DB_USER has data privileges only (see docs/deploy.md).
+      # Falls back to the owner role when unset, for older .env.production files.
+      EVOGYM_DATABASE_URL: postgresql+psycopg://${EVOGYM_APP_DB_USER:-${POSTGRES_USER:-evogym}}:${EVOGYM_APP_DB_PASSWORD:-${POSTGRES_PASSWORD}}@postgres_prod:5432/${POSTGRES_DB:-evogym_prod}
+    depends_on:
+      postgres_prod:
+        condition: service_healthy
+
+  # Schema changes run as the owner role: docker compose ... run --rm migrate
+  migrate:
+    image: evogym-api:latest
+    profiles: ["tools"]
+    env_file: .env.production
+    environment:
       EVOGYM_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-evogym}:${POSTGRES_PASSWORD}@postgres_prod:5432/${POSTGRES_DB:-evogym_prod}
+    command: ["alembic", "upgrade", "head"]
     depends_on:
       postgres_prod:
         condition: service_healthy

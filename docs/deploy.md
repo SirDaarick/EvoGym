@@ -33,11 +33,14 @@ nano .env.production   # reemplaza cada change-me con: openssl rand -hex 32
                        # API_DOMAIN=api.tudominio.com
                        # EVOGYM_ADMIN_RECOVERY_BASE_URL=https://app.tudominio.com/admin
                        # (debe terminar en /admin: ahí vive la página de aprobación y recuperación)
-docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build
-docker compose -f docker-compose.prod.yml --env-file .env.production run --rm api alembic upgrade head
+docker compose -f docker-compose.prod.yml --env-file .env.production build api
+docker compose -f docker-compose.prod.yml --env-file .env.production up -d postgres_prod
+docker compose -f docker-compose.prod.yml --env-file .env.production run --rm migrate
+sh deploy/create-app-role.sh
+docker compose -f docker-compose.prod.yml --env-file .env.production up -d
 ```
 
-Las migraciones son manuales a propósito: nunca corren solas al arrancar.
+Las migraciones son manuales a propósito: nunca corren solas al arrancar. Corren con el usuario dueño de la base (`migrate`), mientras que la API usa `EVOGYM_APP_DB_USER`, que solo puede leer y escribir datos: si alguien explotara la API, no podría borrar tablas ni ejecutar comandos en el contenedor de Postgres. `create-app-role.sh` se puede volver a correr sin riesgo.
 
 Comprobación (debe responder `{"status":"ok"}`; sin el header responde 403):
 
@@ -80,19 +83,40 @@ Después: Custom domains → `app.tudominio.com`.
 
 ```bash
 git pull
-docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build
-docker compose -f docker-compose.prod.yml --env-file .env.production run --rm api alembic upgrade head
+docker compose -f docker-compose.prod.yml --env-file .env.production build api
+docker compose -f docker-compose.prod.yml --env-file .env.production run --rm migrate
+docker compose -f docker-compose.prod.yml --env-file .env.production up -d
 ```
 
 Pages se redespliega solo con cada push a la rama configurada.
 
 ## 6. Respaldos
 
+Respaldo cada hora, guardando 7 días en `/opt/evogym-backups` (solo root puede leerlos):
+
 ```bash
-docker exec evogym-postgres-prod pg_dump -U evogym -Fc evogym_prod > evogym_$(date +%F).dump
+install -m 700 deploy/evogym-backup.sh /usr/local/bin/evogym-backup
+echo '7 * * * * root /usr/local/bin/evogym-backup >> /var/log/evogym-backup.log 2>&1' > /etc/cron.d/evogym-backup
+/usr/local/bin/evogym-backup   # primer respaldo y prueba
 ```
 
-Prográmalo con `cron` y copia el archivo fuera del VPS (por ejemplo, a Cloudflare R2).
+Restaurar en una base nueva para comprobar un respaldo:
+
+```bash
+docker exec evogym-postgres-prod createdb -U evogym restore_check
+docker exec -i evogym-postgres-prod pg_restore -U evogym -d restore_check --no-owner < /opt/evogym-backups/<archivo>.dump
+docker exec evogym-postgres-prod dropdb -U evogym restore_check
+```
+
+Estos respaldos viven en el mismo disco que la base: copia `/opt/evogym-backups` fuera del VPS (por ejemplo, a Cloudflare R2).
+
+Rotación de logs de Docker (evita llenar el disco y no guarda para siempre los enlaces de `operator_log`), una sola vez por servidor:
+
+```bash
+echo '{"log-driver":"json-file","log-opts":{"max-size":"10m","max-file":"3"}}' > /etc/docker/daemon.json
+systemctl restart docker
+docker compose -f docker-compose.prod.yml --env-file .env.production up -d --force-recreate
+```
 
 ## 7. Mercado Pago
 
