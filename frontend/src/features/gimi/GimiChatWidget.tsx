@@ -165,6 +165,8 @@ export function GimiChatWidget({ role, request }: GimiChatWidgetProps) {
     }
   };
 
+  if (!request && !state) return null;
+
   const handleSendMessage = (textToSend?: string) => {
     const text = (textToSend || inputValue).trim();
     if (!text || isTyping) return;
@@ -204,7 +206,7 @@ export function GimiChatWidget({ role, request }: GimiChatWidgetProps) {
         .finally(() => {
           setIsTyping(false);
         });
-    } else {
+    } else if (state) {
       // Simulate intelligent thinking delay
       responseTimerRef.current = setTimeout(() => {
         responseTimerRef.current = null;

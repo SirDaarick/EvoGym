@@ -17,6 +17,11 @@ function openAndSend() {
 describe('Gimi interaction lifecycle', () => {
   beforeEach(() => { sessionStorage.clear(); vi.useFakeTimers(); });
   afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+  it('does not offer chat without an API client or demo data', () => {
+    render(<GimiChatWidget role="OWNER" />);
+    expect(screen.queryByRole('button', { name: 'Abrir asistente Gimi' })).not.toBeInTheDocument();
+  });
+
   it('labels a non-modal dialog, input and message log', () => {
     mount();
     fireEvent.click(screen.getByRole('button', { name: 'Abrir asistente Gimi' }));
