@@ -1,8 +1,62 @@
-import { render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
 import { expect, it, vi } from 'vitest';
 import { GastoModal } from './GastoModal';
 vi.mock('../../shared/compressToWebp', () => ({ compressToWebp: async () => new Blob(['image'], { type: 'image/webp' }) }));
+
+it('focuses the expense form and dismisses only the topmost dialog', async () => {
+  const request = vi.fn(async () => Response.json({ items: [{
+    id: '1', category: 'limpieza', concept: 'Soap', payee_name: 'Shop', amount_minor: 15000,
+    recorded_at: '2026-10-30T12:00:00Z', voided_at: null,
+  }], total_minor: 15000 }));
+  function Expenses() {
+    const [open, setOpen] = useState(false);
+    return <><button onClick={() => setOpen(true)}>Abrir gastos</button>
+      <GastoModal isOpen={open} onClose={() => setOpen(false)} apiRequest={request} registerId="r" />
+    </>;
+  }
+  render(<Expenses />);
+
+  await userEvent.click(screen.getByRole('button', { name: 'Abrir gastos' }));
+  const expense = screen.getByRole('dialog', { name: 'Registrar Gasto' });
+  expect(screen.getByLabelText('Concepto *')).toHaveFocus();
+  await userEvent.click(await screen.findByRole('button', { name: 'Anular' }));
+  const confirmation = screen.getByRole('dialog', { name: 'Anular gasto' });
+  expect(confirmation).toHaveAttribute('open');
+  expect(within(confirmation).getByRole('button', { name: 'Cancelar' })).toHaveFocus();
+
+  expect(fireEvent(confirmation, new Event('cancel', { cancelable: true, bubbles: true }))).toBe(false);
+  expect(screen.queryByRole('dialog', { name: 'Anular gasto' })).not.toBeInTheDocument();
+  expect(expense).toHaveAttribute('open');
+  expect(fireEvent(expense, new Event('cancel', { cancelable: true }))).toBe(false);
+  expect(expense).not.toBeInTheDocument();
+});
+
+it('blocks dismissal during an expense submission and allows it again afterward', async () => {
+  let finish!: (response: Response) => void;
+  const save = new Promise<Response>(resolve => { finish = resolve; });
+  const request = vi.fn(async (_path: string, init?: RequestInit) => init?.method === 'POST'
+    ? save : Response.json({ items: [], total_minor: 0 }));
+  const onClose = vi.fn();
+  render(<GastoModal isOpen onClose={onClose} apiRequest={request} registerId="r" />);
+  await userEvent.type(screen.getByLabelText('Concepto *'), 'Soap');
+  await userEvent.type(screen.getByLabelText('Nombre *'), 'Shop');
+  await userEvent.type(screen.getByLabelText('Saldo / Monto *'), '150');
+  await userEvent.selectOptions(screen.getByLabelText('Categoría *'), 'limpieza');
+  await userEvent.click(screen.getByRole('button', { name: 'Agregar' }));
+  const dialog = screen.getByRole('dialog', { name: 'Registrar Gasto' });
+  const close = screen.getByRole('button', { name: 'Cerrar modal de gasto' });
+  expect(close).toBeDisabled();
+  expect(fireEvent(dialog, new Event('cancel', { cancelable: true }))).toBe(false);
+  fireEvent.pointerDown(dialog);
+  fireEvent.click(dialog);
+  expect(onClose).not.toHaveBeenCalled();
+
+  await act(async () => { finish(new Response('{}', { status: 201 })); });
+  await userEvent.click(close);
+  expect(onClose).toHaveBeenCalledOnce();
+});
 
 it('records a categorized expense on the current register', async () => {
   let recorded = false;

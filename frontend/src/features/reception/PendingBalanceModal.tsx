@@ -1,6 +1,7 @@
 import { formatMoney } from '@/shared/formatters/money';
-import { useEffect } from 'react';
+import { useContext, useEffect, useId } from 'react';
 import { Button, Notice, Panel } from '../../shared/ui';
+import { ReceptionDialog, ReceptionDialogContext } from './ReceptionDialog';
 
 export interface PendingBalanceModalProps {
   isOpen: boolean;
@@ -23,8 +24,11 @@ export function PendingBalanceModal({
   memberName,
   disabled = false,
 }: PendingBalanceModalProps) {
+  const inNativeStack = useContext(ReceptionDialogContext);
+  const titleId = useId();
+
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || inNativeStack) return;
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === 'Escape') {
         onClose();
@@ -32,23 +36,22 @@ export function PendingBalanceModal({
     }
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+  }, [inNativeStack, isOpen, onClose]);
 
   if (!isOpen) return null;
 
-  return (
-    <div className="modal-backdrop" onClick={onClose} role="presentation">
+  const card = (
       <div
         className="modal-card"
         style={{ maxWidth: '480px', width: '92vw' }}
         onClick={e => e.stopPropagation()}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="pending-modal-title"
+        role={inNativeStack ? undefined : 'dialog'}
+        aria-modal={inNativeStack ? undefined : true}
+        aria-labelledby={inNativeStack ? undefined : titleId}
       >
         <Panel>
           <div className="modal-header">
-            <h2 id="pending-modal-title" style={{ margin: 0, fontSize: '18px' }}>
+            <h2 id={titleId} style={{ margin: 0, fontSize: '18px' }}>
               Confirmar saldo pendiente
             </h2>
             <button
@@ -109,12 +112,15 @@ export function PendingBalanceModal({
             >
               Confirmar y asignar pendiente
             </Button>
-            <Button variant="secondary" onClick={onClose}>
+            <Button data-initial-focus variant="secondary" onClick={onClose}>
               Cancelar
             </Button>
           </div>
         </Panel>
       </div>
-    </div>
   );
+
+  return inNativeStack
+    ? <ReceptionDialog labelledBy={titleId} onClose={onClose}>{card}</ReceptionDialog>
+    : <div className="modal-backdrop" onClick={onClose} role="presentation">{card}</div>;
 }

@@ -1,14 +1,16 @@
 import { formatMoney, parseMoney } from '@/shared/formatters/money';
 import { memberStatus } from '@/domain/membership';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import type { PaymentMethod, SupplementProduct } from '../../domain/models';
 import { useDemo } from '../../demo/DemoProvider';
 import { quoteSupplementCart, registerSupplementCart } from '../../demo/supplementOperations';
 import { Button, Notice } from '../../shared/ui';
+import { isComposing } from '../../shared/isComposing';
 import AnimatedList from '../catalog/react-bits/AnimatedList';
 import SwipeToast from '../catalog/react-bits/SwipeToast';
 import { CurrentPurchaseCard, type CheckoutPaymentBreakdown } from './CurrentPurchaseCard';
 import { ProductCard } from './ProductCard';
+import { ReceptionDialog } from './ReceptionDialog';
 import type { StockItem } from '../../api/inventoryApi';
 
 export interface SuplementosModalProps {
@@ -18,18 +20,19 @@ export interface SuplementosModalProps {
 }
 
 export function SuplementosModal(props: SuplementosModalProps) {
+  const liveTitleId = useId();
   if (!props.isOpen) return null;
   if (!props.live) return <DemoSuplementosModal {...props} />;
   const { stock, quantities, disabled, onQuantityChange, checkout } = props.live;
   const supplements = stock.filter(item => item.unit === 'scoop' && item.is_active && item.initialized);
-  return <div className="staff-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="live-supplements-title" onClick={event => { if (event.target === event.currentTarget && !disabled) props.onClose(); }}>
+  return <ReceptionDialog labelledBy={liveTitleId} onClose={props.onClose} dismissible={!disabled}>
     <div className="staff-modal-card suplementos-modal-card">
-      <div className="guantes-modal-header"><div><h2 id="live-supplements-title">Suplementos</h2><p className="muted">Venta por porción</p></div><button type="button" aria-label="Cerrar modal de suplementos" disabled={disabled} onClick={props.onClose}>✕</button></div>
+      <div className="guantes-modal-header"><div><h2 id={liveTitleId} tabIndex={-1} data-initial-focus={disabled || undefined}>Suplementos</h2><p className="muted">Venta por porción</p></div><button type="button" data-initial-focus={!disabled || undefined} aria-label="Cerrar modal de suplementos" disabled={disabled} onClick={props.onClose}>✕</button></div>
       <div className="guantes-modal-body"><div className="suplementos-grid-container" role="group" aria-label="Catálogo de suplementos">
         {supplements.length ? supplements.map(item => <div key={item.product_id}><ProductCard product={{ id: item.product_id, name: item.name, priceMinor: item.price_minor }} stock={item.quantity ?? 0} quantity={quantities[item.product_id] ?? 0} disabled={disabled} onQuantityChange={quantity => onQuantityChange(item.product_id, quantity)} /><p>~{item.quantity ?? 0} scoops disponibles</p></div>) : <p>No hay suplementos disponibles.</p>}
       </div>{checkout}</div>
     </div>
-  </div>;
+  </ReceptionDialog>;
 }
 
 function TrashIcon() {
@@ -371,6 +374,7 @@ function DemoSuplementosModal({ isOpen, onClose }: SuplementosModalProps) {
                               }
                             } else if (e.key === 'Enter') {
                               e.preventDefault();
+                              if (isComposing(e.nativeEvent)) return;
                               if (selectedMemberIndex >= 0 && selectedMemberIndex < flatActiveMembers.length) {
                                 handleAssignMember(flatActiveMembers[selectedMemberIndex].id);
                               }

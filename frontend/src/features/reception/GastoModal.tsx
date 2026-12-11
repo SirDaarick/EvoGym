@@ -1,6 +1,6 @@
 import { formatMoney, parseMoney } from '@/shared/formatters/money';
 import { EXPENSE_CATEGORIES } from '@/domain/expenses';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import type { ExpenseRecord } from '../../domain/models';
 import { useDemo } from '../../demo/DemoProvider';
 import { registerExpense } from '../../demo/expenseOperations';
@@ -9,6 +9,7 @@ import SwipeToast from '../catalog/react-bits/SwipeToast';
 import { createBusinessExpense, createShiftExpense, listShiftExpenses, requestEvidenceUpload, uploadEvidence, voidExpense, ExpenseApiError, type ExpenseCategory, type ExpenseDTO, type ExpenseInput, type ExpenseMethod } from '../../api/expensesApi';
 import type { ApiRequest } from '../../api/shiftsApi';
 import { compressToWebp } from '../../shared/compressToWebp';
+import { ReceptionDialog } from './ReceptionDialog';
 
 export interface GastoModalProps {
   isOpen: boolean;
@@ -34,6 +35,8 @@ export function GastoModal({ isOpen, onClose, apiRequest, registerId, branchId, 
   const [voidReason, setVoidReason] = useState('');
   const [voidReasonError, setVoidReasonError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const titleId = useId();
+  const voidTitleId = useId();
   const pendingKey = useRef<string | null>(null);
   const pendingBody = useRef<ExpenseInput | null>(null);
   const pendingDraft = useRef<string | null>(null);
@@ -51,17 +54,6 @@ export function GastoModal({ isOpen, onClose, apiRequest, registerId, branchId, 
     description: string;
     type: 'success' | 'error' | 'warning';
   } | null>(null);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') {
-        onClose();
-      }
-    }
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
 
   useEffect(() => {
     if (isOpen && !pendingKey.current) {
@@ -200,27 +192,39 @@ export function GastoModal({ isOpen, onClose, apiRequest, registerId, branchId, 
     }
   }
 
+  const toastContent = toast && (
+    <div className="reception-toast-wrapper">
+      <SwipeToast
+        open={toast.open}
+        title={toast.title}
+        description={toast.description}
+        duration={3200}
+        fuse={toast.type === 'error' ? 'none' : 'bottom'}
+        tone={toast.type === 'error' ? 'error' : 'default'}
+        closeButton
+        closeLabel="Cerrar notificación"
+        background="var(--color-surface)"
+        color="var(--color-ink)"
+        fuseColor={toast.type === 'error' ? 'var(--catalog-field-error, #A32222)' : 'var(--color-primary)'}
+        onClose={() => setToast(null)}
+      />
+    </div>
+  );
+
   return (
-    <div
-      className="staff-modal-overlay"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="gasto-modal-title"
-      onClick={e => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
+    <ReceptionDialog labelledBy={titleId} onClose={onClose} dismissible={!submitting}>
       <div className="staff-modal-card op-flow-modal-card">
         {/* Header */}
         <div className="guantes-modal-header">
           <div className="guantes-modal-title-group">
-            <h2 id="gasto-modal-title">Registrar Gasto</h2>
+            <h2 id={titleId}>Registrar Gasto</h2>
             <p className="muted">Salidas de efectivo imprevistas o compras directas de caja durante el turno</p>
           </div>
           <button
             type="button"
             className="guantes-close-btn"
             aria-label="Cerrar modal de gasto"
+            disabled={submitting}
             onClick={onClose}
           >
             ✕
@@ -232,6 +236,7 @@ export function GastoModal({ isOpen, onClose, apiRequest, registerId, branchId, 
           <div className="op-flow-inputs-row">
             <FormField label="Concepto *" id="gasto-concept-input" error={errors.concept} style={{ flex: 2 }}>
               <input
+                data-initial-focus
                 type="text"
                 placeholder="Ej. Garrafón de agua, insumos de limpieza"
                 value={concept}
@@ -337,8 +342,8 @@ export function GastoModal({ isOpen, onClose, apiRequest, registerId, branchId, 
         </div>}
       </div>
 
-      {voidTarget && <div className="staff-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="void-expense-title">
-        <div className="staff-modal-card"><h2 id="void-expense-title">Anular gasto</h2>
+      {voidTarget && <ReceptionDialog labelledBy={voidTitleId} onClose={() => setVoidTarget(null)} dismissOnBackdrop={false}>
+        <div className="staff-modal-card"><h2 id={voidTitleId}>Anular gasto</h2>
           <p>{voidTarget.concept} · {formatMoney(voidTarget.amount_minor)} MXN</p>
           <form noValidate onSubmit={async event => {
             event.preventDefault();
@@ -350,33 +355,11 @@ export function GastoModal({ isOpen, onClose, apiRequest, registerId, branchId, 
               setLiveExpenses((await listShiftExpenses(apiRequest, registerId)).items);
             } catch (error) { setToast({ open: true, title: 'Error al anular', description: error instanceof Error ? error.message : 'No se pudo anular el gasto.', type: 'error' }); }
           }}><FormField label="Motivo *" id="void-expense-reason" error={voidReasonError}><textarea required value={voidReason} onChange={event => { setVoidReason(event.target.value); setVoidReasonError(''); }} /></FormField>
-            <Button type="submit">Confirmar anulación</Button><Button variant="secondary" onClick={() => setVoidTarget(null)}>Cancelar</Button>
+            <Button type="submit">Confirmar anulación</Button><Button data-initial-focus variant="secondary" onClick={() => setVoidTarget(null)}>Cancelar</Button>
           </form></div>
-      </div>}
-
-      {/* SwipeToast interactive notification */}
-      {toast && (
-        <div className="reception-toast-wrapper">
-          <SwipeToast
-            open={toast.open}
-            title={toast.title}
-            description={toast.description}
-            duration={3200}
-            fuse={toast.type === 'error' ? 'none' : 'bottom'}
-            tone={toast.type === 'error' ? 'error' : 'default'}
-            closeButton
-            closeLabel="Cerrar notificación"
-            background="var(--color-surface)"
-            color="var(--color-ink)"
-            fuseColor={
-              toast.type === 'error'
-                ? 'var(--catalog-field-error, #A32222)'
-                : 'var(--color-primary)'
-            }
-            onClose={() => setToast(null)}
-          />
-        </div>
-      )}
-    </div>
+        {toastContent}
+      </ReceptionDialog>}
+      {!voidTarget && toastContent}
+    </ReceptionDialog>
   );
 }
