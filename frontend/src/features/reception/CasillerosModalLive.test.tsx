@@ -1,11 +1,19 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CasillerosModal } from './CasillerosModal';
 
 describe('CasillerosModal live API integration', () => {
   const branchId = 'branch-001';
   const registerId = 'reg-001';
+
+  afterEach(() => { vi.useRealTimers(); });
+
+  function useActiveRentalDate() {
+    // The active rental fixtures expire on November 30; keep user-event timers real.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-15T18:00:00Z'));
+  }
 
   it('renders live lockers from backend', async () => {
     const mockAssets = {
@@ -133,6 +141,7 @@ describe('CasillerosModal live API integration', () => {
   });
 
   it('renews locker and releases locker via live API', async () => {
+    useActiveRentalDate();
     const mockAssets = {
       items: [
         {
@@ -214,6 +223,7 @@ describe('CasillerosModal live API integration', () => {
   });
 
   it('opens cancellation dialog with preview and confirms cancellation', async () => {
+    useActiveRentalDate();
     const mockAssets = {
       items: [
         {
