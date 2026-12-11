@@ -63,7 +63,8 @@ export function LiveGimiChatPane({ apiRequest }: { apiRequest: AuthenticatedRequ
 
   const scrollToBottom = useCallback(() => {
     if (typeof messagesEndRef.current?.scrollIntoView === 'function') {
-      messagesEndRef.current.scrollIntoView({ behavior: 'smooth' });
+      const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      messagesEndRef.current.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth' });
     }
   }, []);
 
@@ -198,7 +199,7 @@ export function LiveGimiChatPane({ apiRequest }: { apiRequest: AuthenticatedRequ
           <div>
             <h3 className="text-base font-bold text-ink">Gimi Operativo & Financiero</h3>
             <div className="flex items-center gap-2 text-xs text-muted">
-              <span className="inline-block w-2 h-2 rounded-full bg-success animate-pulse" />
+              <span className="inline-block w-2 h-2 rounded-full bg-success motion-safe:animate-pulse" />
               <span>Asistente en vivo</span>
             </div>
           </div>

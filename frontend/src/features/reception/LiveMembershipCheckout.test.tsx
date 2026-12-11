@@ -68,6 +68,29 @@ beforeEach(() => {
 });
 
 describe('LiveMembershipCheckout', () => {
+  it('uses the explicit checkout theme even on an operating system in dark mode', async () => {
+    const root = document.documentElement;
+    const previousTheme = root.getAttribute('data-theme');
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(prefers-color-scheme: dark)' }));
+    root.dataset.theme = 'light';
+    try {
+      render(<LiveMembershipCheckout member={member} initialOperation="debt_payment" onClose={vi.fn()} />);
+      const list = (await screen.findByRole('listbox')).closest<HTMLElement>('.animated-list')!;
+      const frame = () => list.style.getPropertyValue('--al-frame');
+      expect(frame()).toBe('var(--color-surface, #FCFCFC)');
+
+      root.dataset.theme = 'dark';
+      await waitFor(() => expect(frame()).toBe('var(--color-surface, #202020)'));
+
+      root.dataset.theme = 'light';
+      await waitFor(() => expect(frame()).toBe('var(--color-surface, #FCFCFC)'));
+    } finally {
+      if (previousTheme === null) root.removeAttribute('data-theme');
+      else root.setAttribute('data-theme', previousTheme);
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('submits cash against live identifiers and does not claim membership activation when period is null', async () => {
     render(<LiveMembershipCheckout member={member} onClose={vi.fn()} />);
     fireEvent.change(await screen.findByLabelText('Plan de membresía'), { target: { value: plan.id } });

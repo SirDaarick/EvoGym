@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router';
 import { homePath } from '../../app/navigation';
+import { selectTheme } from '../../shared/theme';
 import { Button, Field, Panel } from '../../shared/ui';
 import { PwaInstallPrompt } from '../../shared/PwaInstallPrompt';
 import SwipeToast from '../catalog/react-bits/SwipeToast';
@@ -38,7 +39,7 @@ export function Login() {
   function toggleTheme() {
     const next = !dark;
     setDark(next);
-    document.documentElement.dataset.theme = next ? 'dark' : 'light';
+    selectTheme(next ? 'dark' : 'light');
   }
 
   // Header Time & Date

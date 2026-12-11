@@ -21,6 +21,7 @@ import { depositMemberCredit } from '../../api/memberCreditApi';
 import { getMember } from '../../api/membersApi';
 import { getMemberReceivables, recordRentalRepayment, type MemberReceivableItem } from '../../api/rentalsApi';
 import { browserRequest } from '../../api/http';
+import { useIsDarkMode } from '../../shared/theme';
 import { Button, Notice } from '../../shared/ui';
 import AnimatedList, { type AnimatedListEntry } from '../catalog/react-bits/AnimatedList';
 import { CurrentPurchaseCard } from './CurrentPurchaseCard';
@@ -211,20 +212,7 @@ export function LiveMembershipCheckout({
     }
   }
 
-  // Theme observer for AnimatedList
-  const [dark, setDark] = useState(() => {
-    if (typeof document === 'undefined') return false;
-    return document.documentElement.dataset.theme === 'dark' || (window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false);
-  });
-
-  useEffect(() => {
-    function syncTheme() {
-      setDark(document.documentElement.dataset.theme === 'dark' || (window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false));
-    }
-    const observer = new MutationObserver(syncTheme);
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-    return () => observer.disconnect();
-  }, []);
+  const dark = useIsDarkMode();
 
   // Handle escape key
   useEffect(() => {

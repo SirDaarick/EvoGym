@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { selectTheme } from '../../shared/theme';
 import { Button } from '../../shared/ui';
 
 export function ThemeControl() {
@@ -10,7 +11,7 @@ export function ThemeControl() {
   function toggleTheme() {
     const next = !dark;
     setDark(next);
-    document.documentElement.dataset.theme = next ? 'dark' : 'light';
+    selectTheme(next ? 'dark' : 'light');
   }
 
   return <Button variant="secondary" className="theme-toggle" aria-pressed={dark} onClick={toggleTheme}>

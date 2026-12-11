@@ -44,21 +44,32 @@
   overscroll-behavior: contain;
   border-radius: calc(var(--al-radius) + 6px);
   outline: none;
-  scrollbar-width: thin;
-  scrollbar-color: var(--al-thumb) transparent;
 }
 
-.animated-list__viewport::-webkit-scrollbar {
-  width: 6px;
-}
+@media not ((prefers-contrast: more) or (prefers-contrast: custom) or (forced-colors: active)) {
+  .animated-list__viewport:not(.animated-list__viewport--bare) {
+    scrollbar-width: thin;
+    scrollbar-color: var(--al-thumb) transparent;
+  }
 
-.animated-list__viewport::-webkit-scrollbar-track {
-  background: transparent;
-}
+  @supports not (scrollbar-color: auto) {
+    .animated-list__viewport:not(.animated-list__viewport--bare) {
+      scrollbar-width: auto;
+    }
 
-.animated-list__viewport::-webkit-scrollbar-thumb {
-  border-radius: 3px;
-  background: var(--al-thumb);
+    .animated-list__viewport:not(.animated-list__viewport--bare)::-webkit-scrollbar {
+      width: 6px;
+    }
+
+    .animated-list__viewport:not(.animated-list__viewport--bare)::-webkit-scrollbar-track {
+      background: transparent;
+    }
+
+    .animated-list__viewport:not(.animated-list__viewport--bare)::-webkit-scrollbar-thumb {
+      border-radius: 3px;
+      background: var(--al-thumb);
+    }
+  }
 }
 
 .animated-list__viewport--bare {

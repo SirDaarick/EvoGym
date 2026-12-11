@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode, type TouchEvent } from 'react';
 import { Link, NavLink, useLocation } from 'react-router';
+import { selectTheme } from '../shared/theme';
 import { Button } from '../shared/ui';
 import logo from '../assets/evogym-logo-128.webp';
 
@@ -134,7 +135,7 @@ export function ApplicationShell({ items, brandTo = '/', caption = 'Acceso verif
   function toggleTheme() {
     const next = !dark;
     setDark(next);
-    document.documentElement.dataset.theme = next ? 'dark' : 'light';
+    selectTheme(next ? 'dark' : 'light');
   }
 
   function startTouch(event: TouchEvent<HTMLDivElement>) {

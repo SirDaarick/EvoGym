@@ -1,5 +1,18 @@
 import { useEffect, useState } from 'react';
 
+export function selectTheme(theme: 'light' | 'dark') {
+  document.documentElement.dataset.theme = theme;
+  const chrome = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+  if (chrome?.dataset[theme]) chrome.content = chrome.dataset[theme];
+  const scheme = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]');
+  if (scheme) scheme.content = theme;
+
+  try {
+    // Keep the key in sync with the pre-paint bootstrap in index.html.
+    window.localStorage.setItem('evogym:theme:v1', theme);
+  } catch { /* The selection still applies when storage is unavailable. */ }
+}
+
 export function useIsDarkMode(): boolean {
   const [dark, setDark] = useState(() => {
     if (typeof document === 'undefined') return false;

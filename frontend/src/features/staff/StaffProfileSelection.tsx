@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { selectTheme } from '../../shared/theme';
 import { Button, Panel } from '../../shared/ui';
 import { PwaInstallPrompt } from '../../shared/PwaInstallPrompt';
 import logo from '../../assets/evogym-logo-128.webp';
@@ -260,7 +261,7 @@ export function LegacyDemoStaffProfileSelection() {
   function toggleTheme() {
     const next = !dark;
     setDark(next);
-    document.documentElement.dataset.theme = next ? 'dark' : 'light';
+    selectTheme(next ? 'dark' : 'light');
   }
 
   // Header Time & Shift

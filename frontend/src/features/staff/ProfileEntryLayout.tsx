@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import { selectTheme } from '../../shared/theme';
 import { Button, Panel } from '../../shared/ui';
 import { PwaInstallPrompt } from '../../shared/PwaInstallPrompt';
 import logo from '../../assets/evogym-logo-128.webp';
@@ -37,7 +38,7 @@ export function ProfileEntryLayout({ children }: { children: ReactNode }) {
   function toggleTheme() {
     const next = !dark;
     setDark(next);
-    document.documentElement.dataset.theme = next ? 'dark' : 'light';
+    selectTheme(next ? 'dark' : 'light');
   }
 
   return <div className="staff-selection-page">
