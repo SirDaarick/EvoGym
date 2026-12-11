@@ -29,6 +29,7 @@ import {
   SkeletonTable,
 } from '../../shared/ui';
 import { StatTile } from '../../shared/StatTile';
+import { AdminTotpCard } from './AdminTotpCard';
 import './OwnerManagementPage.css';
 
 type Request = (path: string, init?: RequestInit) => Promise<Response>;
@@ -542,6 +543,8 @@ export function OwnerManagementPage({ request }: { request: Request }) {
               detail={`${choices.branches.length} ${choices.branches.length === 1 ? 'sucursal' : 'sucursales'}`}
             />
           </div>
+
+          <AdminTotpCard request={request} />
 
           <div className="owner-mgmt-workspace">
             <Panel className="owner-staff-panel">

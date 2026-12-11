@@ -9,7 +9,7 @@ from uuid import UUID
 
 from app.auth.admin import (
     AdminLoginPending, approve_admin_login, authenticate_admin, logout_admin_session, poll_admin_login_approval,
-    refresh_admin_session,
+    refresh_admin_session, verify_admin_login_totp,
 )
 from app.auth.authorization import AuthorizationDenied
 from app.auth.recovery import complete_recovery, start_recovery
@@ -91,6 +91,25 @@ def poll_approval(factory, settings, delivery, approval_id: UUID, poll_token: st
         settings.admin_token_signing_secret.get_secret_value(), UUID(request_id()), delivery=delivery)
     if result is None:
         raise HttpStatusError(400)
+    return result
+
+
+def verify_totp_approval(factory, settings, delivery, approval_id: UUID, poll_token: str, code: str):
+    """Verify TOTP or backup code for a pending login approval; 401 on invalid/locked/expired."""
+    _require_signing(settings)
+    result = verify_admin_login_totp(
+        factory,
+        approval_id,
+        poll_token,
+        code,
+        settings.admin_token_signing_secret.get_secret_value(),
+        UUID(request_id()),
+        lockout_attempts=settings.admin_lockout_attempts,
+        lockout_seconds=settings.admin_lockout_seconds,
+        delivery=delivery,
+    )
+    if result is None:
+        raise HttpStatusError(401)
     return result
 
 

@@ -15,8 +15,9 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.auth.authorization import AuthorizationDenied
 from app.auth.passwords import burn_password_verification, verify_admin_password
+from app.auth.totp import decrypt_secret, hash_backup_code, verify_totp_code
 from app.db.models import (
-    AdminAuthEvent, AdminLoginApproval, AdminPasswordCredential, AdminTrustedDevice,
+    AdminAuthEvent, AdminLoginApproval, AdminPasswordCredential, AdminTotpBackupCode, AdminTrustedDevice,
     RoleGrant, StaffSession, StaffUser,
 )
 
@@ -44,6 +45,7 @@ class AdminSessionToken:
 class AdminLoginPending:
     approval_id: UUID
     poll_token: str = field(repr=False)
+    method: str = "email"
 
 
 def utc_now() -> datetime:
@@ -211,7 +213,13 @@ def authenticate_admin(session_factory: sessionmaker[Session], login_identifier:
                 if replaced:
                     notice(credential.recovery_email, category)
             else:
-                if credential.recovery_email_verified_at is None or delivery is None or not callable(getattr(delivery, "enqueue_admin_device_approval", None)) or not approval_base_url:
+                totp_enabled = credential.totp_enabled_at is not None and credential.totp_secret_encrypted is not None
+                if not totp_enabled and (
+                    credential.recovery_email_verified_at is None
+                    or delivery is None
+                    or not callable(getattr(delivery, "enqueue_admin_device_approval", None))
+                    or not approval_base_url
+                ):
                     return None
                 session.execute(update(AdminLoginApproval).where(
                     AdminLoginApproval.staff_id == staff.id,
@@ -227,10 +235,13 @@ def authenticate_admin(session_factory: sessionmaker[Session], login_identifier:
                 session.flush()
                 session.add(AdminAuthEvent(actor_id=staff.id, subject_staff_id=staff.id,
                     action="admin_device_approval_requested", request_id=request_id, occurred_at=now))
-                result = AdminLoginPending(attempt.id, poll_raw)
-                parts = urlsplit(approval_base_url)
-                link = urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode({"approval_token": approval_raw}), ""))
-                pending_delivery = (credential.recovery_email, link, attempt.id)
+                if totp_enabled:
+                    result = AdminLoginPending(attempt.id, poll_raw, method="totp")
+                else:
+                    result = AdminLoginPending(attempt.id, poll_raw, method="email")
+                    parts = urlsplit(approval_base_url)
+                    link = urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode({"approval_token": approval_raw}), ""))
+                    pending_delivery = (credential.recovery_email, link, attempt.id)
     if pending_delivery is not None:
         try:
             delivery.enqueue_admin_device_approval(pending_delivery[0], pending_delivery[1])
@@ -316,6 +327,123 @@ def poll_admin_login_approval(session_factory: sessionmaker[Session], approval_i
             notice(credential.recovery_email, attempt.category)
     return AdminSessionToken(result.staff_id, result.session_id, result.token, result.refresh_token,
                              raw_cookie, result.category, result.expires_at)
+
+
+def verify_admin_login_totp(
+    session_factory: sessionmaker[Session],
+    approval_id: UUID,
+    poll_token: str,
+    code: str,
+    signing_secret: str,
+    request_id: UUID,
+    *,
+    lockout_attempts: int = 5,
+    lockout_seconds: int = 900,
+    delivery=None,
+    clock=utc_now,
+) -> AdminSessionToken | None:
+    if not isinstance(poll_token, str) or len(poll_token) != 43 or any(c not in _TOKEN_CHARS for c in poll_token):
+        return None
+    if not isinstance(code, str) or not code.strip():
+        return None
+    now = _utc(clock())
+    with session_factory.begin() as session:
+        probe = session.scalar(select(AdminLoginApproval).where(AdminLoginApproval.id == approval_id))
+        if probe is None:
+            return None
+        staff = session.scalar(select(StaffUser).where(StaffUser.id == probe.staff_id)
+                               .execution_options(populate_existing=True).with_for_update())
+        credential = session.scalar(select(AdminPasswordCredential).where(AdminPasswordCredential.staff_id == probe.staff_id)
+                                    .execution_options(populate_existing=True).with_for_update())
+        grants = session.scalars(select(RoleGrant).where(RoleGrant.staff_id == probe.staff_id)
+                                 .execution_options(populate_existing=True).with_for_update()).all()
+        active_rows = _lock_active_admin_sessions(session, probe.staff_id, probe.category, now)
+        attempt = session.scalar(select(AdminLoginApproval).where(AdminLoginApproval.id == approval_id)
+                                 .execution_options(populate_existing=True).with_for_update())
+        if (attempt is None or attempt.staff_id != probe.staff_id or attempt.category != probe.category
+                or not hmac.compare_digest(attempt.poll_token_digest, _token_digest(poll_token))
+                or attempt.consumed_at is not None or attempt.revoked_at is not None
+                or now >= _utc(attempt.expires_at)):
+            return None
+        if staff is None or not staff.is_active or credential is None or not any(
+            grant.is_active and grant.role == "admin" and grant.scope_kind == "organization" and grant.branch_id is None
+            for grant in grants
+        ):
+            attempt.revoked_at = now
+            return None
+        if credential.totp_enabled_at is None or credential.totp_secret_encrypted is None:
+            return None
+        locked = credential.locked_until is not None and now < _utc(credential.locked_until)
+        if locked:
+            return None
+        if credential.locked_until is not None and now >= _utc(credential.locked_until):
+            credential.failed_attempts = 0
+            credential.locked_until = None
+
+        try:
+            secret = decrypt_secret(credential.totp_secret_encrypted, signing_secret)
+        except ValueError:
+            return None
+
+        verified = False
+        matched_step = verify_totp_code(
+            secret, code, now=now, last_used_step=credential.totp_last_used_step,
+        )
+        if matched_step is not None:
+            credential.totp_last_used_step = matched_step
+            verified = True
+        else:
+            backup_digest = hash_backup_code(code)
+            if backup_digest is not None:
+                backup = session.scalar(
+                    select(AdminTotpBackupCode)
+                    .where(
+                        AdminTotpBackupCode.staff_id == staff.id,
+                        AdminTotpBackupCode.code_digest == backup_digest,
+                        AdminTotpBackupCode.used_at.is_(None),
+                    )
+                    .with_for_update()
+                )
+                if backup is not None:
+                    backup.used_at = now
+                    verified = True
+
+        if not verified:
+            credential.failed_attempts = min(credential.failed_attempts + 1, lockout_attempts)
+            if credential.failed_attempts >= lockout_attempts:
+                credential.failed_attempts = lockout_attempts
+                credential.locked_until = now + timedelta(seconds=lockout_seconds)
+            return None
+
+        credential.failed_attempts = 0
+        credential.locked_until = None
+        raw_cookie = secrets.token_urlsafe(32)
+        device = AdminTrustedDevice(
+            staff_id=staff.id,
+            category=attempt.category,
+            cookie_digest=_token_digest(raw_cookie),
+            created_at=now,
+            last_used_at=now,
+        )
+        session.add(device)
+        session.flush()
+        attempt.approved_at = now
+        attempt.consumed_at = now
+        session.add(AdminAuthEvent(
+            actor_id=staff.id,
+            subject_staff_id=staff.id,
+            action="admin_device_approved",
+            request_id=request_id,
+            occurred_at=now,
+        ))
+        result, replaced = _new_session(session, staff.id, device, active_rows, signing_secret, now, request_id)
+        notice = getattr(delivery, "enqueue_admin_security_notice", None)
+        if replaced and callable(notice):
+            notice(credential.recovery_email, attempt.category)
+    return AdminSessionToken(
+        result.staff_id, result.session_id, result.token, result.refresh_token,
+        raw_cookie, result.category, result.expires_at,
+    )
 
 
 def refresh_admin_session(session_factory: sessionmaker[Session], raw: str, signing_secret: str,

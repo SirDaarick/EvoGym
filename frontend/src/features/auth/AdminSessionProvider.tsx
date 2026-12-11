@@ -16,6 +16,8 @@ export interface AdminSessionContextValue {
   error: Error | null;
   signIn: (loginIdentifier: string, password: string, category?: AdminSessionCategory) => Promise<void>;
   pollApproval: () => Promise<void>;
+  verifyTotpApproval: (code: string) => Promise<void>;
+  cancelPendingApproval: () => void;
   logout: () => Promise<void>;
   request: (path: string, init?: RequestInit) => Promise<Response>;
 }
@@ -137,6 +139,26 @@ export function AdminSessionProvider({ client, children }: AdminSessionProviderP
     }
   }, [approval, client]);
 
+  const verifyTotpApproval = useCallback(async (code: string) => {
+    if (!approval) return;
+    const current = ++generation.current;
+    setError(null);
+    try {
+      const result = await client.verifyTotpApproval(approval.approvalId, approval.pollToken, code);
+      if (generation.current !== current) return;
+      setApproval(null);
+      setError(null);
+      setExpiresAt(result.expiresAt);
+      setStatus('authenticated');
+    } catch (reason) {
+      if (generation.current !== current) return;
+      const failure = reason instanceof Error ? reason : new Error('El código de verificación no es válido.');
+      setError(failure);
+      setStatus('pendingapproval');
+      throw failure;
+    }
+  }, [approval, client]);
+
   const clearLocalSession = useCallback(() => {
     generation.current += 1;
     clearTimer();
@@ -180,8 +202,11 @@ export function AdminSessionProvider({ client, children }: AdminSessionProviderP
       throw reason;
     }
   }, [client, clearLocalSession]);
-  const value = useMemo(() => ({ status, approval, expiresAt, error, signIn, pollApproval, logout, request }),
-    [status, approval, expiresAt, error, signIn, pollApproval, logout, request]);
+  const value = useMemo(() => ({
+    status, approval, expiresAt, error, signIn, pollApproval, verifyTotpApproval,
+    cancelPendingApproval: clearLocalSession, logout, request,
+  }),
+    [status, approval, expiresAt, error, signIn, pollApproval, verifyTotpApproval, clearLocalSession, logout, request]);
 
   return <AdminSessionContext.Provider value={value}>{children}</AdminSessionContext.Provider>;
 }

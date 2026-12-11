@@ -36,6 +36,25 @@ describe('AdminAuthClient', () => {
     expect(fetchImpl.mock.calls[0][1]?.body).toBe(JSON.stringify({ login_identifier: 'admin@example.test', password: 'password', category: 'computer' }));
   });
 
+  it('supports TOTP device approval when login returns method totp', async () => {
+    const fetchImpl = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        status: 'approval_required',
+        approval_id: 'f06d8d1a-a651-4a3e-8c0e-800b79384145',
+        poll_token: 'p'.repeat(43),
+        method: 'totp',
+      }), { status: 202 }))
+      .mockResolvedValueOnce(session('access-totp', expiry, 200));
+    const api = client(fetchImpl);
+
+    const pending = await api.login('owner@example.test', 'password', 'computer');
+    expect(pending).toMatchObject({ kind: 'pending', method: 'totp' });
+    if (pending.kind !== 'pending') throw new Error('Expected pending');
+    const auth = await api.verifyTotpApproval(pending.approvalId, pending.pollToken, '123456');
+    expect(auth).toMatchObject({ kind: 'authenticated', accessToken: 'access-totp' });
+    expect(fetchImpl.mock.calls[1][0]).toBe(`${origin}/api/v1/auth/devices/approval/${pending.approvalId}/totp`);
+  });
+
   it('single-flights refresh, credentials requests, retries old-token safe reads once, and never replays writes', async () => {
     let release!: (response: Response) => void;
     const delayedRefresh = new Promise<Response>(resolve => { release = resolve; });

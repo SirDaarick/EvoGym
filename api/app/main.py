@@ -19,6 +19,7 @@ from app.observability.request_id import RequestIdMiddleware
 from app.observability.security import OperationalSecurityLogStore
 from app.db.session import create_session_factory
 from app.api.admin_auth import router as admin_auth_router
+from app.api.admin_totp import router as admin_totp_router
 from app.api.staff_credentials import router as staff_credentials_router
 from app.api.reception_auth import router as reception_auth_router
 from app.api.admin_sessions import router as admin_sessions_router
@@ -340,6 +341,7 @@ def create_app(settings: Settings | None = None, *, recovery_delivery=None) -> F
     install_safe_logging(logging.getLogger("evogym.api"))
     application.include_router(build_health_router(readiness_probe))
     application.include_router(admin_auth_router)
+    application.include_router(admin_totp_router)
     application.include_router(staff_credentials_router)
     application.include_router(reception_auth_router)
     application.include_router(admin_sessions_router)

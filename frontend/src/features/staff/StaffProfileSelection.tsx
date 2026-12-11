@@ -29,6 +29,8 @@ export function StaffProfileSelection() {
   const access = useProductAccess();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [totpCode, setTotpCode] = useState('');
+  const [totpError, setTotpError] = useState('');
   const [pairingCode, setPairingCode] = useState('');
   const [showPairing, setShowPairing] = useState(false);
   const [pairStatus, setPairStatus] = useState<CodeSlotsStatus>('idle');
@@ -47,20 +49,20 @@ export function StaffProfileSelection() {
   const flowEpoch = useRef(0);
   const [toast, setToast] = useState<{ open: boolean; type: 'success' | 'error'; title: string; description: string } | null>(null);
 
-  useEffect(() => { setPassword(''); }, [admin.status]);
+  useEffect(() => { setPassword(''); setTotpCode(''); setTotpError(''); }, [admin.status]);
   const identitySnapshot = JSON.stringify(access.identities);
   useEffect(() => { flowEpoch.current += 1; setPin(''); setSetupPin(''); setConfirmSetupPin(''); setTemporaryPin(''); setSetupRequired(false); setChangedButNotEntered(false); setPinStatus('idle'); setBranch(null); setActiveIdentity(null); setActiveBranches([]); }, [identitySnapshot, access.currentIdentityId]);
 
   const adminIdentity = access.identities.find(identity => identity.kind === 'admin' && identity.id === access.currentIdentityId);
 
   useEffect(() => {
-    if (admin.status === 'pendingapproval') {
+    if (admin.status === 'pendingapproval' && admin.approval?.method !== 'totp') {
       const pollTimer = window.setTimeout(() => {
         void admin.pollApproval();
       }, 1000);
       return () => window.clearTimeout(pollTimer);
     }
-  }, [admin.status, admin.pollApproval]);
+  }, [admin.status, admin.approval?.method, admin.pollApproval]);
 
   function clearPinFlow() { flowEpoch.current += 1; setActiveIdentity(null); setActiveBranches([]); setBranch(null); setPin(''); setSetupPin(''); setConfirmSetupPin(''); setTemporaryPin(''); setSetupRequired(false); setChangedButNotEntered(false); setPinStatus('idle'); }
   function selectIdentity(identity: ProfileIdentityChoice) {
@@ -72,6 +74,15 @@ export function StaffProfileSelection() {
     if (identity.kind === 'unlinked') return;
     clearPinFlow(); setPinStatus('idle'); setActiveIdentity(identity); setActiveBranches(identity.branch_profiles);
     if (identity.branch_profiles.length === 1) setBranch(identity.branch_profiles[0]);
+  }
+
+  async function submitTotpApproval(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (inFlight.current || !totpCode.trim()) return;
+    inFlight.current = true; setSubmitting(true); setTotpError('');
+    try { await admin.verifyTotpApproval(totpCode); setTotpCode(''); }
+    catch { setTotpError('Código inválido o vencido. Revisa Google Authenticator o usa un código de respaldo.'); }
+    finally { setSubmitting(false); inFlight.current = false; }
   }
 
   async function submitAdmin(event: FormEvent<HTMLFormElement>) {
@@ -177,7 +188,18 @@ export function StaffProfileSelection() {
           <p className="muted">{access.principal ? `Sesión activa para ${currentName}.` : showAdminSignIn ? 'Accede con tu cuenta de administrador para continuar.' : 'Selecciona tu cuenta de personal para comenzar el turno u operaciones'}</p>
           {access.error && <p className="staff-pin-error" role="alert">{access.error}</p>}
           {admin.status === 'restoring' || access.loading ? <p role="status">Verificando acceso…</p> : null}
-          {admin.status === 'pendingapproval' && <section className="staff-access-panel" aria-label="Aprobación de dispositivo"><p role="status">Aprobando acceso de dispositivo en servidor…</p><Button variant="primary" disabled={submitting} onClick={() => void admin.pollApproval()}>Verificar aprobación</Button></section>}
+          {admin.status === 'pendingapproval' && admin.approval?.method === 'totp' && <form className="staff-access-panel" onSubmit={event => void submitTotpApproval(event)} aria-label="Verificación con Google Authenticator">
+            <h2>Verifica este dispositivo</h2>
+            <p className="muted">Ingresa el código de 6 dígitos de Google Authenticator (o un código de respaldo).</p>
+            <label className="staff-access-field">
+              <span>Código de verificación</span>
+              <input id="admin-totp-code" inputMode="numeric" autoComplete="one-time-code" placeholder="000000" value={totpCode} onChange={event => setTotpCode(event.target.value)} disabled={submitting} autoFocus />
+            </label>
+            {totpError && <p className="staff-pin-error" role="alert">{totpError}</p>}
+            <Button variant="primary" type="submit" disabled={submitting || totpCode.trim().length < 6}>{submitting ? 'Verificando…' : 'Verificar y entrar'}</Button>
+            <Button variant="secondary" type="button" disabled={submitting} onClick={() => { setTotpCode(''); setTotpError(''); admin.cancelPendingApproval(); }}>Cancelar</Button>
+          </form>}
+          {admin.status === 'pendingapproval' && admin.approval?.method !== 'totp' && <section className="staff-access-panel" aria-label="Aprobación de dispositivo"><p role="status">Aprobando acceso de dispositivo en servidor…</p><Button variant="primary" disabled={submitting} onClick={() => void admin.pollApproval()}>Verificar aprobación</Button></section>}
           {admin.status === 'error' && admin.error && <p className="staff-pin-error" role="alert">Error de autenticación: {admin.error.message}</p>}
           {showAdminSignIn && !access.principal && admin.status !== 'pendingapproval' && <form className="staff-access-panel" onSubmit={event => void submitAdmin(event)} aria-label="Admin sign in">
             <label className="staff-access-field"><span>Usuario Admin</span><input autoComplete="username" name="login_identifier" value={username} onChange={event => setUsername(event.target.value)} disabled={submitting} /></label>
