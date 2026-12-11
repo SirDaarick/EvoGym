@@ -151,7 +151,10 @@ export async function saveCatalogPlan(request: CatalogRequest, input: Omit<Plan,
     try {
       await call(request, `/api/v1/catalog/plans/${currentPlan.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: input.name, status: input.active ? 'active' : 'inactive' }) });
     } catch (error) {
-      if (changed) throw new Error(`Los términos se publicaron, pero no se pudo actualizar el nombre o estado. Reintentar no duplicará la versión. ${error instanceof Error ? error.message : ''}`);
+      if (changed) throw new Error(
+        `Los términos se publicaron, pero no se pudo actualizar el nombre o estado. Reintentar no duplicará la versión. ${error instanceof Error ? error.message : ''}`,
+        { cause: error },
+      );
       throw error;
     }
   }
