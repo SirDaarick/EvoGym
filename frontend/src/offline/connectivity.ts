@@ -78,7 +78,7 @@ class ConnectivityManager {
       const timeoutId = setTimeout(() => controller.abort(), 4000);
 
       try {
-        const status = await getSyncStatus(token);
+        const status = await getSyncStatus(token, undefined, controller.signal);
         clearTimeout(timeoutId);
 
         if (db && status.server_time) {

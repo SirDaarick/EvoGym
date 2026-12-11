@@ -196,10 +196,11 @@ export async function postBootstrap(
 export async function getSyncStatus(
   deviceToken: string,
   baseUrl = '/api/v1/sync',
+  signal?: AbortSignal,
 ): Promise<SyncStatusResponse> {
   return request<SyncStatusResponse>(
     `${baseUrl}/status`,
-    { method: 'GET' },
+    { method: 'GET', signal },
     deviceToken,
   );
 }

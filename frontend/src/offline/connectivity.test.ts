@@ -22,6 +22,31 @@ afterEach(async () => {
 });
 
 describe('connectivity detector and heartbeat', () => {
+  it('aborts a stalled status request at four seconds and permits recovery', async () => {
+    const db = open();
+    await db.open();
+    await db.device.put({ id: 'current', token: 'device-token-123' });
+    const fetchStatus = vi.spyOn(globalThis, 'fetch').mockImplementationOnce((_, init) =>
+      new Promise<Response>((_, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+      }),
+    ).mockResolvedValueOnce(Response.json({}));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const probe = connectivity.check(db);
+      await vi.waitFor(() => expect(fetchStatus).toHaveBeenCalled());
+      const signal = fetchStatus.mock.calls[0][1]?.signal;
+      expect(signal?.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(4000);
+      expect(signal?.aborted).toBe(true);
+      expect(await probe).toBe(false);
+      expect(connectivity.isOnline).toBe(false);
+      expect(await connectivity.check(db)).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('reports initial online status and notifies subscribers', () => {
     const states: boolean[] = [];
     const unsub = connectivity.subscribe(online => {
