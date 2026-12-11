@@ -165,9 +165,12 @@ function CatalogView({ plans, products, storageIssue, apiMode = false, loading =
           <button
             type="button"
             className="plan-sort-btn"
+            aria-description="Ordenable"
             onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
           >
-            Plan / visita {column.getIsSorted() === 'asc' ? '▲' : column.getIsSorted() === 'desc' ? '▼' : '↕'}
+            <span>
+              Plan / visita <span aria-hidden="true">{column.getIsSorted() === 'asc' ? '▲' : column.getIsSorted() === 'desc' ? '▼' : '↕'}</span>
+            </span>
           </button>
         ),
         cell: ({ row }) => (
@@ -183,9 +186,12 @@ function CatalogView({ plans, products, storageIssue, apiMode = false, loading =
           <button
             type="button"
             className="plan-sort-btn"
+            aria-description="Ordenable"
             onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
           >
-            Tipo {column.getIsSorted() === 'asc' ? '▲' : column.getIsSorted() === 'desc' ? '▼' : '↕'}
+            <span>
+              Tipo <span aria-hidden="true">{column.getIsSorted() === 'asc' ? '▲' : column.getIsSorted() === 'desc' ? '▼' : '↕'}</span>
+            </span>
           </button>
         ),
         cell: ({ row }) => (
@@ -200,9 +206,12 @@ function CatalogView({ plans, products, storageIssue, apiMode = false, loading =
           <button
             type="button"
             className="plan-sort-btn"
+            aria-description="Ordenable"
             onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
           >
-            Precio {column.getIsSorted() === 'asc' ? '▲' : column.getIsSorted() === 'desc' ? '▼' : '↕'}
+            <span>
+              Precio <span aria-hidden="true">{column.getIsSorted() === 'asc' ? '▲' : column.getIsSorted() === 'desc' ? '▼' : '↕'}</span>
+            </span>
           </button>
         ),
         cell: ({ row }) => (
@@ -418,13 +427,16 @@ function CatalogView({ plans, products, storageIssue, apiMode = false, loading =
             <thead>
               {table.getHeaderGroups().map(headerGroup => (
                 <tr key={headerGroup.id}>
-                  {headerGroup.headers.map(header => (
-                    <th key={header.id} scope="col">
-                      {header.isPlaceholder
-                        ? null
-                        : flexRender(header.column.columnDef.header, header.getContext())}
-                    </th>
-                  ))}
+                  {headerGroup.headers.map(header => {
+                    const direction = header.column.getIsSorted();
+                    return (
+                      <th key={header.id} scope="col" aria-sort={direction === 'asc' ? 'ascending' : direction === 'desc' ? 'descending' : undefined}>
+                        {header.isPlaceholder
+                          ? null
+                          : flexRender(header.column.columnDef.header, header.getContext())}
+                      </th>
+                    );
+                  })}
                 </tr>
               ))}
             </thead>

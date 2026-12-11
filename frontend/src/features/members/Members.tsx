@@ -1,6 +1,6 @@
 import { memberStatus, membershipRenewalStreak } from '@/domain/membership';
 import { openAttendance } from '@/domain/attendance';
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useId, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import {
   flexRender,
@@ -16,6 +16,7 @@ import { addMember } from '../../demo/operations';
 import { Badge, Button, EmptyState, Field, Notice, PageHeader, Panel, TableRegion } from '../../shared/ui';
 import type { Tone } from '../../shared/ui';
 import { NotebookNotice } from '../../shared/operationPresentation';
+import { handleTabKeyDown } from '../../shared/tabNavigation';
 import { enterMember, exitMember } from '../../demo/attendanceOperations';
 import { MemberCounterView, MemberDetailSections } from './MemberDetail';
 import { formatAttendanceError, getMemberStatusInfo } from './memberDetailUtils';
@@ -308,6 +309,41 @@ function resolveOperationalToken(): string | null {
   return readOperationalToken();
 }
 
+const MEMBER_DETAIL_TABS = [
+  { id: 'counter', label: 'Mostrador' },
+  { id: 'record', label: 'Expediente' },
+] as const;
+
+type MemberDetailTab = typeof MEMBER_DETAIL_TABS[number]['id'];
+
+function MemberDetailTabs({ id, activeTab, onSelect }: {
+  id: string;
+  activeTab: MemberDetailTab;
+  onSelect: (tab: MemberDetailTab) => void;
+}) {
+  return (
+    <div className="member-tabs-container">
+      <div className="member-tabs-nav" role="tablist" aria-label="Secciones del socio" onKeyDown={handleTabKeyDown}>
+        {MEMBER_DETAIL_TABS.map(tab => (
+          <button
+            key={tab.id}
+            type="button"
+            role="tab"
+            id={`${id}-tab-${tab.id}`}
+            aria-selected={activeTab === tab.id}
+            aria-controls={activeTab === tab.id ? `${id}-tabpanel-${tab.id}` : undefined}
+            tabIndex={activeTab === tab.id ? 0 : -1}
+            className={`member-tab-btn ${activeTab === tab.id ? 'is-active' : ''}`}
+            onClick={() => onSelect(tab.id)}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function MemberDetail({
   role,
   liveData,
@@ -376,7 +412,8 @@ function LiveMemberDetail({
   onUpdateMember?: (payload: { full_name: string; preferred_name: string | null; phone: string; email: string | null }) => Promise<void>;
   apiRequest?: AuthenticatedRequest;
 }) {
-  const [activeTab, setActiveTab] = useState<'counter' | 'record'>('counter');
+  const detailsId = useId();
+  const [activeTab, setActiveTab] = useState<MemberDetailTab>('counter');
   const [loading, setLoading] = useState(false);
   const [feedback, setFeedback] = useState<{ message: string; error: boolean }>({ message: '', error: false });
   const [isEditing, setIsEditing] = useState(false);
@@ -697,14 +734,9 @@ function LiveMemberDetail({
         onRefresh={onRefresh}
       />
     )}
-    <div className="member-tabs-container">
-      <div className="member-tabs-nav" role="tablist" aria-label="Secciones del socio">
-        <button type="button" role="tab" id="member-tab-counter" aria-selected={activeTab === 'counter'} aria-controls="member-tabpanel-counter" className={`member-tab-btn ${activeTab === 'counter' ? 'is-active' : ''}`} onClick={() => setActiveTab('counter')}>Mostrador</button>
-        <button type="button" role="tab" id="member-tab-record" aria-selected={activeTab === 'record'} aria-controls="member-tabpanel-record" className={`member-tab-btn ${activeTab === 'record' ? 'is-active' : ''}`} onClick={() => setActiveTab('record')}>Expediente</button>
-      </div>
-    </div>
+    <MemberDetailTabs id={detailsId} activeTab={activeTab} onSelect={setActiveTab} />
     {activeTab === 'counter' ? (
-      <div id="member-tabpanel-counter" role="tabpanel" aria-labelledby="member-tab-counter">
+      <div id={`${detailsId}-tabpanel-counter`} role="tabpanel" aria-labelledby={`${detailsId}-tab-counter`}>
         <MemberCounterView
           member={member}
           now={reload.server_time}
@@ -727,7 +759,7 @@ function LiveMemberDetail({
         />
       </div>
     ) : (
-      <div id="member-tabpanel-record" role="tabpanel" aria-labelledby="member-tab-record">
+      <div id={`${detailsId}-tabpanel-record`} role="tabpanel" aria-labelledby={`${detailsId}-tab-record`}>
         <MemberDetailSections
           member={member}
           now={reload.server_time}
@@ -759,7 +791,8 @@ function LiveMemberDetail({
 function DemoMemberDetail({ role }: { role: Role }) {
   const { memberId } = useParams();
   const { state, resetVersion } = useDemo();
-  const [activeTab, setActiveTab] = useState<'counter' | 'record'>('counter');
+  const detailsId = useId();
+  const [activeTab, setActiveTab] = useState<MemberDetailTab>('counter');
   const [reloadState, setReloadState] = useState<MemberReloadResponse | null>(null);
 
   useEffect(() => {
@@ -826,35 +859,10 @@ function DemoMemberDetail({ role }: { role: Role }) {
         </div>
       </div>
 
-      <div className="member-tabs-container">
-        <div className="member-tabs-nav" role="tablist" aria-label="Secciones del socio">
-          <button
-            type="button"
-            role="tab"
-            id="member-tab-counter"
-            aria-selected={activeTab === 'counter'}
-            aria-controls="member-tabpanel-counter"
-            className={`member-tab-btn ${activeTab === 'counter' ? 'is-active' : ''}`}
-            onClick={() => setActiveTab('counter')}
-          >
-            Mostrador
-          </button>
-          <button
-            type="button"
-            role="tab"
-            id="member-tab-record"
-            aria-selected={activeTab === 'record'}
-            aria-controls="member-tabpanel-record"
-            className={`member-tab-btn ${activeTab === 'record' ? 'is-active' : ''}`}
-            onClick={() => setActiveTab('record')}
-          >
-            Expediente
-          </button>
-        </div>
-      </div>
+      <MemberDetailTabs id={detailsId} activeTab={activeTab} onSelect={setActiveTab} />
 
       {activeTab === 'counter' ? (
-        <div id="member-tabpanel-counter" role="tabpanel" aria-labelledby="member-tab-counter">
+        <div id={`${detailsId}-tabpanel-counter`} role="tabpanel" aria-labelledby={`${detailsId}-tab-counter`}>
           <MemberCounterView
             member={member}
             now={state.demoClock}
@@ -871,7 +879,7 @@ function DemoMemberDetail({ role }: { role: Role }) {
           />
         </div>
       ) : (
-        <div id="member-tabpanel-record" role="tabpanel" aria-labelledby="member-tab-record">
+        <div id={`${detailsId}-tabpanel-record`} role="tabpanel" aria-labelledby={`${detailsId}-tab-record`}>
           <MemberDetailSections
             reloadState={reloadState ?? undefined}
             member={member}

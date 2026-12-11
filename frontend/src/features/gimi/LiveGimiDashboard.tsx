@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useId } from 'react';
 import type { AuthenticatedRequest } from '../../api/membershipCheckoutApi';
 import {
   getGimiOverview,
@@ -14,6 +14,7 @@ import {
 } from '../../api/ownerGimiApi';
 import { Badge, Button, EmptyState, Notice, PageHeader, Panel } from '../../shared/ui';
 import { Dialog } from '../../shared/components/ui/Dialog';
+import { handleTabKeyDown } from '../../shared/tabNavigation';
 import { LiveGimiChatPane } from './LiveGimiChatPane';
 import './GimiDashboard.css';
 
@@ -25,6 +26,7 @@ const CATEGORY_LABELS: Record<string, string> = {
 };
 
 export function LiveGimiDashboard({ apiRequest }: { apiRequest: AuthenticatedRequest }) {
+  const tabsId = useId();
   const [activeTab, setActiveTab] = useState<'chat' | 'monitor' | 'vault' | 'outbox'>('chat');
   const [overview, setOverview] = useState<GimiOverviewResponse | null>(null);
   const [chunks, setChunks] = useState<KnowledgeChunk[]>([]);
@@ -121,6 +123,13 @@ export function LiveGimiDashboard({ apiRequest }: { apiRequest: AuthenticatedReq
   };
 
   const filteredChunks = chunks.filter(c => sourceFilter === 'all' || c.source_kind === sourceFilter);
+  const tabs = [
+    { id: 'chat', label: '💬 Chat con Gimi' },
+    { id: 'monitor', label: 'Monitor de Operaciones' },
+    { id: 'vault', label: `Bóveda RAG (${chunks.length})` },
+    { id: 'outbox', label: `Cola de Notificaciones (${notifications.length})` },
+  ] as const;
+  const panelProps = { role: 'tabpanel', 'aria-labelledby': `${tabsId}-${activeTab}` };
 
   return (
     <div className="gimi-dashboard">
@@ -138,53 +147,35 @@ export function LiveGimiDashboard({ apiRequest }: { apiRequest: AuthenticatedReq
       )}
 
       {/* Tabs */}
-      <div className="gimi-header-nav-tabs tab-buttons mb-4" role="tablist" aria-label="Secciones de Gimi">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'chat'}
-          className={`gimi-tab-btn tab-btn ${activeTab === 'chat' ? 'active' : ''}`}
-          onClick={() => setActiveTab('chat')}
-        >
-          💬 Chat con Gimi
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'monitor'}
-          className={`gimi-tab-btn tab-btn ${activeTab === 'monitor' ? 'active' : ''}`}
-          onClick={() => setActiveTab('monitor')}
-        >
-          Monitor de Operaciones
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'vault'}
-          className={`gimi-tab-btn tab-btn ${activeTab === 'vault' ? 'active' : ''}`}
-          onClick={() => setActiveTab('vault')}
-        >
-          Bóveda RAG ({chunks.length})
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'outbox'}
-          className={`gimi-tab-btn tab-btn ${activeTab === 'outbox' ? 'active' : ''}`}
-          onClick={() => setActiveTab('outbox')}
-        >
-          Cola de Notificaciones ({notifications.length})
-        </button>
+      <div className="gimi-header-nav-tabs tab-buttons mb-4" role="tablist" aria-label="Secciones de Gimi" onKeyDown={handleTabKeyDown}>
+        {tabs.map(tab => (
+          <button
+            key={tab.id}
+            type="button"
+            role="tab"
+            id={`${tabsId}-${tab.id}`}
+            aria-selected={activeTab === tab.id}
+            tabIndex={activeTab === tab.id ? 0 : -1}
+            className={`gimi-tab-btn tab-btn ${activeTab === tab.id ? 'active' : ''}`}
+            onClick={() => setActiveTab(tab.id)}
+          >
+            {tab.label}
+          </button>
+        ))}
       </div>
 
       {activeTab === 'chat' ? (
-        <LiveGimiChatPane apiRequest={apiRequest} />
+        <div {...panelProps}>
+          <LiveGimiChatPane apiRequest={apiRequest} />
+        </div>
       ) : loading && !overview ? (
-        <Panel>
-          <div className="p-8 text-center text-muted">Cargando datos de Gimi y notificaciones...</div>
-        </Panel>
+        <div {...panelProps} tabIndex={0}>
+          <Panel>
+            <div className="p-8 text-center text-muted">Cargando datos de Gimi y notificaciones...</div>
+          </Panel>
+        </div>
       ) : (
-        <>
+        <div {...panelProps} tabIndex={activeTab === 'monitor' ? 0 : undefined}>
           {activeTab === 'monitor' && overview && (
             <div className="space-y-6">
               {/* KPI Grid */}
@@ -413,7 +404,7 @@ export function LiveGimiDashboard({ apiRequest }: { apiRequest: AuthenticatedReq
               )}
             </div>
           )}
-        </>
+        </div>
       )}
 
       {/* Add Document Modal */}

@@ -209,6 +209,32 @@ describe('LiveGimiDashboard', () => {
     expect(screen.getByText('wam_001')).toBeVisible();
   });
 
+  it('moves focus and selection together across the tablist with arrows, Home, and End', async () => {
+    render(<LiveGimiDashboard apiRequest={createMockApiRequest()} />);
+
+    const chat = await screen.findByRole('tab', { name: /Chat con Gimi/ });
+    const monitor = screen.getByRole('tab', { name: 'Monitor de Operaciones' });
+    const outbox = screen.getByRole('tab', { name: /Cola de Notificaciones/ });
+    chat.focus();
+
+    await userEvent.keyboard('{ArrowRight}');
+    expect(monitor).toHaveFocus();
+    expect(monitor).toHaveAttribute('aria-selected', 'true');
+    expect(monitor).toHaveAttribute('tabindex', '0');
+    expect(chat).toHaveAttribute('tabindex', '-1');
+    expect(screen.getByRole('tabpanel', { name: 'Monitor de Operaciones' })).toBeVisible();
+
+    await userEvent.keyboard('{End}');
+    expect(outbox).toHaveFocus();
+    expect(outbox).toHaveAttribute('aria-selected', 'true');
+    await userEvent.keyboard('{Home}');
+    expect(chat).toHaveFocus();
+    expect(chat).toHaveAttribute('aria-selected', 'true');
+    await userEvent.keyboard('{ArrowLeft}');
+    expect(outbox).toHaveFocus();
+    expect(outbox).toHaveAttribute('aria-selected', 'true');
+  });
+
   it('switches to Vault tab, displays documents, and opens Add Modal', async () => {
     const apiRequest = createMockApiRequest();
     render(<LiveGimiDashboard apiRequest={apiRequest} />);

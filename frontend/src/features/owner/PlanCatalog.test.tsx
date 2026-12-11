@@ -92,6 +92,29 @@ describe('PlanCatalog owner screen', () => {
     expect(within(plansRegion).getByText('Visita una área')).toBeVisible();
   });
 
+  it('announces sort direction only on the active plan column and preserves keyboard focus', async () => {
+    render(<DemoProvider><PlanCatalog /></DemoProvider>);
+
+    const table = within(screen.getByRole('region', { name: 'Planes y visitas' }));
+    const name = table.getByRole('columnheader', { name: /^Plan \/ visita/ });
+    const price = table.getByRole('columnheader', { name: /^Precio/ });
+    const sortPrice = within(price).getByRole('button', { name: /^Precio/ });
+
+    expect(name).toHaveAttribute('aria-sort', 'ascending');
+    expect(price).not.toHaveAttribute('aria-sort');
+    sortPrice.focus();
+    await userEvent.keyboard('{Enter}');
+    expect(name).not.toHaveAttribute('aria-sort');
+    expect(price).toHaveAttribute('aria-sort', 'ascending');
+    expect(sortPrice).toHaveFocus();
+    const leastExpensive = table.getAllByRole('row')[1];
+
+    await userEvent.keyboard('{Enter}');
+    expect(price).toHaveAttribute('aria-sort', 'descending');
+    expect(table.getAllByRole('row')[1]).not.toBe(leastExpensive);
+    expect(sortPrice).toHaveFocus();
+  });
+
   it('filters table by category and status pills', async () => {
     const user = userEvent.setup();
     render(

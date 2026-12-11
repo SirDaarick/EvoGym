@@ -293,9 +293,12 @@ export function InventoryAnalytics({ apiRequest }: { apiRequest?: AuthenticatedR
           <button
             type="button"
             className="inventory-sort-header-btn"
+            aria-description="Ordenable"
             onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
           >
-            Producto {column.getIsSorted() === 'asc' ? '▲' : column.getIsSorted() === 'desc' ? '▼' : '↕'}
+            <span>
+              Producto <span aria-hidden="true">{column.getIsSorted() === 'asc' ? '▲' : column.getIsSorted() === 'desc' ? '▼' : '↕'}</span>
+            </span>
           </button>
         ),
         cell: ({ row }) => (
@@ -310,9 +313,12 @@ export function InventoryAnalytics({ apiRequest }: { apiRequest?: AuthenticatedR
           <button
             type="button"
             className="inventory-sort-header-btn"
+            aria-description="Ordenable"
             onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
           >
-            Categoría {column.getIsSorted() === 'asc' ? '▲' : column.getIsSorted() === 'desc' ? '▼' : '↕'}
+            <span>
+              Categoría <span aria-hidden="true">{column.getIsSorted() === 'asc' ? '▲' : column.getIsSorted() === 'desc' ? '▼' : '↕'}</span>
+            </span>
           </button>
         ),
         cell: ({ row }) => <Badge tone="neutral">{row.original.category}</Badge>,
@@ -323,9 +329,12 @@ export function InventoryAnalytics({ apiRequest }: { apiRequest?: AuthenticatedR
           <button
             type="button"
             className="inventory-sort-header-btn"
+            aria-description="Ordenable"
             onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
           >
-            Stock actual {column.getIsSorted() === 'asc' ? '▲' : column.getIsSorted() === 'desc' ? '▼' : '↕'}
+            <span>
+              Stock actual <span aria-hidden="true">{column.getIsSorted() === 'asc' ? '▲' : column.getIsSorted() === 'desc' ? '▼' : '↕'}</span>
+            </span>
           </button>
         ),
         cell: ({ row }) => (
@@ -345,9 +354,12 @@ export function InventoryAnalytics({ apiRequest }: { apiRequest?: AuthenticatedR
           <button
             type="button"
             className="inventory-sort-header-btn"
+            aria-description="Ordenable"
             onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
           >
-            Costo unit. {column.getIsSorted() === 'asc' ? '▲' : column.getIsSorted() === 'desc' ? '▼' : '↕'}
+            <span>
+              Costo unit. <span aria-hidden="true">{column.getIsSorted() === 'asc' ? '▲' : column.getIsSorted() === 'desc' ? '▼' : '↕'}</span>
+            </span>
           </button>
         ),
         cell: ({ row }) => <span>{row.original.costFormatted} MXN</span>,
@@ -358,9 +370,12 @@ export function InventoryAnalytics({ apiRequest }: { apiRequest?: AuthenticatedR
           <button
             type="button"
             className="inventory-sort-header-btn"
+            aria-description="Ordenable"
             onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
           >
-            Precio venta {column.getIsSorted() === 'asc' ? '▲' : column.getIsSorted() === 'desc' ? '▼' : '↕'}
+            <span>
+              Precio venta <span aria-hidden="true">{column.getIsSorted() === 'asc' ? '▲' : column.getIsSorted() === 'desc' ? '▼' : '↕'}</span>
+            </span>
           </button>
         ),
         cell: ({ row }) => (
@@ -375,9 +390,12 @@ export function InventoryAnalytics({ apiRequest }: { apiRequest?: AuthenticatedR
           <button
             type="button"
             className="inventory-sort-header-btn"
+            aria-description="Ordenable"
             onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
           >
-            Ventas período {column.getIsSorted() === 'asc' ? '▲' : column.getIsSorted() === 'desc' ? '▼' : '↕'}
+            <span>
+              Ventas período <span aria-hidden="true">{column.getIsSorted() === 'asc' ? '▲' : column.getIsSorted() === 'desc' ? '▼' : '↕'}</span>
+            </span>
           </button>
         ),
         cell: ({ row }) => (
@@ -917,16 +935,19 @@ export function InventoryAnalytics({ apiRequest }: { apiRequest?: AuthenticatedR
               <thead>
                 {table.getHeaderGroups().map(headerGroup => (
                   <tr key={headerGroup.id}>
-                    {headerGroup.headers.map(header => (
-                      <th key={header.id} scope="col">
-                        {header.isPlaceholder
-                          ? null
-                          : flexRender(
-                              header.column.columnDef.header,
-                              header.getContext()
-                            )}
-                      </th>
-                    ))}
+                    {headerGroup.headers.map(header => {
+                      const direction = header.column.getIsSorted();
+                      return (
+                        <th key={header.id} scope="col" aria-sort={direction === 'asc' ? 'ascending' : direction === 'desc' ? 'descending' : undefined}>
+                          {header.isPlaceholder
+                            ? null
+                            : flexRender(
+                                header.column.columnDef.header,
+                                header.getContext()
+                              )}
+                        </th>
+                      );
+                    })}
                   </tr>
                 ))}
               </thead>

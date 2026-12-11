@@ -165,6 +165,29 @@ describe('InventoryAnalytics owner screen', () => {
     expect(screen.queryByText('Barra')).not.toBeInTheDocument();
   });
 
+  it('announces only the active inventory sort and keeps the sort button focused', async () => {
+    await renderInventoryAnalytics();
+
+    const table = within(screen.getByRole('region', { name: 'Tabla de catálogo de productos e inventario' }));
+    const currentStock = table.getByRole('columnheader', { name: /^Stock actual/ });
+    const product = table.getByRole('columnheader', { name: /^Producto/ });
+    const sortProduct = within(product).getByRole('button', { name: /^Producto/ });
+
+    expect(currentStock).toHaveAttribute('aria-sort', 'ascending');
+    expect(product).not.toHaveAttribute('aria-sort');
+    sortProduct.focus();
+    await userEvent.keyboard('{Enter}');
+    expect(currentStock).not.toHaveAttribute('aria-sort');
+    expect(product).toHaveAttribute('aria-sort', 'ascending');
+    expect(sortProduct).toHaveFocus();
+    expect(table.getAllByRole('row')[1]).toHaveTextContent('Agua');
+
+    await userEvent.keyboard('{Enter}');
+    expect(product).toHaveAttribute('aria-sort', 'descending');
+    const rows = table.getAllByRole('row');
+    expect(rows[rows.length - 1]).toHaveTextContent('Agua');
+  });
+
   it('opens and closes "Nuevo producto" modal with form validation', async () => {
     await renderInventoryAnalytics();
 

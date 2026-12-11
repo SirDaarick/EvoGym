@@ -13,7 +13,33 @@ async function mount(path = '/reception/members') {
   render(<MemoryRouter initialEntries={[path]}><DemoProvider><App /></DemoProvider></MemoryRouter>);
   await waitFor(() => expect(screen.queryByRole('status', { name: 'Cargando pantalla' })).not.toBeInTheDocument(), { timeout: 10000 });
 }
+
+async function expectKeyboardMemberTabs() {
+  const counter = screen.getByRole('tab', { name: 'Mostrador' });
+  const record = screen.getByRole('tab', { name: 'Expediente' });
+
+  counter.focus();
+  await userEvent.keyboard('{ArrowLeft}');
+  expect(record).toHaveFocus();
+  expect(record).toHaveAttribute('aria-selected', 'true');
+  expect(screen.getByRole('tabpanel', { name: 'Expediente' })).toBeVisible();
+  expect(counter).toHaveAttribute('tabindex', '-1');
+  expect(record).toHaveAttribute('tabindex', '0');
+
+  await userEvent.keyboard('{ArrowRight}');
+  expect(counter).toHaveFocus();
+  expect(counter).toHaveAttribute('aria-selected', 'true');
+  expect(screen.getByRole('tabpanel', { name: 'Mostrador' })).toBeVisible();
+  await userEvent.tab();
+  expect(record).not.toHaveFocus();
+}
+
 describe('member workflow', () => {
+  it('activates demo member detail tabs with wraparound arrow navigation', async () => {
+    await mount('/reception/members/demo-active');
+    await expectKeyboardMemberTabs();
+  });
+
   it('registers a measured visit and tries automatic closure without inventing time', async () => {
     await mount('/reception/members/demo-active');
     expect(screen.queryByText('Reloj y cierre de demostración')).not.toBeInTheDocument();
@@ -337,7 +363,7 @@ describe('member workflow', () => {
       joinedOn: '2026-01-01',
     };
 
-    it('renders Mostrador by default with live reload data and Asistencia previa', () => {
+    it('renders a live Mostrador by default and supports keyboard navigation between detail tabs', async () => {
       render(
         <MemoryRouter>
           <MemberDetail
@@ -357,6 +383,7 @@ describe('member workflow', () => {
       expect(counterTab).toHaveAttribute('aria-selected', 'true');
       expect(screen.getByRole('heading', { name: 'Asistencia previa' })).toBeVisible();
       expect(screen.queryByText('Mostrador no disponible')).not.toBeInTheDocument();
+      await expectKeyboardMemberTabs();
     });
 
     it('enables Registrar entrada when eligible and displays success feedback after check-in', async () => {
