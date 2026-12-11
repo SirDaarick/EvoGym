@@ -1,3 +1,4 @@
+import { isComposing } from '../../shared/isComposing';
 import { formatMoney, parseMoney } from '@/shared/formatters/money';
 import { memberStatus } from '@/domain/membership';
 import { useEffect, useRef, useState } from 'react';
@@ -1020,6 +1021,7 @@ export function ReceptionHome() {
                           setSelectedMemberIndex(-1);
                         }}
                         onKeyDown={e => {
+                          if (isComposing(e.nativeEvent)) return;
                           if (e.key === 'Escape') {
                             setIsSearchOpen(false);
                           } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {

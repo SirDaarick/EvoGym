@@ -34,6 +34,8 @@ it('validates services and custom duration before advancing and never saves on e
   expect(screen.getByText(/Selecciona al menos un servicio/)).toBeVisible();
   expect(screen.getByRole('heading', { name: '¿Qué incluye el plan?' })).toBeVisible();
   await user.click(screen.getByRole('checkbox', { name: 'Box' }));
+  fireEvent.keyDown(screen.getByRole('checkbox', { name: 'Box' }), { key: 'Enter', isComposing: true });
+  expect(screen.getByRole('heading', { name: '¿Qué incluye el plan?' })).toBeVisible();
   await user.keyboard('{Enter}');
   expect(screen.getByRole('heading', { name: '¿Cuánto dura?' })).toBeVisible();
   await user.click(screen.getByRole('button', { name: 'Personalizado' }));

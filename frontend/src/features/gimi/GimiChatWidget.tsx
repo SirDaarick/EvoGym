@@ -1,3 +1,4 @@
+import { isComposing } from '../../shared/isComposing';
 import React, { useState, useEffect, useRef } from 'react';
 import type { Role } from '../../domain/models';
 import type { GimiChatMessage } from '../../domain/gimi';
@@ -222,6 +223,7 @@ export function GimiChatWidget({ role, request }: GimiChatWidgetProps) {
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (isComposing(e.nativeEvent)) return;
     if (e.key === 'Enter') {
       e.preventDefault();
       handleSendMessage();

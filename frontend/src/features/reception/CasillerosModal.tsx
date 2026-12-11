@@ -1,3 +1,4 @@
+import { isComposing } from '../../shared/isComposing';
 import { formatMoney } from '@/shared/formatters/money';
 import { calculateNextMonthExpiry } from '@/domain/lockers';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -962,6 +963,7 @@ export function CasillerosModal({
                                   setSelectedMemberIndex(-1);
                                 }}
                                 onKeyDown={e => {
+                                  if (isComposing(e.nativeEvent)) return;
                                   if (e.key === 'Escape') {
                                     setIsSearchOpen(false);
                                   } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {

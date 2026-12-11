@@ -1,3 +1,4 @@
+import { isComposing } from '../../shared/isComposing';
 import { memberSearchGroups, memberStatus, memberStatusLabels, type MemberStatus } from '@/domain/membership';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
@@ -347,6 +348,7 @@ function MemberSearchCombobox({
             setSelectedIndex(-1);
           }}
           onKeyDown={event => {
+            if (isComposing(event.nativeEvent)) return;
             if (event.key === 'Escape') {
               event.preventDefault();
               onOpenChange(false);

@@ -10,6 +10,7 @@ describe('LiveMemberRegistration', () => {
     api.create.mockResolvedValue({ id: 'backend-uuid', member_number: 'M' + 'a'.repeat(31), full_name: 'Ana Pérez', phone: '5551234567' });
     render(<LiveMemberRegistration onFindLater={vi.fn()} onUnresolvedChange={vi.fn()} />);
     fireEvent.change(screen.getByLabelText('Nombre completo'), { target: { value: 'Ana Pérez' } });
+    expect(screen.getByLabelText('Teléfono')).toHaveAttribute('type', 'tel');
     fireEvent.change(screen.getByLabelText('Teléfono'), { target: { value: '5551234567' } });
     fireEvent.change(screen.getByLabelText('Correo electrónico (opcional)'), { target: { value: 'ana@example.com' } });
     fireEvent.click(screen.getByRole('button', { name: 'Registrar socio' }));

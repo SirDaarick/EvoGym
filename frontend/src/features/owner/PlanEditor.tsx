@@ -1,3 +1,4 @@
+import { isComposing } from '../../shared/isComposing';
 import { formatMoney, parseMoney } from '@/shared/formatters/money';
 import type { Plan } from '@/domain/plans';
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
@@ -165,6 +166,7 @@ export function PlanEditor({ plan, onClose, onSave }: PlanEditorProps) {
   }, [step]);
 
   function onKeyDown(event: KeyboardEvent<HTMLDialogElement>) {
+    if (isComposing(event.nativeEvent)) return;
     if (event.key === 'Escape') {
       event.preventDefault();
       closeRef.current();

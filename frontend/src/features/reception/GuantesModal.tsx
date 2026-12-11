@@ -1,3 +1,4 @@
+import { isComposing } from '../../shared/isComposing';
 import { formatMoney } from '@/shared/formatters/money';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { GloveItem } from '../../domain/models';
@@ -752,6 +753,7 @@ export function GuantesModal({
                                 setSelectedMemberIndex(-1);
                               }}
                               onKeyDown={e => {
+                                if (isComposing(e.nativeEvent)) return;
                                 if (e.key === 'Escape') {
                                   setIsSearchOpen(false);
                                 } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {

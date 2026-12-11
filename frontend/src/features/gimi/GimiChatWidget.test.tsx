@@ -25,6 +25,20 @@ describe('Gimi interaction lifecycle', () => {
     expect(screen.getByRole('log', { name: 'Conversación con Gimi' })).toHaveAttribute('aria-live', 'polite');
   });
 
+  it('leaves composing Enter to the keyboard and sends on ordinary Enter', () => {
+    mount();
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir asistente Gimi' }));
+    const input = screen.getByRole('textbox', { name: 'Mensaje para Gimi' });
+    fireEvent.change(input, { target: { value: 'precios' } });
+    for (const composition of [{ isComposing: true }, { keyCode: 229 }]) {
+      expect(fireEvent.keyDown(input, { key: 'Enter', ...composition })).toBe(true);
+      expect(input).toHaveValue('precios');
+    }
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(input).toHaveValue('');
+    expect(screen.getByText('precios')).toBeVisible();
+  });
+
   it('cancels an old response on reset and allows a new message', () => {
     mount();
     openAndSend();

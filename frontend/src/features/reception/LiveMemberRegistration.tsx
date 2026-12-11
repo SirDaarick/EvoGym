@@ -91,7 +91,7 @@ export function LiveMemberRegistration({ onFindLater, onUnresolvedChange }: { on
       <label htmlFor="live-registration-preferred-name">¿Cómo le gusta que le digan? (opcional)</label>
       <input id="live-registration-preferred-name" maxLength={160} value={preferredName} onChange={event => setPreferredName(event.target.value)} disabled={Boolean(intent) || submitting} />
       <label htmlFor="live-registration-phone">Teléfono</label>
-      <input id="live-registration-phone" required value={phone} onChange={event => setPhone(event.target.value)} disabled={Boolean(intent) || submitting} />
+      <input id="live-registration-phone" type="tel" required value={phone} onChange={event => setPhone(event.target.value)} disabled={Boolean(intent) || submitting} />
       <label htmlFor="live-registration-email">Correo electrónico (opcional)</label>
       <input id="live-registration-email" type="email" value={email} onChange={event => setEmail(event.target.value)} disabled={Boolean(intent) || submitting} />
       {error && <p role="alert">{error}</p>}
