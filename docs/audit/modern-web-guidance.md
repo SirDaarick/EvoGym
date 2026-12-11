@@ -3,6 +3,16 @@
 Baseline 5cb8686 · 2026-12-11 · CLI 1.0.4 · 214 unique guides across 17 categories.
 This is a source-level applicability review, not a cross-browser certification. The catalog IDs below were compared to the CLI list; none missing or duplicated. Counts are guides, not defects. Several guides describe the same gap.
 
+## Follow-up · 2026-12-11
+
+The inventory below records the original assessment, not a current defect count. The same 38 deterministic rules returned **21 → 16** candidates. Independent comparison verified the 214 IDs and both scan counts.
+
+- Fixed: heartbeat cancellation and recovery, consumed PWA prompts, seven composition-sensitive keyboard handlers, mobile phone input, partial update error causes, keyboard tabs, sortable headers, native expense and supplement dialogs, explicit theme precedence and persistence, browser chrome, reduced motion and scrollbar contrast. The default remains dark.
+- Retained **16** matches: one optional sidebar animation, three shared-station credential fields, five component theme overrides covered by global styling, one cancellable heartbeat timer now wired to fetch, and six nonmutating array copies. The frontend declares ES2022 libraries; adopting ES2023 array methods requires an explicit compatibility decision. These are not 16 verified defects.
+- Verification: TypeScript and production build passed. Vite warned about mixed static/dynamic imports and chunks above 500 kB. Chromium passed three demo flows and isolated dialog probes, including nested focus restoration and repeated Escape while locked.
+- Vitest: 1,150 of 1,152 passed in the full run. Both failures reproduced on the baseline: two active locker fixtures had expired. Pinning only the test date restored all eight cases in that file; the full suite was not rerun after this test-only correction.
+- Independent probes verified abort during response-body reads, unchanged offline data after cancellation, recovery and replacement of pending installation prompts. No production API, Safari, Firefox, device, assistive technology or field-performance certification is implied.
+
 ## Method
 
 - Run `npx modern-web-guidance@1.0.4 legacy-scan frontend --max-files 0 --json` (38 deterministic guides; 21 candidates). Including documentation and tests returns 64 total, not 64 production issues.
