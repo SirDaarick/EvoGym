@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { HugeiconsIcon } from '@hugeicons/react';
+import {
+  Add01Icon,
+  Cancel01Icon,
+  PencilEdit02Icon,
+  Search01Icon,
+  Tick02Icon,
+} from '@hugeicons/core-free-icons';
 import {
   assignRoleBundle,
   deactivateRoleBundle,
@@ -8,29 +16,151 @@ import {
   setAdminRole,
   setReceptionRole,
   type RoleManagementChoices,
+  type RoleManagementStaff,
 } from '../../api/adminRoleManagementApi';
-import { Badge, Button, PageHeader, Panel } from '../../shared/ui';
+import {
+  Badge,
+  Button,
+  EmptyState,
+  Notice,
+  PageHeader,
+  Panel,
+  SkeletonStatGrid,
+  SkeletonTable,
+} from '../../shared/ui';
+import { StatTile } from '../../shared/StatTile';
+import './OwnerManagementPage.css';
 
 type Request = (path: string, init?: RequestInit) => Promise<Response>;
 
+type PermissionGroup =
+  | 'Operación y socios'
+  | 'Finanzas y auditoría'
+  | 'Personal y turnos'
+  | 'Otros permisos';
+
+interface PermissionMeta {
+  label: string;
+  description: string;
+  group: PermissionGroup;
+}
+
+const GROUP_ORDER: PermissionGroup[] = [
+  'Operación y socios',
+  'Finanzas y auditoría',
+  'Personal y turnos',
+  'Otros permisos',
+];
+
+const PERMISSION_META: Record<string, PermissionMeta> = {
+  member_operational_read: {
+    label: 'Consultar socios',
+    description: 'Ver perfiles, membresías vigentes e historial operativo.',
+    group: 'Operación y socios',
+  },
+  membership_access_manage: {
+    label: 'Gestionar accesos',
+    description: 'Pausar, reactivar o ajustar accesos de membresías.',
+    group: 'Operación y socios',
+  },
+  finance_read: {
+    label: 'Ver finanzas',
+    description: 'Consultar ingresos, egresos, cortes de caja y reportes.',
+    group: 'Finanzas y auditoría',
+  },
+  transfer_review: {
+    label: 'Revisar transferencias',
+    description: 'Conciliar o rechazar pagos por transferencia bancaria.',
+    group: 'Finanzas y auditoría',
+  },
+  admin_audit_read: {
+    label: 'Ver bitácora y alertas',
+    description: 'Revisar eventos de auditoría y alertas administrativas.',
+    group: 'Finanzas y auditoría',
+  },
+  staff_compensation_read: {
+    label: 'Ver nómina y comisiones',
+    description: 'Consultar pagos, tarifas y compensaciones del equipo.',
+    group: 'Finanzas y auditoría',
+  },
+  staff_roster_read: {
+    label: 'Ver horarios del personal',
+    description: 'Consultar turnos programados y plantilla por sucursal.',
+    group: 'Personal y turnos',
+  },
+  staff_roster_manage: {
+    label: 'Editar horarios',
+    description: 'Asignar y modificar turnos en la plantilla de personal.',
+    group: 'Personal y turnos',
+  },
+  staff_attendance_record: {
+    label: 'Registrar asistencia',
+    description: 'Capturar entradas y salidas del personal en turno.',
+    group: 'Personal y turnos',
+  },
+  staff_employee_manage: {
+    label: 'Administrar empleados',
+    description: 'Vincular cuentas, emitir PIN inicial y gestionar accesos.',
+    group: 'Personal y turnos',
+  },
+};
+
+function getPermissionMeta(permission: string): PermissionMeta {
+  if (permission in PERMISSION_META) {
+    return PERMISSION_META[permission];
+  }
+  const readable = permission.replaceAll('_', ' ').replaceAll(':', ' · ');
+  return {
+    label: readable,
+    description: 'Permiso personalizado del sistema.',
+    group: 'Otros permisos',
+  };
+}
+
+function getInitials(identifier: string): string {
+  const clean = identifier.trim();
+  if (!clean) return 'ST';
+  const local = clean.split('@')[0] ?? clean;
+  const parts = local.split(/[._\-\s]+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  }
+  return local.slice(0, 2).toUpperCase();
+}
+
 export function OwnerManagementPage({ request }: { request: Request }) {
   const [choices, setChoices] = useState<RoleManagementChoices | null>(null);
-  const [name, setName] = useState('');
+  const [selectedStaffId, setSelectedStaffId] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
+
+  const [bundleName, setBundleName] = useState('');
   const [editingBundleId, setEditingBundleId] = useState('');
-  const [permissions, setPermissions] = useState<string[]>([]);
-  const [staffId, setStaffId] = useState('');
+  const [selectedPermissions, setSelectedPermissions] = useState<string[]>([]);
+
   const [bundleId, setBundleId] = useState('');
   const [scope, setScope] = useState<'organization' | 'branch'>('organization');
   const [branchId, setBranchId] = useState('');
-  const [individualBranchId, setIndividualBranchId] = useState('');
+
   const [error, setError] = useState('');
+  const [feedback, setFeedback] = useState('');
   const [busy, setBusy] = useState(false);
+
+  const bundleNameInputRef = useRef<HTMLInputElement>(null);
 
   const refresh = useCallback(async () => {
     try {
-      setChoices(await getRoleManagementChoices(request));
+      const data = await getRoleManagementChoices(request);
+      setChoices(data);
+      setError('');
+      setSelectedStaffId((current) => {
+        const nonOwner = data.staff.filter((item) => !item.is_owner);
+        if (current && nonOwner.some((item) => item.id === current)) {
+          return current;
+        }
+        return nonOwner[0]?.id ?? '';
+      });
     } catch {
-      setError('Owner management data could not be loaded. Check your session and try again.');
+      setError('No se pudo cargar la configuración de permisos. Verifica tu sesión e inténtalo de nuevo.');
     }
   }, [request]);
 
@@ -38,188 +168,240 @@ export function OwnerManagementPage({ request }: { request: Request }) {
     void refresh();
   }, [refresh]);
 
-  async function mutate(action: () => Promise<unknown>) {
+  async function mutate(action: () => Promise<unknown>, successMessage: string) {
     if (busy) return;
     setBusy(true);
     setError('');
+    setFeedback('');
     try {
       await action();
       await refresh();
+      setFeedback(successMessage);
     } catch {
-      setError('The change was not confirmed. Reload the current state before trying again.');
+      setError('No se pudo guardar el cambio. Actualiza el estado actual antes de volver a intentarlo.');
     } finally {
       setBusy(false);
     }
   }
 
-  const activeBundles = choices?.bundles.filter((bundle) => bundle.is_active) ?? [];
-  const staff = choices?.staff.filter((item) => !item.is_owner) ?? [];
-  const selectedStaff = staff.find((item) => item.id === staffId);
+  function startNewBundle() {
+    setEditingBundleId('');
+    setBundleName('');
+    setSelectedPermissions([]);
+    bundleNameInputRef.current?.focus();
+  }
 
-  return (
-    <section aria-label="Owner management" className="owner-mgmt-container" style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-      <PageHeader
-        eyebrow="PROPIETARIO · SEGURIDAD"
-        title="Owner management"
-        description="Manage existing staff access and reusable permission bundles. Changes are checked by the server on every request."
-      />
+  function startEditBundle(bundle: RoleManagementChoices['bundles'][number]) {
+    setEditingBundleId(bundle.id);
+    setBundleName(bundle.name);
+    setSelectedPermissions(bundle.permissions);
+    bundleNameInputRef.current?.focus();
+  }
 
-      {error && (
-        <div role="alert" style={{ color: 'var(--color-danger, #A32222)', padding: '12px 16px', background: 'rgba(163,34,34,0.1)', borderRadius: '8px' }}>
-          {error}
-        </div>
-      )}
+  const staff = useMemo(
+    () => choices?.staff.filter((item) => !item.is_owner) ?? [],
+    [choices],
+  );
 
-      {!choices && <p role="status">Loading owner management…</p>}
+  const filteredStaff = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    if (!query) return staff;
+    return staff.filter((item) => item.login_identifier.toLowerCase().includes(query));
+  }, [staff, searchQuery]);
 
-      {choices && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '20px' }}>
-          {/* Panel 1: Bundle Creator / Editor */}
-          <Panel className="owner-bundle-editor-panel">
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-              <h2 style={{ fontSize: '18px', margin: 0 }}>Create or replace a permission bundle</h2>
-              <fieldset disabled={busy} style={{ border: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                <legend className="sr-only">Create or replace a permission bundle</legend>
+  const activeBundles = useMemo(
+    () => choices?.bundles.filter((bundle) => bundle.is_active) ?? [],
+    [choices],
+  );
 
-                <div className="field">
-                  <label htmlFor="edit-role-bundle">Edit existing bundle</label>
-                  <select
-                    id="edit-role-bundle"
-                    value={editingBundleId}
-                    onChange={(event) => {
-                      const id = event.target.value;
-                      const selected = choices.bundles.find((bundle) => bundle.id === id);
-                      setEditingBundleId(id);
-                      setName(selected?.name ?? '');
-                      setPermissions(selected?.permissions ?? []);
-                    }}
+  const activeAssignments = useMemo(
+    () => choices?.assignments.filter((assignment) => assignment.is_active) ?? [],
+    [choices],
+  );
+
+  const groupedPermissions = useMemo(() => {
+    const available = choices?.permissions ?? [];
+    const map = new Map<PermissionGroup, string[]>();
+    for (const group of GROUP_ORDER) {
+      map.set(group, []);
+    }
+    for (const perm of available) {
+      const meta = getPermissionMeta(perm);
+      map.get(meta.group)?.push(perm);
+    }
+    return GROUP_ORDER.map((group) => ({
+      group,
+      items: map.get(group) ?? [],
+    })).filter((entry) => entry.items.length > 0);
+  }, [choices]);
+
+  const renderStaffCard = (person: RoleManagementStaff) => {
+    const isSelected = person.id === selectedStaffId;
+    const personAssignments = activeAssignments.filter((item) => item.staff_id === person.id);
+    const receptionCount = person.reception_branch_ids.length;
+
+    return (
+      <li
+        key={person.id}
+        className={`owner-staff-card ${isSelected ? 'is-selected' : ''}`.trim()}
+      >
+        <button
+          type="button"
+          className="owner-staff-summary"
+          aria-expanded={isSelected}
+          onClick={() => setSelectedStaffId(isSelected ? '' : person.id)}
+        >
+          <span className="owner-staff-identity">
+            <span className="owner-avatar" aria-hidden="true">
+              {getInitials(person.login_identifier)}
+            </span>
+            <span className="owner-staff-meta">
+              <span className="owner-staff-name">{person.login_identifier}</span>
+              <span className="owner-staff-badges">
+                {person.is_admin && <Badge tone="success">Admin</Badge>}
+                <Badge tone={receptionCount > 0 ? 'neutral' : 'warning'}>
+                  Recepción: {receptionCount}
+                </Badge>
+                <span>
+                  {personAssignments.length}{' '}
+                  {personAssignments.length === 1 ? 'paquete' : 'paquetes'}
+                </span>
+              </span>
+            </span>
+          </span>
+          <span className="owner-staff-action-pill">
+            {isSelected ? 'Configurando' : 'Configurar'}
+          </span>
+        </button>
+
+        {isSelected && choices && (
+          <div className="owner-staff-details">
+            {person.can_be_admin && (
+              <div className="owner-detail-block">
+                <div className="owner-detail-row">
+                  <div>
+                    <h3 className="owner-detail-heading">Acceso al panel administrativo</h3>
+                    <p className="owner-detail-hint">
+                      {person.is_admin
+                        ? 'Puede iniciar sesión en el panel con su cuenta.'
+                        : 'Solo tiene acceso operativo de empleado.'}
+                    </p>
+                  </div>
+                  <Button
+                    variant="secondary"
+                    type="button"
+                    disabled={busy}
+                    onClick={() =>
+                      void mutate(
+                        () => setAdminRole(request, person.id, !person.is_admin),
+                        person.is_admin
+                          ? 'Acceso de administrador revocado.'
+                          : 'Acceso de administrador concedido.',
+                      )
+                    }
                   >
-                    <option value="">Create a new bundle</option>
-                    {choices.bundles
-                      .filter((bundle) => bundle.is_active)
-                      .map((bundle) => (
-                        <option key={bundle.id} value={bundle.id}>
-                          {bundle.name}
-                        </option>
-                      ))}
-                  </select>
+                    {person.is_admin ? 'Revocar acceso Admin' : 'Conceder acceso Admin'}
+                  </Button>
                 </div>
+              </div>
+            )}
 
-                <div className="field">
-                  <label htmlFor="role-bundle-name">Bundle name</label>
-                  <input
-                    id="role-bundle-name"
-                    value={name}
-                    onChange={(event) => setName(event.target.value)}
-                    placeholder="e.g. Turn Supervisor"
-                  />
+            <div className="owner-detail-block">
+              <div>
+                <h3 className="owner-detail-heading">Estaciones de recepción por sucursal</h3>
+                <p className="owner-detail-hint">
+                  Activa o desactiva en qué sucursales puede operar la recepción.
+                </p>
+              </div>
+              {choices.branches.length === 0 ? (
+                <p className="owner-detail-hint">No hay sucursales registradas.</p>
+              ) : (
+                <div className="owner-branch-grid">
+                  {choices.branches.map((branch) => {
+                    const hasAccess = person.reception_branch_ids.includes(branch.id);
+                    return (
+                      <button
+                        key={branch.id}
+                        type="button"
+                        className={`owner-branch-chip ${hasAccess ? 'is-active' : ''}`.trim()}
+                        aria-pressed={hasAccess}
+                        disabled={busy}
+                        onClick={() =>
+                          void mutate(
+                            () => setReceptionRole(request, person.id, branch.id, !hasAccess),
+                            hasAccess
+                              ? `Acceso de recepción revocado en ${branch.name}.`
+                              : `Acceso de recepción concedido en ${branch.name}.`,
+                          )
+                        }
+                      >
+                        {hasAccess && (
+                          <HugeiconsIcon icon={Tick02Icon} size={16} aria-hidden="true" />
+                        )}
+                        <span>{branch.name}</span>
+                        <span className="owner-branch-code">({branch.code})</span>
+                      </button>
+                    );
+                  })}
                 </div>
+              )}
+            </div>
 
-                <fieldset style={{ border: '1px solid var(--color-divider, #333)', borderRadius: '8px', padding: '12px 16px', margin: 0 }}>
-                  <legend style={{ padding: '0 6px', fontWeight: 600, fontSize: '13px' }}>Permissions</legend>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: '8px', marginTop: '4px' }}>
-                    {choices.permissions.map((permission) => (
-                      <label key={permission} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', cursor: 'pointer' }}>
-                        <input
-                          type="checkbox"
-                          checked={permissions.includes(permission)}
-                          onChange={(event) =>
-                            setPermissions((current) =>
-                              event.target.checked
-                                ? [...current, permission]
-                                : current.filter((item) => item !== permission)
+            <div className="owner-detail-block">
+              <div>
+                <h3 className="owner-detail-heading">Paquetes de permisos asignados</h3>
+                <p className="owner-detail-hint">
+                  Asigna funciones específicas para toda la organización o una sucursal.
+                </p>
+              </div>
+
+              {personAssignments.length === 0 ? (
+                <p className="owner-detail-hint">Sin paquetes asignados todavía.</p>
+              ) : (
+                <ul className="owner-assignment-list">
+                  {personAssignments.map((assignment) => {
+                    const bundle = choices.bundles.find((item) => item.id === assignment.bundle_id);
+                    const branch = choices.branches.find((item) => item.id === assignment.branch_id);
+                    return (
+                      <li key={assignment.id} className="owner-assignment-row">
+                        <div className="owner-assignment-info">
+                          <strong>{bundle?.name ?? 'Paquete'}</strong>
+                          <Badge tone="neutral">
+                            {assignment.scope_kind === 'organization'
+                              ? 'Toda la organización'
+                              : `Sucursal · ${branch?.name ?? 'Sin nombre'}`}
+                          </Badge>
+                        </div>
+                        <Button
+                          variant="secondary"
+                          type="button"
+                          disabled={busy}
+                          onClick={() =>
+                            void mutate(
+                              () => revokeRoleBundle(request, assignment.id),
+                              'Asignación revocada.',
                             )
                           }
-                        />
-                        <span>{permission}</span>
-                      </label>
-                    ))}
-                  </div>
-                </fieldset>
-
-                <Button
-                  variant="primary"
-                  type="button"
-                  disabled={!name.trim() || permissions.length === 0}
-                  onClick={() =>
-                    void mutate(async () => {
-                      await saveRoleBundle(request, { name, permissions }, editingBundleId || undefined);
-                      setName('');
-                      setPermissions([]);
-                      setEditingBundleId('');
-                    })
-                  }
-                >
-                  {editingBundleId ? 'Save bundle changes' : 'Create permission bundle'}
-                </Button>
-              </fieldset>
-
-              <div style={{ borderTop: '1px solid var(--color-divider, #333)', paddingTop: '16px' }}>
-                <p style={{ fontWeight: 600, fontSize: '14px', marginBottom: '8px' }}>Active bundles catalogue</p>
-                <ul aria-label="Permission bundles" style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                  {choices.bundles.map((bundle) => (
-                    <li
-                      key={bundle.id}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        padding: '8px 12px',
-                        background: 'var(--color-canvas, #1a1a1a)',
-                        borderRadius: '6px',
-                      }}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                        <Badge tone={bundle.is_active ? 'success' : 'neutral'}>
-                          {bundle.is_active ? 'Active' : 'Inactive'}
-                        </Badge>
-                        <span style={{ fontWeight: 600, fontSize: '13px' }}>
-                          {bundle.name}
-                          {bundle.is_active ? '' : ' (inactive)'}
-                        </span>
-                      </div>
-                      <Button
-                        variant="secondary"
-                        disabled={busy || !bundle.is_active}
-                        onClick={() => void mutate(() => deactivateRoleBundle(request, bundle.id))}
-                      >
-                        Deactivate {bundle.name}
-                      </Button>
-                    </li>
-                  ))}
+                        >
+                          Revocar
+                        </Button>
+                      </li>
+                    );
+                  })}
                 </ul>
-              </div>
-            </div>
-          </Panel>
+              )}
 
-          {/* Panel 2: Bundle Assignment */}
-          <Panel className="owner-assignment-panel">
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-              <h2 style={{ fontSize: '18px', margin: 0 }}>Assign a permission bundle</h2>
-              <fieldset disabled={busy} style={{ border: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                <legend className="sr-only">Assign a permission bundle</legend>
-
+              <div className="owner-assign-form">
                 <div className="field">
-                  <label htmlFor="role-staff">Existing staff account</label>
-                  <select id="role-staff" value={staffId} onChange={(event) => setStaffId(event.target.value)}>
-                    <option value="">Choose staff</option>
-                    {staff.map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.login_identifier}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="field">
-                  <label htmlFor="role-bundle">Bundle</label>
+                  <label htmlFor="role-bundle">Paquete</label>
                   <select
                     id="role-bundle"
-                    aria-label="Bundle"
+                    aria-label="Paquete"
+                    disabled={busy || activeBundles.length === 0}
                     value={bundleId}
                     onChange={(event) => setBundleId(event.target.value)}
                   >
-                    <option value="">Choose bundle</option>
+                    <option value="">Selecciona un paquete</option>
                     {activeBundles.map((item) => (
                       <option key={item.id} value={item.id}>
                         {item.name}
@@ -229,27 +411,29 @@ export function OwnerManagementPage({ request }: { request: Request }) {
                 </div>
 
                 <div className="field">
-                  <label htmlFor="role-scope">Scope</label>
+                  <label htmlFor="role-scope">Alcance</label>
                   <select
                     id="role-scope"
-                    aria-label="Scope"
+                    aria-label="Alcance"
+                    disabled={busy}
                     value={scope}
                     onChange={(event) => setScope(event.target.value as 'organization' | 'branch')}
                   >
-                    <option value="organization">Organization</option>
-                    <option value="branch">Branch</option>
+                    <option value="organization">Toda la organización</option>
+                    <option value="branch">Una sucursal</option>
                   </select>
                 </div>
 
                 {scope === 'branch' && (
-                  <div className="field">
-                    <label htmlFor="role-branch">Branch</label>
+                  <div className="field owner-assign-full">
+                    <label htmlFor="role-branch">Sucursal</label>
                     <select
                       id="role-branch"
+                      disabled={busy}
                       value={branchId}
                       onChange={(event) => setBranchId(event.target.value)}
                     >
-                      <option value="">Choose branch</option>
+                      <option value="">Selecciona una sucursal</option>
                       {choices.branches.map((item) => (
                         <option key={item.id} value={item.id}>
                           {item.name} ({item.code})
@@ -259,150 +443,314 @@ export function OwnerManagementPage({ request }: { request: Request }) {
                   </div>
                 )}
 
-                <Button
-                  variant="primary"
-                  type="button"
-                  disabled={!staffId || !bundleId || (scope === 'branch' && !branchId)}
-                  onClick={() =>
-                    void mutate(() =>
-                      assignRoleBundle(request, {
-                        staff_id: staffId,
-                        bundle_id: bundleId,
-                        scope_kind: scope,
-                        branch_id: scope === 'branch' ? branchId : null,
-                      })
-                    )
-                  }
-                >
-                  Assign bundle
-                </Button>
-              </fieldset>
+                <div className="owner-assign-full">
+                  <Button
+                    variant="primary"
+                    type="button"
+                    loading={busy}
+                    disabled={busy || !bundleId || (scope === 'branch' && !branchId)}
+                    onClick={() =>
+                      void mutate(async () => {
+                        await assignRoleBundle(request, {
+                          staff_id: person.id,
+                          bundle_id: bundleId,
+                          scope_kind: scope,
+                          branch_id: scope === 'branch' ? branchId : null,
+                        });
+                        setBundleId('');
+                        setBranchId('');
+                      }, 'Paquete asignado.')
+                    }
+                  >
+                    Asignar paquete
+                  </Button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+      </li>
+    );
+  };
 
-              <div style={{ borderTop: '1px solid var(--color-divider, #333)', paddingTop: '16px' }}>
-                <h3 style={{ fontSize: '15px', margin: '0 0 10px 0' }}>Current assignments</h3>
-                {choices.assignments.length === 0 ? (
-                  <p style={{ color: 'var(--color-muted)', fontSize: '13px' }}>No active bundle assignments.</p>
+  return (
+    <section aria-label="Permisos y accesos" className="owner-mgmt">
+      <PageHeader
+        eyebrow="PROPIETARIO · SEGURIDAD"
+        title="Permisos y accesos"
+        description="Define qué empleados pueden entrar al panel administrativo, operar recepción por sucursal o usar paquetes de permisos."
+        action={
+          choices ? (
+            <Button variant="primary" type="button" onClick={startNewBundle}>
+              <span className="owner-inline-icon">
+                <HugeiconsIcon icon={Add01Icon} size={16} aria-hidden="true" />
+                <span>Nuevo paquete</span>
+              </span>
+            </Button>
+          ) : undefined
+        }
+      />
+
+      {error && (
+        <div role="alert" className="owner-feedback-row">
+          <Notice tone="error">{error}</Notice>
+          {!choices && (
+            <Button variant="secondary" type="button" onClick={() => void refresh()}>
+              Reintentar
+            </Button>
+          )}
+        </div>
+      )}
+
+      {feedback && (
+        <div role="status" className="owner-feedback-row">
+          <Notice tone="success">{feedback}</Notice>
+          <Button
+            variant="secondary"
+            type="button"
+            aria-label="Cerrar aviso"
+            onClick={() => setFeedback('')}
+          >
+            <HugeiconsIcon icon={Cancel01Icon} size={16} aria-hidden="true" />
+          </Button>
+        </div>
+      )}
+
+      {!choices && !error && (
+        <div role="status" aria-label="Cargando permisos y accesos" className="owner-panel-stack">
+          <SkeletonStatGrid count={3} />
+          <SkeletonTable rows={4} />
+        </div>
+      )}
+
+      {choices && (
+        <>
+          <div className="owner-mgmt-stats">
+            <StatTile
+              label="Personal registrado"
+              value={staff.length}
+              detail={`${staff.filter((item) => item.is_admin).length} con acceso Admin`}
+            />
+            <StatTile
+              label="Paquetes activos"
+              value={activeBundles.length}
+              detail={`${choices.bundles.length} en catálogo`}
+            />
+            <StatTile
+              label="Asignaciones vigentes"
+              value={activeAssignments.length}
+              detail={`${choices.branches.length} ${choices.branches.length === 1 ? 'sucursal' : 'sucursales'}`}
+            />
+          </div>
+
+          <div className="owner-mgmt-workspace">
+            <Panel className="owner-staff-panel">
+              <div className="owner-panel-stack">
+                <div className="owner-section-head">
+                  <div>
+                    <h2 className="owner-section-title">Personal y accesos</h2>
+                    <p className="owner-section-sub">
+                      Selecciona una cuenta para configurar su acceso Admin, sucursales de recepción y paquetes.
+                    </p>
+                  </div>
+                  {staff.length > 3 && (
+                    <div className="owner-search-box">
+                      <span className="owner-search-icon" aria-hidden="true">
+                        <HugeiconsIcon icon={Search01Icon} size={16} />
+                      </span>
+                      <input
+                        type="search"
+                        aria-label="Buscar empleado"
+                        placeholder="Buscar por usuario o correo..."
+                        value={searchQuery}
+                        onChange={(event) => setSearchQuery(event.target.value)}
+                      />
+                    </div>
+                  )}
+                </div>
+
+                {staff.length === 0 ? (
+                  <EmptyState title="No hay cuentas de personal todavía">
+                    Crea o vincula empleados en la sección de Personal para asignarles permisos aquí.
+                  </EmptyState>
+                ) : filteredStaff.length === 0 ? (
+                  <EmptyState title="Sin coincidencias">
+                    No encontramos cuentas que coincidan con "{searchQuery}".
+                  </EmptyState>
                 ) : (
-                  <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                    {choices.assignments.map((assignment) => {
-                      const bundle = choices.bundles.find((item) => item.id === assignment.bundle_id);
-                      const person = choices.staff.find((item) => item.id === assignment.staff_id);
-                      const branch = choices.branches.find((item) => item.id === assignment.branch_id);
-
-                      return (
-                        <li
-                          key={assignment.id}
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            padding: '8px 12px',
-                            background: 'var(--color-canvas, #1a1a1a)',
-                            borderRadius: '6px',
-                          }}
-                        >
-                          <div style={{ fontSize: '13px' }}>
-                            <strong>{person?.login_identifier ?? 'Staff'}</strong> — {bundle?.name ?? 'Bundle'} —{' '}
-                            <Badge tone="neutral">{assignment.scope_kind}</Badge>
-                            {branch ? ` (${branch.name})` : ''}
-                          </div>
-                          {assignment.is_active && (
-                            <Button
-                              variant="secondary"
-                              disabled={busy}
-                              onClick={() => void mutate(() => revokeRoleBundle(request, assignment.id))}
-                            >
-                              Revoke assignment
-                            </Button>
-                          )}
-                        </li>
-                      );
-                    })}
+                  <ul className="owner-staff-list" aria-label="Personal">
+                    {filteredStaff.map(renderStaffCard)}
                   </ul>
                 )}
               </div>
-            </div>
-          </Panel>
+            </Panel>
 
-          {/* Panel 3: Individual Roles */}
-          <Panel className="owner-individual-panel">
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-              <h3 style={{ fontSize: '16px', margin: 0 }}>Individual Admin and Reception access</h3>
-              <p style={{ color: 'var(--color-muted)', fontSize: '13px', margin: 0 }}>
-                Configure base roles, platform admin status, or assign specific branch reception station permissions.
-              </p>
-
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '16px', alignItems: 'flex-end' }}>
-                <div className="field" style={{ minWidth: '260px', flex: 1 }}>
-                  <label htmlFor="individual-staff">Existing staff account</label>
-                  <select
-                    id="individual-staff"
-                    value={staffId}
-                    onChange={(event) => setStaffId(event.target.value)}
-                  >
-                    <option value="">Choose staff</option>
-                    {staff.map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.login_identifier}
-                      </option>
-                    ))}
-                  </select>
+            <Panel className="owner-bundles-panel">
+              <div className="owner-panel-stack">
+                <div>
+                  <h2 className="owner-section-title">Paquetes de permisos</h2>
+                  <p className="owner-section-sub">
+                    Agrupa permisos por puesto (por ejemplo, Encargado o Contador) para asignarlos rápido.
+                  </p>
                 </div>
 
-                {selectedStaff && (
-                  <>
-                    {selectedStaff.can_be_admin && (
-                      <Button
-                        variant="secondary"
-                        type="button"
-                        disabled={busy}
-                        onClick={() => void mutate(() => setAdminRole(request, selectedStaff.id, !selectedStaff.is_admin))}
+                {choices.bundles.length === 0 ? (
+                  <p className="owner-detail-hint">
+                    Aún no hay paquetes creados. Usa el editor de abajo para crear el primero.
+                  </p>
+                ) : (
+                  <ul className="owner-bundle-list" aria-label="Catálogo de paquetes">
+                    {choices.bundles.map((bundle) => (
+                      <li
+                        key={bundle.id}
+                        className={`owner-bundle-card ${editingBundleId === bundle.id ? 'is-editing' : ''} ${bundle.is_active ? '' : 'is-inactive'}`.trim()}
                       >
-                        {selectedStaff.is_admin ? 'Revoke Admin identity' : 'Grant Admin identity'}
+                        <div className="owner-bundle-head">
+                          <div className="owner-bundle-title">
+                            <span>{bundle.name}</span>
+                            <Badge tone={bundle.is_active ? 'success' : 'neutral'}>
+                              {bundle.is_active ? 'Activo' : 'Inactivo'}
+                            </Badge>
+                            <span className="owner-bundle-count">
+                              ({bundle.permissions.length})
+                            </span>
+                          </div>
+                          <div className="owner-bundle-actions">
+                            {bundle.is_active && (
+                              <Button
+                                variant="secondary"
+                                type="button"
+                                disabled={busy}
+                                onClick={() => startEditBundle(bundle)}
+                              >
+                                <span className="owner-inline-icon">
+                                  <HugeiconsIcon icon={PencilEdit02Icon} size={15} aria-hidden="true" />
+                                  <span>Editar</span>
+                                </span>
+                              </Button>
+                            )}
+                            <Button
+                              variant="secondary"
+                              type="button"
+                              disabled={busy || !bundle.is_active}
+                              onClick={() =>
+                                void mutate(
+                                  () => deactivateRoleBundle(request, bundle.id),
+                                  `Paquete "${bundle.name}" desactivado.`,
+                                )
+                              }
+                            >
+                              Desactivar
+                            </Button>
+                          </div>
+                        </div>
+
+                        <div className="owner-perm-tags">
+                          {bundle.permissions.map((perm) => (
+                            <span key={perm} className="owner-perm-tag">
+                              {getPermissionMeta(perm).label}
+                            </span>
+                          ))}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+
+                <div className="owner-bundle-editor">
+                  <div className="owner-section-head">
+                    <h3 className="owner-section-title">
+                      {editingBundleId ? `Editando: ${bundleName || 'paquete'}` : 'Crear paquete de permisos'}
+                    </h3>
+                    {editingBundleId && (
+                      <Button variant="secondary" type="button" disabled={busy} onClick={startNewBundle}>
+                        Cancelar edición
                       </Button>
                     )}
+                  </div>
 
-                    <div className="field" style={{ minWidth: '200px' }}>
-                      <label htmlFor="reception-branch">Reception branch</label>
-                      <select
-                        id="reception-branch"
-                        value={individualBranchId}
-                        onChange={(event) => setIndividualBranchId(event.target.value)}
-                      >
-                        <option value="">Choose branch</option>
-                        {choices.branches.map((item) => (
-                          <option key={item.id} value={item.id}>
-                            {item.name} ({item.code})
-                          </option>
-                        ))}
-                      </select>
+                  <fieldset disabled={busy}>
+                    <legend className="sr-only">Editor de paquete de permisos</legend>
+
+                    <div className="field">
+                      <label htmlFor="role-bundle-name">Nombre del paquete</label>
+                      <input
+                        ref={bundleNameInputRef}
+                        id="role-bundle-name"
+                        value={bundleName}
+                        onChange={(event) => setBundleName(event.target.value)}
+                        placeholder="ej. Encargado de sucursal"
+                      />
                     </div>
 
-                    <Button
-                      variant="secondary"
-                      type="button"
-                      disabled={busy || !individualBranchId}
-                      onClick={() =>
-                        void mutate(() =>
-                          setReceptionRole(
-                            request,
-                            selectedStaff.id,
-                            individualBranchId,
-                            !selectedStaff.reception_branch_ids.includes(individualBranchId)
-                          )
-                        )
-                      }
-                    >
-                      {selectedStaff.reception_branch_ids.includes(individualBranchId)
-                        ? 'Revoke Reception access'
-                        : 'Grant Reception access'}
-                    </Button>
-                  </>
-                )}
+                    <div className="owner-perm-groups">
+                      {groupedPermissions.map(({ group, items }) => (
+                        <div key={group} className="owner-perm-group">
+                          <p className="owner-perm-group-title">{group}</p>
+                          <div className="owner-perm-grid">
+                            {items.map((permission) => {
+                              const meta = getPermissionMeta(permission);
+                              const checked = selectedPermissions.includes(permission);
+                              return (
+                                <label
+                                  key={permission}
+                                  className={`owner-perm-option ${checked ? 'is-checked' : ''}`.trim()}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    onChange={(event) =>
+                                      setSelectedPermissions((current) =>
+                                        event.target.checked
+                                          ? [...current, permission]
+                                          : current.filter((item) => item !== permission),
+                                      )
+                                    }
+                                  />
+                                  <span className="owner-perm-option-text">
+                                    <span className="owner-perm-option-label">{meta.label}</span>
+                                    <span className="owner-perm-option-desc">{meta.description}</span>
+                                  </span>
+                                </label>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="owner-editor-footer">
+                      <span className="owner-editor-count">
+                        {selectedPermissions.length}{' '}
+                        {selectedPermissions.length === 1 ? 'permiso seleccionado' : 'permisos seleccionados'}
+                      </span>
+                      <Button
+                        variant="primary"
+                        type="button"
+                        loading={busy}
+                        disabled={busy || !bundleName.trim() || selectedPermissions.length === 0}
+                        onClick={() =>
+                          void mutate(async () => {
+                            await saveRoleBundle(
+                              request,
+                              { name: bundleName.trim(), permissions: selectedPermissions },
+                              editingBundleId || undefined,
+                            );
+                            setBundleName('');
+                            setSelectedPermissions([]);
+                            setEditingBundleId('');
+                          }, editingBundleId ? 'Cambios del paquete guardados.' : 'Paquete creado.')
+                        }
+                      >
+                        {editingBundleId ? 'Guardar cambios' : 'Crear paquete'}
+                      </Button>
+                    </div>
+                  </fieldset>
+                </div>
               </div>
-            </div>
-          </Panel>
-        </div>
+            </Panel>
+          </div>
+        </>
       )}
     </section>
   );

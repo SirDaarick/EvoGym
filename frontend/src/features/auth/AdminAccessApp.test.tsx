@@ -81,7 +81,7 @@ describe('Admin employee PIN integration', () => {
 
   it('does not mount lockout alerts for an Admin without employee-management capability', async () => {
     mount(makeFetch({ isOwner: true }));
-    expect(await screen.findByRole('region', { name: 'Owner management' })).toBeTruthy();
+    expect(await screen.findByRole('region', { name: 'Permisos y accesos' })).toBeTruthy();
     expect(screen.queryByRole('region', { name: 'Employee lockout alerts' })).toBeNull();
   });
 
@@ -114,12 +114,12 @@ describe('Admin employee PIN integration', () => {
     const nonOwner = makeFetch();
     mount(nonOwner);
     await screen.findByRole('heading', { name: 'Employee PIN management' });
-    expect(screen.queryByRole('region', { name: 'Owner management' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Permisos y accesos' })).not.toBeInTheDocument();
 
     const owner = makeFetch({ isOwner: true });
     mount(owner);
-    expect(await screen.findByRole('region', { name: 'Owner management' })).toBeInTheDocument();
-    expect((await screen.findAllByRole('option', { name: 'employee@example.test' })).length).toBeGreaterThan(0);
+    expect(await screen.findByRole('region', { name: 'Permisos y accesos' })).toBeInTheDocument();
+    expect(await screen.findByText('employee@example.test')).toBeInTheDocument();
     expect(owner.mock.calls.some(([input]) => String(input).includes('/role-management/staff'))).toBe(true);
   });
 

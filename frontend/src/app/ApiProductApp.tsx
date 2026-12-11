@@ -75,6 +75,7 @@ const pageTitles: Record<string, string> = {
   '/reception/inventory': 'Inventario y conteo físico',
   '/owner/history': 'Historial de movimientos',
   '/owner/plans': 'Catálogo de planes',
+  '/owner/permissions': 'Permisos y accesos',
   '/owner/gimi': 'Monitor y Conocimiento de Gimi',
 };
 
