@@ -62,6 +62,21 @@ describe('PwaInstallPrompt', () => {
     vi.restoreAllMocks();
   });
 
+  it('retires a dismissed prompt and allows a new browser invitation', async () => {
+    const user = userEvent.setup();
+    render(<PwaInstallPrompt />);
+    const first = createBeforeInstallPromptEvent();
+    Object.assign(first.event, { userChoice: Promise.resolve({ outcome: 'dismissed' }) });
+    act(() => { window.dispatchEvent(first.event); });
+    await user.click(screen.getByRole('button', { name: 'Instalar App' }));
+    expect(screen.queryByRole('button', { name: 'Instalar App' })).not.toBeInTheDocument();
+    const next = createBeforeInstallPromptEvent();
+    act(() => { window.dispatchEvent(next.event); });
+    await user.click(screen.getByRole('button', { name: 'Instalar App' }));
+    expect(first.promptMock).toHaveBeenCalledTimes(1);
+    expect(next.promptMock).toHaveBeenCalledTimes(1);
+  });
+
   it('renders nothing initially when beforeinstallprompt has not fired and not on iOS', () => {
     const { container } = render(<PwaInstallPrompt />);
     expect(container).toBeEmptyDOMElement();

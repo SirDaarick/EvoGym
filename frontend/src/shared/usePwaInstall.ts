@@ -160,12 +160,13 @@ export function usePwaInstall(): UsePwaInstallReturn {
     if (!deferredPrompt) {
       return false;
     }
+    // The browser consumes this event even when the user dismisses the prompt.
+    setDeferredPrompt(current => current === deferredPrompt ? null : current);
     try {
       await deferredPrompt.prompt();
       const choice = await deferredPrompt.userChoice;
       if (choice.outcome === 'accepted') {
         setIsInstalled(true);
-        setDeferredPrompt(null);
         return true;
       }
       return false;
