@@ -39,14 +39,14 @@ Status values used below: **Live**, **Partial** (mixed live/demo), **Demo-only**
 - **Gap:** account-existence policy is unresolved (D-025).
 - **Code:** `features/auth/AdminRecoveryPage.tsx` — `admin_auth.py:134,141`.
 
-### 1.3 Kiosk profile pick + PIN
-- **Actor:** receptionist (admin unlocks the PC first). **Status:** Live.
+### 1.3 Reception computer: profile pick + PIN
+- **Actor:** receptionist (an admin authorizes the PC once). **Status:** Live.
 - **Ideal flow:**
-  1. Admin unlocks the reception PC.
-  2. Receptionist picks their profile and enters the PIN.
-  3. Only branches assigned by the admin are accessible.
-- **Rules:** 5 failed attempts lock the profile for 5 minutes and raise an admin security alert.
-- **Code:** `features/staff/StaffProfileSelection.tsx`, `features/auth/OperationalLogin.tsx` — `reception_auth.py:32,41`, `profile_access.py:152-223`.
+  1. Admin signs in on the PC and presses "Usar esta computadora como recepción" in Personal. That Admin session ends there.
+  2. The PC lists only the active employees of that branch; each one picks their profile and enters the PIN.
+  3. After 5 idle minutes the screen asks for the PIN again and keeps the sale in progress.
+- **Rules:** the authorization lasts 90 days and every correct PIN renews it; an admin can revoke it at any time. One employee session at a time per PC. 5 failed attempts lock the profile for 5 minutes and raise an admin security alert.
+- **Code:** `features/staff/StaffProfileSelection.tsx`, `features/auth/ReceptionLock.tsx`, `features/owner/staff/ReceptionStations.tsx` — `api/profile_access.py`, `auth/profile_access.py`.
 
 ### 1.4 First PIN change
 - **Actor:** receptionist. **Status:** Live.

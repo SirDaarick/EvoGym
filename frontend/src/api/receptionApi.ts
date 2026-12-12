@@ -60,10 +60,6 @@ export function readOperationalToken(): string | null {
 
 export const resolveOperationalToken = readOperationalToken;
 
-export function clearOperationalToken(): void {
-  window.sessionStorage.removeItem(TOKEN_KEY);
-}
-
 export async function request<T>(config: ReceptionConfig, path: string, token?: string, init: RequestInit = {}): Promise<T> {
   let response: Response;
   try {
@@ -96,16 +92,6 @@ export async function request<T>(config: ReceptionConfig, path: string, token?: 
     );
   }
   return response.status === 204 ? undefined as T : response.json() as Promise<T>;
-}
-
-export async function signInReception(loginIdentifier: string, pin: string): Promise<void> {
-  const config = getReceptionConfig();
-  const result = await request<{ access_token: string; token_type: string }>(config, '/api/v1/auth/staff/sessions', undefined, {
-    method: 'POST',
-    body: JSON.stringify({ login_identifier: loginIdentifier.trim(), pin, branch_id: config.branchId }),
-  });
-  if (result.token_type.toLowerCase() !== 'bearer' || !result.access_token) throw new Error('El servidor devolvió una sesión inválida.');
-  window.sessionStorage.setItem(TOKEN_KEY, result.access_token);
 }
 
 export async function searchReceptionMembers(query: string, token: string): Promise<OperationalMember[]> {
