@@ -291,6 +291,68 @@ def test_profile_proof_enforces_idle_and_absolute_upper_bounds(tmp_path):
         engine.dispose()
 
 
+def test_successful_pin_entry_renews_the_device_proof_but_a_wrong_pin_does_not(tmp_path):
+    database_url = f"sqlite+pysqlite:///{(tmp_path / 'proof-renewal.db').as_posix()}"
+    engine = create_engine(database_url)
+    Base.metadata.create_all(engine)
+    factory = sessionmaker(engine)
+    try:
+        admin_id = seed_admin(factory)
+        staff_id, branch_id = _seed_employee(factory, "employee@example.invalid", "employee")
+        profile_id = _add_profile(factory, staff_id, branch_id, "Employee")
+        now = datetime.now(timezone.utc)
+        code = issue_device_pairing_code(factory, admin_id, staff_id, clock=lambda: now)
+        binding = bind_profile_access(factory, code.raw_code, clock=lambda: now)
+
+        def proof_expiry():
+            with factory() as session:
+                return session.get(StaffPairedDevice, binding.device_id).profile_access_expires_at.replace(tzinfo=timezone.utc)
+
+        def enter(day, pin="246810"):
+            return issue_profile_session(factory, profile_id, branch_id, pin,
+                                         paired_credential=binding.credential, clock=lambda: now + timedelta(days=day))
+
+        assert proof_expiry() == now + timedelta(days=90)
+        with pytest.raises(AuthorizationDenied):
+            enter(1, pin="000000")
+        assert proof_expiry() == now + timedelta(days=90)
+
+        for day in (25, 50, 75, 100, 125):
+            enter(day)
+            assert proof_expiry() == now + timedelta(days=day + 90)
+
+        with pytest.raises(AuthorizationDenied):
+            enter(155)
+    finally:
+        engine.dispose()
+
+
+def test_successful_pin_entry_renews_the_profile_cookie(tmp_path):
+    database_url = f"sqlite+pysqlite:///{(tmp_path / 'cookie-renewal.db').as_posix()}"
+    engine = create_engine(database_url)
+    Base.metadata.create_all(engine)
+    factory = sessionmaker(engine)
+    try:
+        admin_id = seed_admin(factory)
+        staff_id, branch_id = _seed_employee(factory, "employee@example.invalid", "employee")
+        profile_id = _add_profile(factory, staff_id, branch_id, "Employee")
+        code = issue_device_pairing_code(factory, admin_id, staff_id)
+        app = create_app(configured_settings(database_url, cors_allowed_origins="https://trusted.example"))
+        with TestClient(app) as client:
+            headers = {"Origin": "https://trusted.example"}
+            paired = client.post("/api/v1/auth/profile-access/pair", json={"pairing_code": code.raw_code}, headers=headers)
+            body = {"profile_id": str(profile_id), "branch_id": str(branch_id)}
+            denied = client.post("/api/v1/auth/profile-access/sessions", json={**body, "pin": "000000"}, headers=headers)
+            entered = client.post("/api/v1/auth/profile-access/sessions", json={**body, "pin": "246810"}, headers=headers)
+        assert denied.status_code == 401
+        assert "set-cookie" not in denied.headers
+        assert entered.status_code == 201
+        assert entered.headers["set-cookie"] == paired.headers["set-cookie"]
+        assert "max-age=7776000" in entered.headers["set-cookie"].lower()
+    finally:
+        engine.dispose()
+
+
 def test_rebinding_and_logout_revoke_profile_proof_and_employee_phone_session(tmp_path):
     database_url = f"sqlite+pysqlite:///{(tmp_path / 'proof-replacement.db').as_posix()}"
     engine = create_engine(database_url)

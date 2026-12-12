@@ -578,6 +578,8 @@ def issue_profile_session(session_factory: sessionmaker[Session], profile_id: UU
         ))
         if paired_device is not None:
             paired_device.profile_access_last_used_at = now
+            # Only a correct PIN extends the pairing; listing profiles must not.
+            paired_device.profile_access_expires_at = now + EMPLOYEE_ABSOLUTE
         queue_security_event(session, make_security_event(
             SecurityEventType.STAFF_SESSION_ISSUED, employee_id=target_id,
             device_id=station.id if station is not None else (paired_device.id if paired_device is not None else source_device.id),

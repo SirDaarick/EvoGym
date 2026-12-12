@@ -162,11 +162,14 @@ def paired_profiles(request: Request, response: Response, configured=Depends(_st
 async def enter_paired_profile(request: Request, response: Response, configured=Depends(_staff_rate_limit)):
     _require_cookie_post(request)
     body = await _bounded_body(request, ProfileEntryBody)
-    _settings, factory = configured
+    settings, factory = configured
+    credential = request.cookies.get(_COOKIE_NAME, "")
     result = service.enter_profile(
         factory, request.app.state.password_hash_capacity, body.profile_id, body.branch_id, body.pin,
-        UUID(request_id()), paired_credential=request.cookies.get(_COOKIE_NAME, ""),
+        UUID(request_id()), paired_credential=credential,
     )
+    if not isinstance(result, ProfilePinSetupRequired):
+        _set_profile_cookie(response, settings, credential)
     response.headers["Cache-Control"] = "no-store"
     return _entry_response(result)
 
