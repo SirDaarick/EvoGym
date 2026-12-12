@@ -188,8 +188,6 @@ def authenticate_admin(session_factory: sessionmaker[Session], login_identifier:
         elif credential is not None and locked:
             pass
         elif credential is not None and permitted and hash_valid:
-            credential.failed_attempts = 0
-            credential.locked_until = None
             active_rows = _lock_active_admin_sessions(session, staff.id, category, now)
             device = session.scalar(select(AdminTrustedDevice).where(
                 AdminTrustedDevice.staff_id == staff.id,
@@ -198,6 +196,7 @@ def authenticate_admin(session_factory: sessionmaker[Session], login_identifier:
                 AdminTrustedDevice.revoked_at.is_(None),
             ).with_for_update()) if cookie_digest else None
             if device is not None and now - _utc(device.last_used_at) < timedelta(seconds=ADMIN_IDLE_SECONDS) and now - _utc(device.created_at) < timedelta(seconds=ADMIN_ABSOLUTE_SECONDS):
+                credential.failed_attempts = 0
                 device.last_used_at = now
                 notice = getattr(delivery, "enqueue_admin_security_notice", None)
                 if active_rows and not callable(notice):
@@ -214,6 +213,10 @@ def authenticate_admin(session_factory: sessionmaker[Session], login_identifier:
                     notice(credential.recovery_email, category)
             else:
                 totp_enabled = credential.totp_enabled_at is not None and credential.totp_secret_encrypted is not None
+                # With a second step pending, only the right code clears the counter: otherwise retyping the
+                # password between wrong codes would allow guessing them without ever locking.
+                if not totp_enabled:
+                    credential.failed_attempts = 0
                 if not totp_enabled and (
                     credential.recovery_email_verified_at is None
                     or delivery is None

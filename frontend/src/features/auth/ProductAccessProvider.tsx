@@ -3,7 +3,7 @@ import type { QueryClient } from '@tanstack/react-query';
 import { queryClient as defaultQueryClient } from '../../app/queryClient';
 import { AdminAuthClient } from '../../api/adminAuthApi';
 import {
-  authorizeReceptionStation, changeProfileInitialPin, enterEmployeeProfile, getAdminProfileChoices, getPairedProfileChoices, logoutEmployeeProfileSession, logoutProfileAccess, ProfileAccessApiError,
+  authorizeReceptionStation, changeProfileInitialPin, enterEmployeeProfile, getAdminProfileChoices, getPairedProfileChoices, logoutEmployeeProfileSession, logoutProfileAccess, OFFLINE_SESSION_PREFIX, ProfileAccessApiError,
   pairWithCode, type AuthorizedDevice, type PairedProfileChoices, type ProfileEntryOutcome, type ProfileEntrySession, type ProfileIdentityChoice,
 } from '../../api/profileAccessApi';
 import { adminEntry } from './adminEntry';
@@ -241,8 +241,11 @@ function ProductAccessState({ children, apiOrigin, fetchImpl, queryClient }: { c
         try {
           const offlineRes = await verifyOfflinePin(openLocalDb(), identity.id, pin);
           if (offlineRes.success) {
-            const offlineSession: ProfileEntrySession = {
-              accessToken: `offline-session-${identity.id}`,
+            // Unlocking during an outage keeps the live server session, so work goes on when the connection returns.
+            const held = principal?.kind === 'employee' && principal.identity.id === identity.id
+              && principal.branch.profile_id === branch.profile_id ? principal.session : null;
+            const offlineSession: ProfileEntrySession = held ?? {
+              accessToken: `${OFFLINE_SESSION_PREFIX}${identity.id}`,
               expiresAt: Date.now() + 24 * 3600 * 1000,
               purpose: 'employee_profile',
               identityId: identity.id,

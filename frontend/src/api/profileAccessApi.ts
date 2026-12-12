@@ -239,7 +239,11 @@ export async function logoutProfileAccess(options: Options = {}): Promise<void> 
   if (response.status !== 204) throw new ProfileAccessApiError(response.status);
 }
 
+/** A PIN checked without connection has no session on the server, so there is nothing to close there. */
+export const OFFLINE_SESSION_PREFIX = 'offline-session-';
+
 export async function logoutEmployeeProfileSession(accessToken: string, options: Options = {}): Promise<void> {
+  if (typeof accessToken === 'string' && accessToken.startsWith(OFFLINE_SESSION_PREFIX)) return;
   if (typeof accessToken !== 'string' || accessToken.length < 40) throw new ProfileAccessApiError();
   const origin = configuredOrigin(options.apiOrigin);
   let response: Response;
@@ -249,6 +253,7 @@ export async function logoutEmployeeProfileSession(accessToken: string, options:
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` }, body: '{}',
     });
   } catch { throw new ProfileAccessApiError(); }
-  if (response.status !== 204) throw new ProfileAccessApiError(response.status);
+  // 401: the server no longer knows this session, so it is already closed and retrying would never succeed.
+  if (response.status !== 204 && response.status !== 401) throw new ProfileAccessApiError(response.status);
 }
 

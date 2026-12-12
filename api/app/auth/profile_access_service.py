@@ -55,7 +55,7 @@ def change_pin(factory, semaphore: BoundedSemaphore, profile_id: UUID, branch_id
                admin_session_id: UUID | None = None) -> None:
     kwargs = ({"paired_credential": paired_credential} if admin_id is None
               else {"admin_id": admin_id, "admin_session_id": admin_session_id})
-    with hash_capacity(semaphore):
+    with hash_capacity(semaphore), http_errors(*_DENIED):
         changed = change_profile_initial_pin(factory, profile_id, branch_id, current_pin, new_pin, **kwargs)
     if not changed:
         raise HttpStatusError(401)

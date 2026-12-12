@@ -521,17 +521,19 @@ def issue_profile_session(session_factory: sessionmaker[Session], profile_id: UU
     now = _utc(clock())
     paired_digest = _token_digest(paired_credential) if paired_credential is not None else None
     with session_factory() as session:
-        # Unknown devices stop here, before they can count PIN failures against an employee.
-        on_station = paired_digest is not None and _live_station(session, paired_digest, now) is not None
-        if paired_credential is not None and not on_station and session.scalar(select(StaffPairedDevice.id).where(
+        known_station = _live_station(session, paired_digest, now) if paired_digest is not None else None
+        on_station = known_station is not None
+        paired_staff_id = session.scalar(select(StaffPairedDevice.staff_id).where(
             StaffPairedDevice.profile_access_digest == paired_digest, StaffPairedDevice.revoked_at.is_(None),
-        )) is None:
+        )) if paired_credential is not None and not on_station else None
+        # A device may only count PIN failures against employees it could let in.
+        if paired_credential is not None and (known_station.branch_id != branch_id if on_station else paired_staff_id is None):
             raise AuthorizationDenied("Authorization denied")
         probe = session.execute(select(StaffRosterProfile.staff_user_id, StaffUser.login_identifier)
                                .join(StaffUser, StaffUser.id == StaffRosterProfile.staff_user_id)
                                .where(StaffRosterProfile.id == profile_id,
                                       StaffRosterProfile.branch_id == branch_id)).one_or_none()
-    if probe is None or probe[0] is None:
+    if probe is None or probe[0] is None or (paired_staff_id is not None and probe[0] != paired_staff_id):
         raise AuthorizationDenied("Authorization denied")
     target_id, login_identifier = probe
     authentication = authenticate_pin(session_factory, login_identifier, pin, clock=clock)

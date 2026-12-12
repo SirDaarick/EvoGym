@@ -238,3 +238,19 @@ def test_backup_code_still_works_when_the_stored_secret_cannot_be_decrypted(tmp_
         path = f"/api/v1/auth/devices/approval/{pending['approval_id']}/totp"
         assert client.post(path, json={"poll_token": pending["poll_token"], "code": "000000"}).status_code == 401
         assert client.post(path, json={"poll_token": pending["poll_token"], "code": "ABCD-EFGH"}).status_code == 200
+
+
+def test_retyping_the_password_does_not_clear_wrong_codes(tmp_path):
+    app, factory, _ = _make_app(tmp_path)  # locks after 3 attempts
+    with factory.begin() as session:
+        credential = session.scalar(select(AdminPasswordCredential))
+        credential.totp_secret_encrypted = "unreadable"
+        credential.totp_enabled_at = datetime.now(timezone.utc)
+    body = {"login_identifier": "owner@example.invalid", "password": "synthetic-admin-password", "category": "computer"}
+    with TestClient(app) as client:
+        for _ in range(3):
+            pending = client.post("/api/v1/auth/sessions", json=body)
+            assert pending.status_code == 202
+            assert client.post(f"/api/v1/auth/devices/approval/{pending.json()['approval_id']}/totp", json={
+                "poll_token": pending.json()["poll_token"], "code": "000000"}).status_code == 401
+        assert client.post("/api/v1/auth/sessions", json=body).status_code == 401

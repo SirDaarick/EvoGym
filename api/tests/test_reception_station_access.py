@@ -311,3 +311,24 @@ def test_pin_login_without_a_device_check_is_gone(tmp_path):
         response = gym.client.post("/api/v1/auth/staff/sessions", json={
             "login_identifier": "ana@example.invalid", "pin": "246810", "branch_id": str(gym.branch)})
         assert response.status_code in (404, 405)
+
+
+def test_a_device_cannot_lock_the_pin_of_people_it_could_never_let_in(tmp_path):
+    with _gym(tmp_path) as gym:
+        code = issue_device_pairing_code(gym.factory, gym.admin, gym.ana, ttl_seconds=600).raw_code
+        phone = TestClient(gym.client.app)  # shares the running app; its own lifespan would shut it down
+        assert phone.post(f"{BASE}/pair", json={"pairing_code": code}, headers=ORIGIN).status_code in (200, 201)
+        assert phone.post(f"{BASE}/sessions", headers=ORIGIN, json={
+            "profile_id": str(gym.beto_profile), "branch_id": str(gym.branch), "pin": "000000"}).status_code == 401
+        _authorize(gym)
+        assert _enter(gym, gym.other_profile, "000000", gym.other_branch).status_code == 401
+        with gym.factory() as session:
+            assert set(session.scalars(select(StaffCredential.failed_attempts))) == {0}
+
+
+def test_first_pin_change_without_an_authorized_device_is_unauthorized(tmp_path):
+    with _gym(tmp_path) as gym:
+        gym.client.cookies.set(COOKIE, "x" * 43, path=BASE)
+        response = gym.client.post(f"{BASE}/first-pin-change", headers=ORIGIN, json={
+            "profile_id": str(gym.ana_profile), "branch_id": str(gym.branch), "current_pin": "246810", "new_pin": "975310"})
+        assert response.status_code == 401
