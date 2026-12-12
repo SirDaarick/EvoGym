@@ -66,6 +66,10 @@ docker logs evogym-api 2>&1 | grep "OPERATOR AUTH"
 
 Abre el enlace `...?approval_token=...` (válido 30 minutos) y el inicio de sesión pendiente se completa. Los enlaces de recuperación de contraseña aparecen igual. Quien pueda leer ese log puede aprobar equipos del dueño o restablecer su contraseña: limita el acceso al VPS y la retención de logs. Cuando exista un proveedor de correo, se sustituye esta entrega.
 
+### Autorizar la computadora de recepción (una vez por equipo)
+
+En la PC de recepción, el dueño inicia sesión y en **Personal → Computadoras de recepción** pulsa "Usar esta computadora como recepción". Su sesión se cierra ahí y el personal entra solo con su PIN. La autorización dura 90 días y se renueva con cada PIN correcto; si se borran los datos del navegador hay que repetir este paso.
+
 ## 4. Cloudflare Pages (frontend)
 
 Workers & Pages → Create → Pages → conectar el repositorio:
@@ -82,6 +86,7 @@ Después: Custom domains → `app.tudominio.com`.
 ## 5. Actualizar
 
 ```bash
+/usr/local/bin/evogym-backup   # respaldo antes de migrar
 git pull
 docker compose -f docker-compose.prod.yml --env-file .env.production build api
 docker compose -f docker-compose.prod.yml --env-file .env.production run --rm migrate

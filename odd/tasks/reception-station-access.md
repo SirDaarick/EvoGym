@@ -21,10 +21,10 @@ Runners: `api/.venv/Scripts/python.exe -m pytest` from `api/`; `npx vitest run`,
 
 ## Tasks
 
-- [ ] T1 Station backend (S1-S5, S9) - inline
-- [ ] T2 Remove the endpoint without device check (S8) - inline
-- [ ] T3 Station UI, Admin password gate (S1, S2, S4, S7, S11, S12) - inline
-- [ ] T4 Inactivity lock (S10) - inline
+- [x] T1 Station backend (S1-S5, S9) - inline - 99ea543
+- [x] T2 Remove the endpoint without device check (S8) - inline - 99ea543
+- [x] T3 Station UI, Admin password gate (S1, S2, S4, S7, S11, S12) - inline - 6495495, dcb6750
+- [x] T4 Inactivity lock (S10) - inline - 6495495
 - [ ] T5 Audit fixes and full verification - inline, plus one independent verifier (Risk item 2: auth)
 
 ## Log
@@ -35,3 +35,6 @@ Runners: `api/.venv/Scripts/python.exe -m pytest` from `api/`; `npx vitest run`,
 - Decision: no separate idle limit for stations; 90 days since the last correct PIN already is one.
 - Decision: no remote station code. If the station is lost, an employee code (existing) gets one person in until an Admin reaches the computer.
 - The `reception_stations` table already supports this; no migration.
+- 2026-12-12 Checks: frontend 956 Vitest passed (before dead-code removal), `tsc -b` and `vite build` clean; Playwright live flow 3/3 in Chromium against a scratch API (authorize PC with TOTP, sell cash and card, Admin on the same PC, close and open the shift).
+- 2026-12-12 Browser checks: lock appears after 5 real idle minutes and keeps the sale; a wrong PIN stays locked; one day before expiry a PIN renews to 90 days; an expired PC shows only the Admin login; a phone code works once and shows only that employee.
+- 2026-12-12 Audit fixes: 48a4cb9 (Gimi replied with model instructions, and "así no" confirmed a draft), df7b4f4 (backup codes unusable after the signing secret changed), dcb6750 (unused login screens, clearer verification and pairing steps).
