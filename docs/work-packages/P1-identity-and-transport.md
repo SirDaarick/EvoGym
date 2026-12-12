@@ -46,7 +46,7 @@ This is a contract proposal, not proof every route follows it. Keep generic tran
 
 Existing API paths verified: api/app/auth/admin.py, sessions.py, authorization.py, enrollment.py, devices.py; routers api/app/api/admin_auth.py, admin_sessions.py, admin_enrollment.py, device_pairing.py, staff_roster.py, members.py; observability api/app/observability/request_id.py. Existing FE transport candidates: frontend/src/api/receptionApi.ts and membershipCheckoutApi.ts; login candidate frontend/src/features/auth/OperationalLogin.tsx.
 
-Existing tests: api/tests/test_admin_auth.py, test_admin_sessions.py, test_authentication_failures.py, test_staff_auth.py, test_authorization.py, test_enrollment.py, test_devices.py; FE frontend/src/features/auth/OperationalLogin.test.tsx.
+Existing tests: api/tests/test_admin_auth.py, test_admin_sessions.py, test_authentication_failures.py, test_reception_station_access.py, test_authorization.py, test_enrollment.py, test_devices.py; FE frontend/src/features/auth/OperationalLogin.test.tsx.
 
 **PROPOSED conditional future paths:** frontend/src/api/operationalTransport.ts and operationalTransport.test.ts only if the accepted design needs a separate shared transport boundary. Existing router/schema files must be selected one at a time. Frontend route registration and API router registration are integrator-owned. Do not authorize api/app/**, frontend/src/**, every auth route or every test.
 
@@ -89,7 +89,7 @@ P1.1/P1.3 contract work can start while protected route implementation is pendin
 
 From api, focused synthetic API tests:
 
-    .\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider tests/test_admin_auth.py tests/test_admin_sessions.py tests/test_authentication_failures.py tests/test_staff_auth.py tests/test_authorization.py tests/test_enrollment.py tests/test_devices.py
+    .\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider tests/test_admin_auth.py tests/test_admin_sessions.py tests/test_authentication_failures.py tests/test_reception_station_access.py tests/test_authorization.py tests/test_enrollment.py tests/test_devices.py
 
 From frontend, if login/transport consumers change:
 

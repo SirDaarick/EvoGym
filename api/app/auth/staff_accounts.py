@@ -123,18 +123,37 @@ def resolve_staff_product_sale_intent(factory, principal: Principal, staff_id: U
 
 def list_reception_stations(factory, principal: Principal, branch_id: UUID) -> ReceptionStationPage:
     with factory.begin() as session:
-        _require_live_admin(session, principal, branch_id=branch_id, computer_only=True)
+        _require_live_admin(session, principal, branch_id=branch_id)
         return ReceptionStationPage(stations=[ReceptionStationItem(
             id=row.id, branch_id=row.branch_id, created_at=row.created_at,
             expires_at=row.expires_at, revoked_at=row.revoked_at,
         ) for row in q.reception_stations(session, branch_id)])
 
 
-def issue_reception_station(factory, principal: Principal, payload: ReceptionStationCreateRequest) -> ReceptionStationIssued:
+def _revoke_station(session, station: ReceptionStation, principal: Principal, now: datetime) -> None:
+    if station.revoked_at is not None:
+        return
+    station.revoked_at = now
+    queue_security_event(session, make_security_event(
+        SecurityEventType.RECEPTION_STATION_REVOKED,
+        device_id=station.id,
+        initiating_actor_id=principal.staff_id,
+        occurred_at=now,
+    ))
+    for row in q.lock_station_sessions(session, station.id):
+        row.revoked_at = now
+
+
+def issue_reception_station(factory, principal: Principal, payload: ReceptionStationCreateRequest, *,
+                            end_admin_session: bool = False, replaced_credential: str = "") -> ReceptionStationIssued:
     raw = secrets.token_urlsafe(32)
     now = datetime.now(timezone.utc)
     with factory.begin() as session:
         _actor, _target, branch = _require_live_admin(session, principal, branch_id=payload.branch_id, computer_only=True)
+        if replaced_credential:
+            replaced = q.lock_station_by_digest(session, hashlib.sha256(replaced_credential.encode()).hexdigest())
+            if replaced is not None:
+                _revoke_station(session, replaced, principal, now)
         station = ReceptionStation(
             branch_id=branch.id, created_by=principal.staff_id,
             credential_digest=hashlib.sha256(raw.encode("ascii")).hexdigest(),
@@ -142,6 +161,8 @@ def issue_reception_station(factory, principal: Principal, payload: ReceptionSta
         )
         session.add(station)
         session.flush()
+        if end_admin_session:
+            q.lock_auth_session(session, principal.session_id, principal.staff_id).revoked_at = now
         queue_security_event(session, make_security_event(
             SecurityEventType.RECEPTION_STATION_ISSUED,
             device_id=station.id,
@@ -157,20 +178,11 @@ def issue_reception_station(factory, principal: Principal, payload: ReceptionSta
 def revoke_reception_station(factory, principal: Principal, station_id: UUID, branch_id: UUID) -> None:
     now = datetime.now(timezone.utc)
     with factory.begin() as session:
-        _require_live_admin(session, principal, branch_id=branch_id, computer_only=True)
+        _require_live_admin(session, principal, branch_id=branch_id)
         station = q.lock_station(session, station_id, branch_id)
         if station is None:
             raise HttpStatusError(404)
-        if station.revoked_at is None:
-            station.revoked_at = now
-            queue_security_event(session, make_security_event(
-                SecurityEventType.RECEPTION_STATION_REVOKED,
-                device_id=station.id,
-                initiating_actor_id=principal.staff_id,
-                occurred_at=now,
-            ))
-            for row in q.lock_station_sessions(session, station.id):
-                row.revoked_at = now
+        _revoke_station(session, station, principal, now)
 
 
 def list_staff_accounts(factory, principal: Principal, branch_id: UUID) -> StaffAccountPage:

@@ -86,13 +86,20 @@ def lock_open_pairing_codes(session, staff_id: UUID):
 # --- staff accounts: reception stations ---------------------------------------------------------
 
 def reception_stations(session, branch_id: UUID):
-    return session.scalars(select(ReceptionStation).where(ReceptionStation.branch_id == branch_id)
+    return session.scalars(select(ReceptionStation).where(
+        ReceptionStation.branch_id == branch_id, ReceptionStation.source_admin_device_id.is_(None))
                            .order_by(ReceptionStation.created_at.desc(), ReceptionStation.id)).all()
 
 
 def lock_station(session, station_id: UUID, branch_id: UUID):
     return session.scalar(select(ReceptionStation).where(
         ReceptionStation.id == station_id, ReceptionStation.branch_id == branch_id,
+    ).execution_options(**_FRESH).with_for_update())
+
+
+def lock_station_by_digest(session, credential_digest: str):
+    return session.scalar(select(ReceptionStation).where(
+        ReceptionStation.credential_digest == credential_digest,
     ).execution_options(**_FRESH).with_for_update())
 
 

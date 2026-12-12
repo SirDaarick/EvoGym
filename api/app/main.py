@@ -75,7 +75,6 @@ class _AuthBodyLimitMiddleware:
     """Buffer only bounded auth request bodies before JSON parsing or hashing."""
     _paths = {
         "/api/v1/auth/sessions",
-        "/api/v1/auth/staff/sessions",
         "/api/v1/auth/reception/profiles",
         "/api/v1/auth/reception/sessions",
         "/api/v1/auth/recovery/start",
@@ -84,6 +83,7 @@ class _AuthBodyLimitMiddleware:
         "/api/v1/auth/profile-access/pair",
         "/api/v1/auth/profile-access/sessions",
         "/api/v1/admin/profile-access/sessions",
+        "/api/v1/auth/profile-access/station",
         "/api/v1/auth/profile-access/logout",
         "/api/v1/staff/credentials/first-change",
     }

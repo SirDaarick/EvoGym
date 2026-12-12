@@ -38,7 +38,7 @@ Do not equate roster profile with credentialed employee account. Staff without a
 
 Existing API paths verified: api/app/api/staff_roster.py, staff_schedules.py, staff_attendance.py; model exports api/app/db/models/__init__.py. FE: frontend/src/features/staff/staffStore.ts, frontend/src/features/reception/StaffAttendanceView.tsx, frontend/src/features/attendance/AttendanceCalendar.tsx, frontend/src/features/owner/StaffManagement.tsx. Current local staff store/views do not prove live API binding.
 
-Existing tests: api/tests/test_staff_roster.py, test_staff_schedules.py, test_staff_attendance.py, test_staff_auth.py; FE tests frontend/src/features/reception/StaffAttendanceView.test.tsx, frontend/src/features/attendance/AttendanceCalendar.test.tsx, frontend/src/features/owner/StaffManagement.test.tsx. Detailed task evidence: odd/tasks/bk-040-staff-labor-attendance.md, odd/tasks/bk-027-031-business-rules.md and odd/tasks/bk-029-member-checkin.md.
+Existing tests: api/tests/test_staff_roster.py, test_staff_schedules.py, test_staff_attendance.py, test_reception_station_access.py; FE tests frontend/src/features/reception/StaffAttendanceView.test.tsx, frontend/src/features/attendance/AttendanceCalendar.test.tsx, frontend/src/features/owner/StaffManagement.test.tsx. Detailed task evidence: odd/tasks/bk-040-staff-labor-attendance.md, odd/tasks/bk-027-031-business-rules.md and odd/tasks/bk-029-member-checkin.md.
 
 **PROPOSED conditional future paths:** existing staff router/query/schema/model files only as selected by an authorized subtask. A migration at api/migrations/versions/<revision>_staff_occurrence_attendance.py is proposed only if approved occurrence contract requires schema change and the serialized migration steward assigns a slot. No standalone frontend/src/api staff client was verified; do not assume or create one before transport approval.
 
@@ -90,7 +90,7 @@ Recurrence review can proceed independent of P3 member check-in. P6.3 online mar
 
 From api:
 
-    .\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider tests/test_staff_roster.py tests/test_staff_schedules.py tests/test_staff_attendance.py tests/test_staff_auth.py
+    .\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider tests/test_staff_roster.py tests/test_staff_schedules.py tests/test_staff_attendance.py tests/test_reception_station_access.py
 
 From frontend:
 

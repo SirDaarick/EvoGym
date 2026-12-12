@@ -1,9 +1,8 @@
-"""Admin/staff login, refresh, logout, device-approval and recovery use cases. HTTP transport in `app.api.admin_auth`.
+"""Admin login, refresh, logout, device-approval and recovery use cases. HTTP transport in `app.api.admin_auth`.
 
 Order of checks, bounded concurrent hashing and failure statuses mirror the original router exactly; failures are
 typed `HttpStatusError`s. Cookies and rate limiting stay in the transport layer.
 """
-from datetime import datetime, timedelta, timezone
 from threading import BoundedSemaphore
 from uuid import UUID
 
@@ -11,9 +10,7 @@ from app.auth.admin import (
     AdminLoginPending, approve_admin_login, authenticate_admin, logout_admin_session, poll_admin_login_approval,
     refresh_admin_session, verify_admin_login_totp,
 )
-from app.auth.authorization import AuthorizationDenied
 from app.auth.recovery import complete_recovery, start_recovery
-from app.auth.sessions import issue_session
 from app.errors import HttpStatusError
 from app.observability.logging import request_id
 
@@ -45,19 +42,6 @@ def login(factory, settings, semaphore: BoundedSemaphore, *, login_identifier: s
     if result is None:
         raise HttpStatusError(401)
     return result
-
-
-def staff_login(factory, settings, semaphore: BoundedSemaphore, *, login_identifier: str, pin: str, branch_id: UUID):
-    if settings.staff_session_ttl_seconds is None:
-        raise HttpStatusError(503)
-    _acquire(semaphore)
-    try:
-        expires_at = datetime.now(timezone.utc) + timedelta(seconds=settings.staff_session_ttl_seconds)
-        return issue_session(factory, login_identifier.strip().casefold(), pin, branch_id, expires_at)
-    except AuthorizationDenied:
-        raise HttpStatusError(401) from None
-    finally:
-        semaphore.release()
 
 
 def recovery_start(factory, settings, delivery, login_identifier: str) -> None:

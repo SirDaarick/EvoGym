@@ -348,25 +348,6 @@ def test_global_deactivation_revokes_only_target_account_trust_and_protects_owne
         engine.dispose()
 
 
-def test_phone_staff_login_assigns_purpose_server_side_and_rejects_client_purpose(tmp_path):
-    url, engine, _factory, ids = _setup(tmp_path)
-    delivery = FakeRecoveryDelivery()
-    with TestClient(create_app(configured_settings(url, staff_session_ttl_seconds=900), recovery_delivery=delivery)) as client:
-        body = {"login_identifier": "reception@example.invalid", "pin": "2222", "branch_id": str(ids["branch_a"])}
-        issued = client.post("/api/v1/auth/staff/sessions", json=body)
-        assert issued.status_code == 201, issued.text
-        assert issued.headers["cache-control"] == "no-store"
-        from app.auth.sessions import _digest
-        with _factory() as session:
-            row = session.scalar(select(StaffSession).where(StaffSession.token_digest == _digest(issued.json()["access_token"])))
-            assert row.employee_purpose == "phone"
-            assert row.reception_station_id is None
-            assert row.absolute_expires_at.replace(tzinfo=timezone.utc) <= datetime.now(timezone.utc) + timedelta(days=90)
-        forged = client.post("/api/v1/auth/staff/sessions", json={**body, "purpose": "reception"})
-        assert forged.status_code == 422
-    engine.dispose()
-
-
 def test_admin_resolves_pending_sale_before_deactivation(tmp_path):
     from app.db.models import CashRegister, ProductSaleIntent, ProductSaleResolution
     url, engine, factory, ids = _setup(tmp_path)

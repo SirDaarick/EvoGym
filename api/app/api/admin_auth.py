@@ -51,13 +51,6 @@ class RecoveryCompleteBody(BaseModel):
     new_password: str = Field(min_length=1, max_length=4096)
 
 
-class StaffSessionBody(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    login_identifier: str = Field(min_length=1, max_length=320)
-    pin: str = Field(min_length=1, max_length=72)
-    branch_id: UUID
-
-
 def _configured(request: Request):
     settings = request.app.state.settings
     if not settings.admin_auth_configured or request.app.state.session_factory is None:
@@ -131,15 +124,6 @@ def login(body: LoginBody, request: Request, response: Response, configured=Depe
             "method": result.method,
         }
     return _session_response(response, settings, result)
-
-
-@router.post("/staff/sessions", status_code=201)
-def staff_login(body: StaffSessionBody, request: Request, response: Response, configured=Depends(_staff_rate_limit)):
-    settings, factory = configured
-    result = service.staff_login(factory, settings, request.app.state.password_hash_capacity,
-        login_identifier=body.login_identifier, pin=body.pin, branch_id=body.branch_id)
-    response.headers["Cache-Control"] = "no-store"
-    return _token_body(result)
 
 
 @router.post("/recovery/start", status_code=202)

@@ -204,7 +204,7 @@ def test_initial_pin_reset_locks_actor_and_target_staff_in_canonical_uuid_order(
 def _http_app(factory, tmp_path, **settings_overrides):
     values = dict(
         environment="test", database_url=f"sqlite+pysqlite:///{tmp_path / 'guarded-http.db'}", admin_session_ttl_seconds=3600,
-        staff_session_ttl_seconds=900, admin_lockout_attempts=5, admin_lockout_seconds=300,
+        admin_lockout_attempts=5, admin_lockout_seconds=300,
         auth_rate_limit_window_seconds=60, auth_rate_limit_requests=100,
         auth_request_max_bytes=8192, auth_max_concurrent_hashes=2,
         admin_token_signing_secret="x" * 32,
@@ -255,7 +255,7 @@ def test_admin_http_issue_then_employee_first_change_uses_normal_session_flow(pi
     factory, ids, _now = pin_store
     settings = Settings(
         environment="test", database_url=f"sqlite+pysqlite:///{tmp_path / 'http-change.db'}", admin_session_ttl_seconds=3600,
-        staff_session_ttl_seconds=900, admin_lockout_attempts=5, admin_lockout_seconds=300,
+        admin_lockout_attempts=5, admin_lockout_seconds=300,
         auth_rate_limit_window_seconds=60, auth_rate_limit_requests=100,
         auth_request_max_bytes=8192, auth_max_concurrent_hashes=2,
         admin_token_signing_secret="x" * 32, _env_file=None,
@@ -282,7 +282,7 @@ def test_http_admin_issue_is_scoped_and_returns_pin_once(pin_store, tmp_path):
     factory, ids, _now = pin_store
     settings = Settings(
         environment="test", database_url=f"sqlite+pysqlite:///{tmp_path / 'http-app.db'}", admin_session_ttl_seconds=3600,
-        staff_session_ttl_seconds=900, admin_lockout_attempts=5, admin_lockout_seconds=300,
+        admin_lockout_attempts=5, admin_lockout_seconds=300,
         auth_rate_limit_window_seconds=60, auth_rate_limit_requests=100,
         auth_request_max_bytes=8192, auth_max_concurrent_hashes=2,
         admin_token_signing_secret="x" * 32, _env_file=None,

@@ -13,7 +13,9 @@ from app.auth.authorization import AuthorizationDenied
 from app.auth import profile_access_service as service
 from app.auth.profile_access import ProfilePinSetupRequired, UnlinkedProfileIdentity
 from app.observability.logging import request_id
-from app.api.deps import SessionFactoryDep
+from app.api.deps import AdminDep, SessionFactoryDep
+from app.auth.schemas import ReceptionStationCreateRequest
+from app.auth.staff_accounts import issue_reception_station
 
 
 router = APIRouter(prefix="/api/v1", tags=["profile access"])
@@ -40,6 +42,11 @@ class ProfilePinChangeBody(BaseModel):
     branch_id: UUID
     current_pin: str = Field(min_length=1, max_length=72)
     new_pin: str = Field(min_length=1, max_length=72)
+
+
+class StationBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    branch_id: UUID
 
 
 class EmptyJsonBody(BaseModel):
@@ -143,7 +150,8 @@ async def pair_profile_access(request: Request, response: Response, configured=D
     _require_cookie_post(request)
     body = await _bounded_body(request, PairProfileAccessBody)
     settings, factory = configured
-    binding = service.pair(factory, request.app.state.password_hash_capacity, body.pairing_code, UUID(request_id()))
+    binding = service.pair(factory, request.app.state.password_hash_capacity, body.pairing_code, UUID(request_id()),
+                           current_credential=request.cookies.get(_COOKIE_NAME, ""))
     _set_profile_cookie(response, settings, binding.credential)
     response.headers["Cache-Control"] = "no-store"
     return {"status": "paired"}
@@ -153,9 +161,11 @@ async def pair_profile_access(request: Request, response: Response, configured=D
 @router.get("/auth/profile-access/profiles")
 def paired_profiles(request: Request, response: Response, configured=Depends(_staff_rate_limit)):
     _settings, factory = configured
-    identities = service.paired_profiles(factory, request.cookies.get(_COOKIE_NAME, ""))
+    identities, station = service.paired_profiles(factory, request.cookies.get(_COOKIE_NAME, ""))
     response.headers["Cache-Control"] = "no-store"
-    return {"identities": [_identity_payload(item) for item in identities]}
+    device = ({"kind": "phone"} if station is None
+              else {"kind": "station", "branch_id": str(station.branch_id), "branch_name": station.branch_name})
+    return {"identities": [_identity_payload(item) for item in identities], "device": device}
 
 
 @router.post("/auth/profile-access/sessions", status_code=201)
@@ -211,6 +221,21 @@ async def logout_employee_session(
     response.headers["Cache-Control"] = "no-store"
     response.status_code = 204
     return response
+
+
+@router.post("/auth/profile-access/station", status_code=201)
+async def authorize_reception_station(request: Request, response: Response, principal: AdminDep,
+                                      configured=Depends(_staff_rate_limit)):
+    """Turn this computer into the reception of one branch and end the Admin session that did it."""
+    _require_cookie_post(request)
+    body = await _bounded_body(request, StationBody)
+    settings, factory = configured
+    issued = issue_reception_station(factory, principal, ReceptionStationCreateRequest(branch_id=body.branch_id),
+                                     end_admin_session=True,
+                                     replaced_credential=request.cookies.get(_COOKIE_NAME, ""))
+    _set_profile_cookie(response, settings, issued.station_credential)
+    response.headers["Cache-Control"] = "no-store"
+    return {"status": "authorized", "branch_id": str(issued.branch_id)}
 
 
 @router.get("/admin/profile-access/choices")

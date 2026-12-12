@@ -65,6 +65,12 @@ class UnlinkedProfileIdentity:
 
 
 @dataclass(frozen=True, slots=True)
+class StationAccess:
+    branch_id: UUID
+    branch_name: str
+
+
+@dataclass(frozen=True, slots=True)
 class ProfileBinding:
     device_id: UUID
     staff_id: UUID
@@ -123,7 +129,13 @@ def change_profile_initial_pin(
                 or not _permits(staff, branch, grants_by_staff[target_id], Permission.MEMBER_OPERATIONAL_READ, branch_id)):
             return False
         if paired_credential is not None:
-            if paired_digest is None or _proof_device(session, paired_digest, now, staff=staff).staff_id != target_id:
+            if paired_digest is None:
+                return False
+            station = _live_station(session, paired_digest, now, lock=True)
+            if station is not None:
+                if station.branch_id != branch_id:
+                    return False
+            elif _proof_device(session, paired_digest, now, staff=staff).staff_id != target_id:
                 return False
         else:
             _lock_live_admin(session, admin_id, admin_session_id, now)
@@ -293,6 +305,51 @@ def _proof_device(session: Session, credential_digest: str, now: datetime, *, to
     return device
 
 
+def _live_station(session: Session, credential_digest: str, now: datetime, *, lock: bool = False) -> ReceptionStation | None:
+    statement = select(ReceptionStation).where(
+        ReceptionStation.credential_digest == credential_digest, ReceptionStation.revoked_at.is_(None),
+    )
+    if lock:
+        statement = statement.execution_options(populate_existing=True).with_for_update()
+    station = session.scalar(statement)
+    return station if station is not None and now < _utc(station.expires_at) else None
+
+
+def station_access(session_factory: sessionmaker[Session], credential: str,
+                   *, clock=lambda: datetime.now(timezone.utc)) -> StationAccess | None:
+    """The branch this computer was authorized for, or None when the credential is not a live station."""
+    digest = _token_digest(credential)
+    if digest is None:
+        return None
+    with session_factory() as session:
+        station = _live_station(session, digest, _utc(clock()))
+        branch = session.get(Branch, station.branch_id) if station is not None else None
+        return StationAccess(branch.id, branch.name) if branch is not None and branch.is_active else None
+
+
+def _station_profile_choices(session: Session, branch_id: UUID) -> tuple[ProfileIdentity, ...]:
+    rows = session.execute(
+        select(StaffRosterProfile, StaffUser, Branch)
+        .join(StaffUser, StaffUser.id == StaffRosterProfile.staff_user_id)
+        .join(Branch, Branch.id == StaffRosterProfile.branch_id)
+        .where(StaffRosterProfile.branch_id == branch_id, StaffRosterProfile.is_active.is_(True),
+               StaffUser.is_active.is_(True))
+        .order_by(StaffRosterProfile.full_name, StaffRosterProfile.id)
+    ).all()
+    grants: dict[UUID, list[RoleGrant]] = {}
+    for grant in session.scalars(select(RoleGrant).where(RoleGrant.staff_id.in_([staff.id for _, staff, _ in rows]))):
+        grants.setdefault(grant.staff_id, []).append(grant)
+    return tuple(
+        ProfileIdentity(
+            staff_id=staff.id, kind="employee", display_name=profile.full_name,
+            login_identifier=staff.login_identifier,
+            branches=(ProfileBranch(profile_id=profile.id, branch_id=branch.id, branch_name=branch.name),),
+        )
+        for profile, staff, branch in rows
+        if _permits(staff, branch, grants.get(staff.id, []), Permission.MEMBER_OPERATIONAL_READ, branch.id)
+    )
+
+
 def paired_profile_choices(session_factory: sessionmaker[Session], credential: str,
                            *, clock=lambda: datetime.now(timezone.utc)) -> tuple[ProfileIdentity, ...]:
     digest = _token_digest(credential)
@@ -300,6 +357,9 @@ def paired_profile_choices(session_factory: sessionmaker[Session], credential: s
         raise AuthorizationDenied("Authorization denied")
     now = _utc(clock())
     with session_factory.begin() as session:
+        station = _live_station(session, digest, now)
+        if station is not None:
+            return _station_profile_choices(session, station.branch_id)
         device = _proof_device(session, digest, now)
         staff = session.get(StaffUser, device.staff_id)
         grants = _active_grants(session, device.staff_id)
@@ -458,7 +518,15 @@ def issue_profile_session(session_factory: sessionmaker[Session], profile_id: UU
                           request_id: UUID | None = None) -> ProfileEntrySession | ProfilePinSetupRequired:
     if (paired_credential is None) == (admin_id is None or admin_session_id is None):
         raise AuthorizationDenied("Authorization denied")
+    now = _utc(clock())
+    paired_digest = _token_digest(paired_credential) if paired_credential is not None else None
     with session_factory() as session:
+        # Unknown devices stop here, before they can count PIN failures against an employee.
+        on_station = paired_digest is not None and _live_station(session, paired_digest, now) is not None
+        if paired_credential is not None and not on_station and session.scalar(select(StaffPairedDevice.id).where(
+            StaffPairedDevice.profile_access_digest == paired_digest, StaffPairedDevice.revoked_at.is_(None),
+        )) is None:
+            raise AuthorizationDenied("Authorization denied")
         probe = session.execute(select(StaffRosterProfile.staff_user_id, StaffUser.login_identifier)
                                .join(StaffUser, StaffUser.id == StaffRosterProfile.staff_user_id)
                                .where(StaffRosterProfile.id == profile_id,
@@ -471,7 +539,6 @@ def issue_profile_session(session_factory: sessionmaker[Session], profile_id: UU
         raise AuthorizationDenied("Authorization denied")
 
     now = _utc(clock())
-    paired_digest = _token_digest(paired_credential) if paired_credential is not None else None
     with session_factory.begin() as session:
         if admin_id is not None and admin_id == target_id:
             raise AuthorizationDenied("Authorization denied")
@@ -495,9 +562,7 @@ def issue_profile_session(session_factory: sessionmaker[Session], profile_id: UU
         else:
             actor = None
             source_device = None
-        if paired_credential is not None:
-            if paired_digest is None:
-                raise AuthorizationDenied("Authorization denied")
+        if paired_credential is not None and not on_station:
             paired_device = _proof_device(session, paired_digest, now, staff=staff)
             if paired_device.staff_id != target_id:
                 raise AuthorizationDenied("Authorization denied")
@@ -520,11 +585,15 @@ def issue_profile_session(session_factory: sessionmaker[Session], profile_id: UU
                 or not _permits(staff, branch, grants, Permission.MEMBER_OPERATIONAL_READ, branch_id)):
             raise AuthorizationDenied("Authorization denied")
 
+        station = _live_station(session, paired_digest, now, lock=True) if on_station else None
+        if on_station and (station is None or station.branch_id != branch_id):
+            raise AuthorizationDenied("Authorization denied")
+
         if credential.pin_change_required:
             if (credential.initial_pin_expires_at is None
                     or now >= _utc(credential.initial_pin_expires_at)):
                 raise AuthorizationDenied("Authorization denied")
-            if paired_device is None:
+            if admin_id is not None:
                 _lock_live_admin(session, admin_id, admin_session_id, now)
             return ProfilePinSetupRequired(target_id, profile_id, branch_id)
 
@@ -533,7 +602,13 @@ def issue_profile_session(session_factory: sessionmaker[Session], profile_id: UU
 
         if paired_device is not None:
             purpose = "phone"
-            station = None
+        elif on_station:
+            purpose = "reception"
+            # Only a correct PIN extends the station, and one screen keeps one employee session.
+            station.expires_at = now + EMPLOYEE_ABSOLUTE
+            session.execute(update(StaffSession).where(
+                StaffSession.reception_station_id == station.id, StaffSession.revoked_at.is_(None),
+            ).values(revoked_at=now))
         elif source_device is not None and source_device.category == "computer":
             purpose = "reception"
             station = session.scalar(select(ReceptionStation).where(
@@ -557,7 +632,6 @@ def issue_profile_session(session_factory: sessionmaker[Session], profile_id: UU
                 session.flush()
         elif source_device is not None and source_device.category == "phone":
             purpose = "phone"
-            station = None
         else:
             raise AuthorizationDenied("Authorization denied")
 

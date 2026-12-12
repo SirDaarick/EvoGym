@@ -16,20 +16,24 @@ from app.auth.profile_access import (
     logout_profile_access,
     paired_profile_choices,
     revoke_employee_profile_session,
+    station_access,
 )
 from app.errors import HttpStatusError, http_errors
 
 _DENIED = ((AuthorizationDenied, 401),)
 
 
-def pair(factory, semaphore: BoundedSemaphore, pairing_code: str, request_id: UUID):
+def pair(factory, semaphore: BoundedSemaphore, pairing_code: str, request_id: UUID, *, current_credential: str = ""):
+    if station_access(factory, current_credential) is not None:
+        raise HttpStatusError(409)  # only an Admin may take a computer out of reception
     with hash_capacity(semaphore), http_errors(*_DENIED):
         return bind_profile_access(factory, pairing_code, request_id=request_id)
 
 
 def paired_profiles(factory, credential: str):
+    """Returns the profiles this device may open and, for a reception computer, its branch."""
     with http_errors(*_DENIED):
-        return paired_profile_choices(factory, credential)
+        return paired_profile_choices(factory, credential), station_access(factory, credential)
 
 
 def admin_profiles(factory, admin_id: UUID, session_id: UUID):
@@ -58,6 +62,8 @@ def change_pin(factory, semaphore: BoundedSemaphore, profile_id: UUID, branch_id
 
 
 def logout_paired(factory, credential: str) -> None:
+    if station_access(factory, credential) is not None:
+        raise HttpStatusError(403)  # only an Admin may take a computer out of reception
     logout_profile_access(factory, credential)
 
 
