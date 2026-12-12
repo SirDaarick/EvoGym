@@ -17,7 +17,7 @@ import pytest
 
 
 API_DIR = Path(__file__).resolve().parents[1]
-LATEST_REVISION = "0072_order_transfer_shortfall"
+LATEST_REVISION = "0073_admin_totp"
 
 
 def test_migration_graph_has_one_head_with_distinct_admin_and_staff_revision_ids():
@@ -355,7 +355,7 @@ def test_fresh_and_repeated_upgrade_create_only_staff_auth_tables(tmp_path, monk
             assert set(inspect(connection).get_table_names()) == {
                 "alembic_version", "staff_users", "staff_credentials", "security_events", "branches", "staff_role_grants", "staff_sessions", "audit_events",
                 "admin_password_credentials", "admin_recovery_tokens", "admin_auth_events",
-                "admin_trusted_devices", "admin_login_approvals",
+                "admin_trusted_devices", "admin_login_approvals", "admin_totp_backup_codes",
                 "admin_role_bundles", "admin_role_bundle_permissions", "admin_role_bundle_assignments",
                 "organization_owners", "reception_stations",
                 "staff_enrollment_codes", "staff_device_pairing_codes", "staff_paired_devices", "members",

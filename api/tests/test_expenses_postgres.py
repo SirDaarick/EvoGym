@@ -113,7 +113,7 @@ def test_cash_movements_serialize_with_close(postgres_expense_target, movement):
             barrier.wait()
             if movement == "concurrent_void":
                 return client.post(f"/api/v1/expenses/{expense_id}/void", headers=admin_headers, json={"reason": "Second"}).status_code
-            return client.post(f"/api/v1/shifts/{shift_id}/close", json={"counted_cash_minor": 0}).status_code
+            return client.post(f"/api/v1/shifts/{shift_id}/close", json={"counted_cash_minor": 0, "closing_notes": "Short"}).status_code
 
         with ThreadPoolExecutor(max_workers=2) as pool:
             first, second = pool.submit(movement_request), pool.submit(competing_request)

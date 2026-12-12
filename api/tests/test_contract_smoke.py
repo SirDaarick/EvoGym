@@ -113,6 +113,7 @@ EXPECTED_DATABASE_TABLES = {
     "admin_auth_events",
     "admin_trusted_devices",
     "admin_login_approvals",
+    "admin_totp_backup_codes",
     "admin_role_bundles",
     "admin_role_bundle_permissions",
     "admin_role_bundle_assignments",
