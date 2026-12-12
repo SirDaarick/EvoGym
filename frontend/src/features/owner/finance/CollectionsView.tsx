@@ -2,7 +2,7 @@ import { formatMoney } from '@/shared/formatters/money';
 import type { FinanceRow, FinanceSourceFamily, FinanceSourceTotal } from '@/domain/finance';
 import { useMemo } from 'react';
 import type { PendingMoneyResponse } from '../../../api/pendingMoneyApi';
-import { Badge, Button, EmptyState, Field, Notice, Panel } from '../../../shared/ui';
+import { Badge, Button, EmptyState, Field, Notice, Panel, SkeletonTable } from '../../../shared/ui';
 import { FinanceRankingChart, FinanceSourcesDonutChart } from './FinanceCharts';
 import { FinanceTable } from './FinanceTable';
 import type { FinanceContextData } from './types';
@@ -16,11 +16,18 @@ const sourceLabels: Record<string, string> = {
   supplement: 'Suplementos',
   glove: 'Renta de guantes',
   locker: 'Renta de casilleros',
-  unknown: 'Origen desconocido',
+  unknown: 'Otros',
 };
 const methodLabels: Record<string, string> = { cash: 'Efectivo', card: 'Tarjeta', transfer: 'Transferencia' };
 const statusLabels: Record<string, string> = { confirmed: 'Confirmado', paid: 'Pagado', refunded: 'Reembolsado', pending: 'Pendiente' };
 const mxn = (minor: number) => `${formatMoney(minor)} MXN`;
+const referenceKinds: Record<string, string> = { payment: 'Pago', refund: 'Reembolso', pending: 'Pendiente', expense: 'Gasto' };
+/** `payment:<uuid>` → `Pago #34132DF3`: a short folio staff can read aloud; search still matches the full id. */
+export const shortReference = (reference: string) => {
+  const [kind, id] = reference.includes(':') ? reference.split(':', 2) : ['', reference];
+  const folio = `#${id.replaceAll('-', '').slice(0, 8).toUpperCase()}`;
+  return referenceKinds[kind] ? `${referenceKinds[kind]} ${folio}` : folio;
+};
 const dateTime = (value: string) => new Intl.DateTimeFormat('es-MX', {
   timeZone: 'America/Mexico_City',
   dateStyle: 'short',
@@ -40,6 +47,8 @@ export interface LivePendingMoneyViewProps {
   selectedBranchId: string;
   branchOptions: PendingMoneyBranchOption[];
   onBranchChange: (branchId: string) => void;
+  /** The header selector owns the branch, so the local one is hidden. */
+  branchFromHeader?: boolean;
   reviewingPaymentId: string | null;
   reviewError: string | null;
   onReviewTransfer: (paymentId: string, status: 'confirmed' | 'pending') => void;
@@ -49,6 +58,7 @@ type CollectionsViewProps = Pick<FinanceContextData,
   'projection' | 'collectionFilters' | 'setCollectionFilters' |
   'collectionTable' | 'setCollectionSorting' | 'setCollectionPagination'> & {
   livePendingMoney?: LivePendingMoneyViewProps;
+  loading?: boolean;
 };
 
 export function CollectionsView({
@@ -59,6 +69,7 @@ export function CollectionsView({
   setCollectionSorting,
   setCollectionPagination,
   livePendingMoney,
+  loading = false,
 }: CollectionsViewProps) {
   const collections = useMemo(() => projection.rows.filter(isCollectionRow), [projection.rows]);
   const filteredRows = useMemo(() => {
@@ -95,6 +106,8 @@ export function CollectionsView({
   const grossMinor = filteredRows.reduce((total, row) => total + (row.subtype === 'collection' && row.amountMinor > 0 ? row.amountMinor : 0), 0);
   const refundsMinor = filteredRows.reduce((total, row) => total + (row.subtype === 'refund' ? Math.abs(row.amountMinor) : 0), 0);
   const netMinor = grossMinor - refundsMinor;
+  // While the ledger loads, totals would read $0.00; show a placeholder instead of a false zero.
+  const kpi = (minor: number) => loading && collections.length === 0 ? 'Cargando…' : mxn(minor);
   const pendingMinor = pendingRows.reduce((total, row) => total + row.amountMinor, 0);
   const sourceTotals = useMemo<FinanceSourceTotal[]>(() => {
     const totals = new Map<FinanceSourceFamily, FinanceSourceTotal>();
@@ -130,7 +143,7 @@ export function CollectionsView({
           : row.original.description,
     },
     { accessorKey: 'memberLabel', header: 'Socio', cell: ({ getValue }) => getValue<string | null>() ?? '—' },
-    { accessorKey: 'sourceReference', header: 'Referencia' },
+    { accessorKey: 'sourceReference', header: 'Referencia', cell: ({ getValue }) => <span title={String(getValue())}>{shortReference(String(getValue()))}</span> },
     { accessorKey: 'method', header: 'Método', cell: ({ getValue }) => methodLabels[String(getValue())] ?? '—' },
     { accessorKey: 'status', header: 'Estado', cell: ({ getValue }) => statusLabels[String(getValue())] ?? String(getValue()) },
     { accessorKey: 'amountMinor', header: 'Importe (MXN)', cell: ({ getValue }) => mxn(Number(getValue())) },
@@ -139,17 +152,17 @@ export function CollectionsView({
     <section className="finance-kpis" aria-label="Totales de cobros filtrados">
       <Panel className="finance-kpi">
         <span>Cobros brutos filtrados</span>
-        <strong>{mxn(grossMinor)}</strong>
+        <strong>{kpi(grossMinor)}</strong>
         <small>{filteredRows.filter(row => row.subtype === 'collection').length} registros</small>
       </Panel>
       <Panel className="finance-kpi">
         <span>Reembolsos filtrados</span>
-        <strong>−{mxn(refundsMinor)}</strong>
+        <strong>{loading && collections.length === 0 ? kpi(0) : `−${mxn(refundsMinor)}`}</strong>
         <small>{filteredRows.filter(row => row.subtype === 'refund').length} eventos</small>
       </Panel>
       <Panel className="finance-kpi">
         <span>Neto de cobros filtrados</span>
-        <strong>{mxn(netMinor)}</strong>
+        <strong>{kpi(netMinor)}</strong>
         <small>Calculado sobre las {filteredRows.length} filas filtradas, antes de paginar</small>
       </Panel>
     </section>
@@ -217,7 +230,9 @@ export function CollectionsView({
         <FinanceSourcesDonutChart totals={sourceTotals} />
         <FinanceRankingChart title="Cobros netos filtrados por origen" totals={sourceTotals} />
       </div>
-      {filteredRows.length ? (
+      {loading && filteredRows.length === 0 ? (
+        <SkeletonTable rows={5} columns={5} label="Cargando cobros…" />
+      ) : filteredRows.length ? (
         <FinanceTable
           label="Movimientos de cobros filtrados"
           rows={filteredRows}
@@ -259,7 +274,7 @@ export function CollectionsView({
                 <td>{dateTime(row.recordedAt)}</td>
                 <td>{row.description}</td>
                 <td>{row.memberLabel ?? '—'}</td>
-                <td>{row.sourceReference}</td>
+                <td>{shortReference(row.sourceReference)}</td>
                 <td>{methodLabels[String(row.method)] ?? '—'}</td>
                 <td>{statusLabels[row.status] ?? row.status}</td>
                 <td>{mxn(row.amountMinor)}</td>
@@ -275,7 +290,7 @@ export function CollectionsView({
           <p className="eyebrow">APARTE DE LO COBRADO</p>
           <h2>Transferencias pendientes</h2>
           <p className="muted">
-            Importes pendientes según el mismo rango y filtros. No son cobros confirmados ni forman parte de los totales anteriores.
+            Transferencias por confirmar y adeudos en caja según el mismo rango y filtros. No son cobros confirmados ni forman parte de los totales anteriores.
           </p>
         </div>
         <strong>
@@ -284,7 +299,7 @@ export function CollectionsView({
       </div>
       {livePendingMoney?.enabled ? (
         <>
-          <label className="finance-granularity" htmlFor="pending-money-branch">
+          {!livePendingMoney.branchFromHeader && <label className="finance-granularity" htmlFor="pending-money-branch">
             Sucursal
             <select
               id="pending-money-branch"
@@ -298,7 +313,7 @@ export function CollectionsView({
                 </option>
               ))}
             </select>
-          </label>
+          </label>}
           {(livePendingMoney.reviewError || livePendingMoney.error) && (
             <div role="alert">
               <Notice tone="error">{livePendingMoney.reviewError ?? livePendingMoney.error}</Notice>
@@ -312,7 +327,8 @@ export function CollectionsView({
                 <li key={`${item.item_type}-${item.source_event_id}`} className="pending-item">
                   <div>
                     <span>
-                      {item.item_type === 'pending_transfer' ? 'Transferencia' : 'Adeudo en caja'} · {item.member_name} ({item.member_number}) · {item.branch_name} · Orden {item.order_id}
+                      {item.item_type === 'pending_transfer' ? 'Transferencia' : 'Adeudo en caja'} · {item.member_name} ({item.member_number}) · {item.branch_name}
+                      {item.rental_id ? ` · Renta ${shortReference(item.rental_id)}` : item.order_id ? ` · Orden ${shortReference(item.order_id)}` : ''}
                     </span>{' '}
                     {item.item_type === 'pending_transfer' ? (
                       <Badge tone={item.status === 'pending' ? 'error' : 'warning'}>
@@ -324,7 +340,7 @@ export function CollectionsView({
                   </div>
                   <div>
                     <strong>{mxn(item.amount_minor)}</strong>
-                    {item.item_type === 'pending_transfer' && (
+                    {item.item_type === 'pending_transfer' && item.order_kind !== 'product' && (
                       <div className="finance-budget-actions pending-actions">
                         <Button
                           variant="primary"

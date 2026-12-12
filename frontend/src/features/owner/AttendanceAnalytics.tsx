@@ -27,12 +27,11 @@ import {
   UserGroupIcon,
 } from '@hugeicons/core-free-icons';
 
-import { useDemo } from '../../demo/DemoProvider';
-import { isDemoDataDisabled } from '../../demo/adapter';
-import { getAttendanceAnalytics, type AttendanceAnalyticsSummary, type DayOfWeekTrafficBin, type HourlyTrafficBin, type LiveOccupant } from '../../demo/attendanceAnalyticsSelector';
+import type { AttendanceAnalyticsSummary, DayOfWeekTrafficBin, HourlyTrafficBin, LiveOccupant } from '@/domain/attendance';
 import type { AuthenticatedRequest } from '../../api/membershipCheckoutApi';
 import { LiveAttendance } from './LiveAttendance';
 import { Badge, EmptyState, PageHeader, Panel, TableRegion } from '../../shared/ui';
+import { StatTile } from '../../shared/StatTile';
 import './AttendanceAnalytics.css';
 
 const PERIOD_OPTIONS: { id: AttendancePeriod; label: string; ariaLabel: string }[] = [
@@ -41,29 +40,15 @@ const PERIOD_OPTIONS: { id: AttendancePeriod; label: string; ariaLabel: string }
   { id: 'month', label: 'Últimos 30 días', ariaLabel: 'Filtrar últimos 30 días' },
 ];
 
-export function AttendanceAnalytics({ apiRequest }: { apiRequest?: AuthenticatedRequest } = {}) {
-  return apiRequest ? <LiveAttendance apiRequest={apiRequest} /> : <DemoAttendanceAnalytics />;
+export function AttendanceAnalytics({ apiRequest }: { apiRequest: AuthenticatedRequest }) {
+  return <LiveAttendance apiRequest={apiRequest} />;
 }
 
-function DemoAttendanceAnalytics() {
-  const { state } = useDemo();
-  const [period, setPeriod] = useState<AttendancePeriod>('week');
-  const analytics = useMemo(() => {
-    return getAttendanceAnalytics(
-      state.attendance,
-      state.members,
-      state.demoClock,
-      period,
-      { includeBaseline: !isDemoDataDisabled() }
-    );
-  }, [state.attendance, state.members, state.demoClock, period]);
-  return <AttendanceAnalyticsView analytics={analytics} period={period} setPeriod={setPeriod} />;
-}
-
-export function AttendanceAnalyticsView({ analytics, period, setPeriod, live = false }: {
+export function AttendanceAnalyticsView({ analytics, period, setPeriod, rangeLabel, live = false }: {
   analytics: AttendanceAnalyticsSummary;
   period: AttendancePeriod;
   setPeriod: (period: AttendancePeriod) => void;
+  rangeLabel?: string;
   /** Live mode hides sections the API cannot supply (slots, occupants, duration, recommendations). */
   live?: boolean;
 }) {
@@ -272,8 +257,8 @@ export function AttendanceAnalyticsView({ analytics, period, setPeriod, live = f
             <button
               key={opt.id}
               type="button"
-              className={`att-period-pill ${period === opt.id ? 'active' : ''}`}
-              aria-pressed={period === opt.id}
+              className={`att-period-pill ${!rangeLabel && period === opt.id ? 'active' : ''}`}
+              aria-pressed={!rangeLabel && period === opt.id}
               aria-label={opt.ariaLabel}
               onClick={() => setPeriod(opt.id)}
             >
@@ -283,140 +268,56 @@ export function AttendanceAnalyticsView({ analytics, period, setPeriod, live = f
         </div>
       </div>
 
-      {/* Bento KPI Grid (6 Claymorphism Cards) */}
-      <section className="att-bento-grid" aria-label="Indicadores clave de afluencia">
-        {/* Card 1: Live Occupancy vs Capacity 50 */}
-        <article className="att-kpi-card clay-card att-kpi-highlight">
-          <div className="att-kpi-header">
-            <span className="att-kpi-title">Ocupación en vivo</span>
-            <span className="att-pulse-wrapper">
-              <span className="att-pulse-dot" aria-hidden="true" />
-              <Badge tone={analytics.liveOccupancyPercent >= 75 ? 'warning' : 'success'}>
-                {analytics.liveOccupancyPercent}% aforo
-              </Badge>
-            </span>
+      <section className="stat-grid" aria-label="Indicadores clave de afluencia">
+        <StatTile label="Ocupación en vivo" value={<>
+          <span>{analytics.liveOccupancyCount}</span>{' '}
+          <span className="att-kpi-denominator">/ {analytics.gymCapacity} socios</span>
+        </>} detail={<><HugeiconsIcon icon={UserGroupIcon} size={16} aria-hidden="true" />{' '}
+          Capacidad máxima: {analytics.gymCapacity} personas</>}>
+          <span className="att-pulse-wrapper">
+            <span className="att-pulse-dot" aria-hidden="true" />
+            <Badge tone={analytics.liveOccupancyPercent >= 75 ? 'warning' : 'success'}>{analytics.liveOccupancyPercent}% aforo</Badge>
+          </span>
+          <div className="att-capacity-bar-track" aria-hidden="true">
+            <div className="att-capacity-bar-fill" style={{ width: `${Math.min(100, analytics.liveOccupancyPercent)}%` }} />
           </div>
-          <div className="att-kpi-body">
-            <div className="att-kpi-main-stat">
-              <span className="att-kpi-value">{analytics.liveOccupancyCount}</span>
-              <span className="att-kpi-denominator">/ {analytics.gymCapacity} socios</span>
-            </div>
-            <div className="att-capacity-bar-track" aria-hidden="true">
-              <div
-                className="att-capacity-bar-fill"
-                style={{ width: `${Math.min(100, analytics.liveOccupancyPercent)}%` }}
-              />
-            </div>
-          </div>
-          <div className="att-kpi-footer">
-            <HugeiconsIcon icon={UserGroupIcon} size={16} aria-hidden="true" />
-            <span>Capacidad máxima: {analytics.gymCapacity} personas</span>
-          </div>
-        </article>
-
-        {/* Card 2: Peak Hour */}
-        <article className="att-kpi-card clay-card">
-          <div className="att-kpi-header">
-            <span className="att-kpi-title">Hora pico</span>
-            <span className="att-stat-badge peak">
-              <HugeiconsIcon icon={ArrowUp01Icon} size={14} aria-hidden="true" />
-              Pico
-            </span>
-          </div>
-          <div className="att-kpi-body">
-            <p className="att-kpi-value text-accent">{analytics.peakHour.label}</p>
-            <p className="att-kpi-subtext">
-              {analytics.peakHour.visits > 0
-                ? `${analytics.peakHour.visits} visitas registradas${live ? '' : ` (${analytics.peakHour.occupancyPercent}% aforo)`}`
-                : 'Sin visitas registradas'}
-            </p>
-          </div>
-          <div className="att-kpi-footer">
-            <HugeiconsIcon icon={Clock01Icon} size={16} aria-hidden="true" />
-            <span>{analytics.peakHour.visits > 0 ? 'Turno habitual' : 'Sin datos en el período'}</span>
-          </div>
-        </article>
-
-        {/* Card 3: Valley Hour */}
-        <article className="att-kpi-card clay-card">
-          <div className="att-kpi-header">
-            <span className="att-kpi-title">Hora valle</span>
-            <span className="att-stat-badge valley">
-              <HugeiconsIcon icon={ArrowDown01Icon} size={14} aria-hidden="true" />
-              Valle
-            </span>
-          </div>
-          <div className="att-kpi-body">
-            <p className="att-kpi-value text-sky">{analytics.valleyHour.label}</p>
-            <p className="att-kpi-subtext">
-              {analytics.valleyHour.visits > 0
-                ? `${analytics.valleyHour.visits} visitas${live ? '' : ` (${analytics.valleyHour.occupancyPercent}% aforo)`}`
-                : 'Sin visitas registradas'}
-            </p>
-          </div>
-          <div className="att-kpi-footer">
-            <HugeiconsIcon icon={SparklesIcon} size={16} aria-hidden="true" />
-            <span>{analytics.valleyHour.visits > 0 ? 'Oportunidad off-peak' : 'Sin datos en el período'}</span>
-          </div>
-        </article>
-
-        {/* Card 4: Busiest Day */}
-        <article className="att-kpi-card clay-card">
-          <div className="att-kpi-header">
-            <span className="att-kpi-title">Día más concurrido</span>
-            <Badge tone="neutral">{analytics.busiestDay.percent > 0 ? `${analytics.busiestDay.percent}% tráfico` : '0%'}</Badge>
-          </div>
-          <div className="att-kpi-body">
-            <p className="att-kpi-value">{analytics.busiestDay.dayName}</p>
-            <p className="att-kpi-subtext">
-              {analytics.busiestDay.percent > 0
-                ? `${analytics.busiestDay.percent}% del volumen total del período`
-                : 'Sin visitas registradas'}
-            </p>
-          </div>
-          <div className="att-kpi-footer">
-            <HugeiconsIcon icon={Calendar01Icon} size={16} aria-hidden="true" />
-            <span>{analytics.busiestDay.percent > 0 ? 'Mayor disciplina de inicio' : 'Sin datos en el período'}</span>
-          </div>
-        </article>
-
-        {/* Card 5: Average Workout Duration */}
-        {!live && (
-        <article className="att-kpi-card clay-card">
-          <div className="att-kpi-header">
-            <span className="att-kpi-title">Duración promedio</span>
-            <Badge tone="success">Óptimo</Badge>
-          </div>
-          <div className="att-kpi-body">
-            <p className="att-kpi-value">{analytics.averageDurationMinutes} min</p>
-            <p className="att-kpi-subtext">Tiempo de sesión por socio</p>
-          </div>
-          <div className="att-kpi-footer">
-            <HugeiconsIcon icon={AlarmClockIcon} size={16} aria-hidden="true" />
-            <span>Estándar fitness 60–75 min</span>
-          </div>
-        </article>
-        )}
-
-        {/* Card 6: Total Visits */}
-        <article className="att-kpi-card clay-card">
-          <div className="att-kpi-header">
-            <span className="att-kpi-title">Total visitas</span>
-            <Badge tone="neutral">
-              {period === 'today' ? 'Hoy' : period === 'week' ? 'Semana' : 'Mes'}
-            </Badge>
-          </div>
-          <div className="att-kpi-body">
-            <p className="att-kpi-value">{analytics.totalVisits}</p>
-            <p className="att-kpi-subtext">
-              {analytics.rawVisitsCount > 0 ? `${analytics.rawVisitsCount} registradas` : live ? 'Sin visitas registradas' : 'Distribución proyectada'}
-            </p>
-          </div>
-          <div className="att-kpi-footer">
-            <HugeiconsIcon icon={BarChartIcon} size={16} aria-hidden="true" />
-            <span>Volumen de accesos</span>
-          </div>
-        </article>
+        </StatTile>
+        <StatTile label="Hora pico" value={<span className="text-accent">{analytics.peakHour.label}</span>}
+          detail={<><p className="att-kpi-subtext">{analytics.peakHour.visits > 0
+            ? `${analytics.peakHour.visits} visitas registradas${live ? '' : ` (${analytics.peakHour.occupancyPercent}% aforo)`}`
+            : 'Sin visitas registradas'}</p>
+            <div className="att-kpi-footer"><HugeiconsIcon icon={Clock01Icon} size={16} aria-hidden="true" />
+              <span>{analytics.peakHour.visits > 0 ? 'Turno habitual' : 'Sin datos en el período'}</span></div></>}>
+          <span className="att-stat-badge peak"><HugeiconsIcon icon={ArrowUp01Icon} size={14} aria-hidden="true" />Pico</span>
+        </StatTile>
+        <StatTile label="Hora valle" value={<span className="text-sky">{analytics.valleyHour.label}</span>}
+          detail={<><p className="att-kpi-subtext">{analytics.valleyHour.visits > 0
+            ? `${analytics.valleyHour.visits} visitas${live ? '' : ` (${analytics.valleyHour.occupancyPercent}% aforo)`}`
+            : 'Sin visitas registradas'}</p>
+            <div className="att-kpi-footer"><HugeiconsIcon icon={SparklesIcon} size={16} aria-hidden="true" />
+              <span>{analytics.valleyHour.visits > 0 ? 'Oportunidad off-peak' : 'Sin datos en el período'}</span></div></>}>
+          <span className="att-stat-badge valley"><HugeiconsIcon icon={ArrowDown01Icon} size={14} aria-hidden="true" />Valle</span>
+        </StatTile>
+        <StatTile label="Día más concurrido" value={analytics.busiestDay.dayName}
+          detail={<><p className="att-kpi-subtext">{analytics.busiestDay.percent > 0
+            ? `${analytics.busiestDay.percent}% del volumen total del período` : 'Sin visitas registradas'}</p>
+            <div className="att-kpi-footer"><HugeiconsIcon icon={Calendar01Icon} size={16} aria-hidden="true" />
+              <span>{analytics.busiestDay.percent > 0 ? 'Mayor disciplina de inicio' : 'Sin datos en el período'}</span></div></>}>
+          <Badge tone="neutral">{analytics.busiestDay.percent > 0 ? `${analytics.busiestDay.percent}% tráfico` : '0%'}</Badge>
+        </StatTile>
+        {!live && <StatTile label="Duración promedio" value={`${analytics.averageDurationMinutes} min`}
+          detail={<><p className="att-kpi-subtext">Tiempo de sesión por socio</p>
+            <div className="att-kpi-footer"><HugeiconsIcon icon={AlarmClockIcon} size={16} aria-hidden="true" />
+              <span>Estándar fitness 60–75 min</span></div></>}>
+          <Badge tone="success">Óptimo</Badge>
+        </StatTile>}
+        <StatTile label="Total visitas" value={analytics.totalVisits}
+          detail={<><p className="att-kpi-subtext">{analytics.rawVisitsCount > 0
+            ? `${analytics.rawVisitsCount} registradas` : live ? 'Sin visitas registradas' : 'Distribución proyectada'}</p>
+            <div className="att-kpi-footer"><HugeiconsIcon icon={BarChartIcon} size={16} aria-hidden="true" />
+              <span>Volumen de accesos</span></div></>}>
+          <Badge tone="neutral">{rangeLabel ?? (period === 'today' ? 'Hoy' : period === 'week' ? 'Semana' : 'Mes')}</Badge>
+        </StatTile>
       </section>
 
       {/* Charts Grid (Hourly Traffic & Day of Week Traffic) */}

@@ -19,6 +19,7 @@ export interface AdminPendingApproval {
   kind: 'pending';
   approvalId: string;
   pollToken: string;
+  method: 'email' | 'totp';
 }
 
 export interface AdminAuthenticated {
@@ -161,7 +162,8 @@ export class AdminAuthClient {
             !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.approval_id) ||
             typeof body.poll_token !== 'string' || body.poll_token.length !== 43) throw new AdminAuthContractError();
         if (epoch !== this.#epoch) throw new AdminAuthReauthenticationRequired();
-        return { kind: 'pending', approvalId: body.approval_id, pollToken: body.poll_token };
+        const method = body.method === 'totp' ? 'totp' : 'email';
+        return { kind: 'pending', approvalId: body.approval_id, pollToken: body.poll_token, method };
       }
       if (response.status !== 201) throw await parseHttpError(response);
       const session = parseSession(await this.#json(response));
@@ -185,6 +187,24 @@ export class AdminAuthClient {
         if (epoch !== this.#epoch) throw new AdminAuthReauthenticationRequired();
         return { kind: 'pending' };
       }
+      if (response.status !== 200) throw await parseHttpError(response);
+      const session = parseSession(await this.#json(response));
+      if (epoch !== this.#epoch) throw new AdminAuthReauthenticationRequired();
+      return this.#authenticate(session);
+    });
+  }
+
+  verifyTotpApproval(approvalId: string, pollToken: string, code: string): Promise<AdminAuthenticated> {
+    return this.#enqueueCookieOperation(async () => {
+      const epoch = this.#epoch;
+      const trimmed = code.trim();
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(approvalId) ||
+          pollToken.length !== 43 || trimmed.length < 6 || trimmed.length > 16) {
+        throw new AdminAuthContractError();
+      }
+      const response = await this.#send(`/api/v1/auth/devices/approval/${approvalId}/totp`, {
+        method: 'POST', body: JSON.stringify({ poll_token: pollToken, code: trimmed }),
+      });
       if (response.status !== 200) throw await parseHttpError(response);
       const session = parseSession(await this.#json(response));
       if (epoch !== this.#epoch) throw new AdminAuthReauthenticationRequired();
@@ -228,10 +248,8 @@ export class AdminAuthClient {
     const requestHeaders = new Headers(init.headers);
     requestHeaders.set('Authorization', `Bearer ${token}`);
     const first = await this.#send(url.href, { ...init, method, headers: requestHeaders });
-    if (first.status !== 401) {
-      if (!first.ok) throw await parseHttpError(first);
-      return first;
-    }
+    // Non-401 HTTP errors are returned as-is so feature APIs can read status and backend error codes.
+    if (first.status !== 401) return first;
     if (method !== 'GET' && method !== 'HEAD') throw new AdminAuthReauthenticationRequired();
     const currentToken = this.#accessToken;
     if (!currentToken) throw new AdminAuthReauthenticationRequired();
@@ -249,7 +267,6 @@ export class AdminAuthClient {
     retryHeaders.set('Authorization', `Bearer ${retryToken}`);
     const retry = await this.#send(url.href, { ...init, method, headers: retryHeaders });
     if (retry.status === 401) throw new AdminAuthReauthenticationRequired();
-    if (!retry.ok) throw await parseHttpError(retry);
     return retry;
   }
 
@@ -278,6 +295,7 @@ export class AdminAuthClient {
   }
   async listSessions(): Promise<AdminSessionRecord[]> {
     const response = await this.fetchAuthenticated('/api/v1/admin/sessions');
+    if (!response.ok) throw await parseHttpError(response);
     const body: unknown = await this.#json(response);
     if (!isRecord(body) || !Array.isArray(body.sessions)) throw new AdminAuthContractError();
     return body.sessions.map((row): AdminSessionRecord => {
@@ -296,6 +314,7 @@ export class AdminAuthClient {
       throw new AdminAuthContractError();
     }
     const response = await this.fetchAuthenticated(`/api/v1/admin/sessions/${sessionId}/revoke`, { method: 'POST' });
+    if (!response.ok) throw await parseHttpError(response);
     const body: unknown = await this.#json(response);
     if (!isRecord(body) || body.revoked !== true) throw new AdminAuthContractError();
   }

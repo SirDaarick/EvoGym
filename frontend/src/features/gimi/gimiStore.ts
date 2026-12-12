@@ -22,7 +22,7 @@ export const INITIAL_KNOWLEDGE_VAULT: KnowledgeItem[] = [
     content:
       'Aplica durante octubre 2026. Al contratar un plan Gym Trimestral ($1,350 MXN), el acompañante recibe 50% de descuento en su primer mes. Válido únicamente con pago en efectivo o transferencia.',
     createdAt: '2026-10-01T09:00:00-06:00',
-    expiresAt: '2026-10-15T23:59:59-06:00', // Expira pronto (7 días desde la fecha demo)
+    expiresAt: '2026-10-15T23:59:59-06:00', // Expira pronto (7 días desde la fecha de referencia)
     tags: ['promoción', 'otoño', 'trimestral', 'descuento'],
     authorName: 'Erick R. (Dueño)',
   },
@@ -299,9 +299,44 @@ export function saveStoredChatHistory(messages: GimiChatMessage[]): void {
   }
 }
 
+// Accent-folded filler words; they must not make an unrelated vault item look relevant.
+const VAULT_STOPWORDS = new Set(
+  ('al algo ante cada como con cual cuales cuando cuanto cuanta cuantos cuantas del donde dime ella entre esa ese eso ' +
+    'esta estan este esto estoy favor gracias hay hola las les los mas mis muy nos para pero por porque puede pueden ' +
+    'puedo que quien quiero saber sea ser sin sobre son sus tambien tengo tiene tienen tus una uno unos usted ' +
+    'gimnasio gym evogym gimi').split(' ')
+);
+
+function vaultKeywords(text: string): Set<string> {
+  const words = text.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().match(/[a-z0-9]+/g) ?? [];
+  return new Set(
+    words
+      .filter(w => w.length > 2 && !VAULT_STOPWORDS.has(w))
+      .map(w => (w.endsWith('s') && w.length > 3 ? w.slice(0, -1) : w))
+  );
+}
+
+/** Vault items sharing topic words with the query, most overlapping first. */
+export function searchVault(query: string, items: KnowledgeItem[], limit = 3): KnowledgeItem[] {
+  const queryWords = vaultKeywords(query);
+  if (queryWords.size === 0) return [];
+  return items
+    .map(item => {
+      const itemWords = vaultKeywords(`${item.title} ${item.content} ${item.tags.join(' ')}`);
+      return { item, score: [...queryWords].filter(w => itemWords.has(w)).length };
+    })
+    .filter(r => r.score > 0)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, limit)
+    .map(r => r.item);
+}
+
+const formatVaultItems = (items: KnowledgeItem[]) =>
+  items.map(i => `**${i.title}**\n${i.content}`).join('\n\n');
+
 /**
  * Intelligent Answer Engine for Gimi Assistant in EvoGym.
- * Integrates live demo state and active knowledge items from the vault.
+ * Integrates the operational state and active knowledge items from the vault.
  */
 export function answerGimiQuery(
   rawQuery: string,
@@ -335,16 +370,17 @@ export function answerGimiQuery(
   }
 
   // 2. Precios, tarifas o membresías
-  if (query.includes('precio') || query.includes('tarifa') || query.includes('membresia') || query.includes('costo')) {
+  if (query.includes('precio') || query.includes('tarifa') || query.includes('membresia') || query.includes('membresía') || query.includes('costo')) {
+    const tariffs = activeVault.filter(i => i.category === 'tariffs_promos');
+    if (tariffs.length === 0) {
+      return {
+        content: 'No hay tarifas vigentes registradas en la bóveda de conocimiento. Confírmalas con el dueño antes de cobrar.',
+        suggestions: ['¿Hay promociones activas?', '¿Cuál es la política de casilleros?'],
+      };
+    }
     return {
       content:
-        'Aquí tienes el tarifario oficial de EvoGym:\n\n' +
-        '• **Gym Mensual:** $500 MXN\n' +
-        '• **Box Mensual:** $500 MXN\n' +
-        '• **Combo Gym + Box:** $750 MXN\n' +
-        '• **Gym Estudiante:** $400 MXN *(credencial vigente)*\n' +
-        '• **Gym Trimestral:** $1,350 MXN ($450/mes)\n' +
-        '• **Visita / Clase de prueba:** $100 MXN\n\n' +
+        `Esto es lo que dice la bóveda sobre tarifas:\n\n${formatVaultItems(tariffs)}\n\n` +
         (role === 'RECEPTION'
           ? '💡 *Recuerda que para registrar un pago puedes ir a la pestaña "Socios" y cobrar directamente.*'
           : '📊 *El ARPU actual promedia alrededor de $550 MXN por socio activo.*'),
@@ -355,13 +391,17 @@ export function answerGimiQuery(
   // 3. Guantes o Casilleros
   if (query.includes('guante') || query.includes('casillero') || query.includes('renta')) {
     const availableGloves = (state.gloves ?? []).filter(g => g.status === 'available').length;
+    const totalLockers = (state.lockers ?? []).length;
     const availableLockers = (state.lockers ?? []).filter(l => l.status === 'available').length;
+    const rules = searchVault(`${query} guantes casilleros renta`, activeVault.filter(i => i.category === 'regulations'));
     return {
       content:
         `**Rentas y Disponibilidad actual:**\n\n` +
-        `🥊 **Guantes:** $25 MXN sesión ($30 para 16oz). Actualmente hay **${availableGloves} pares disponibles** para renta.\n` +
-        `🔒 **Casilleros:** $150 MXN mensuales. Hay **${availableLockers} casilleros libres** de 42 totales.\n\n` +
-        `*Normativa:* Los guantes deben devolverse al cerrar turno. Los casilleros toleran hasta 14 días de retraso antes de advertencia de desalojo.`,
+        `🥊 **Guantes:** hay **${availableGloves} pares disponibles** para renta.\n` +
+        `🔒 **Casilleros:** hay **${availableLockers} casilleros libres** de ${totalLockers} totales.\n\n` +
+        (rules.length > 0
+          ? `*Según la bóveda:*\n${formatVaultItems(rules)}`
+          : '*No hay normativa de rentas registrada en la bóveda; confirma precios con el dueño.*'),
       suggestions: ['Ver disponibilidad de guantes', '¿Cómo cobro una renta en mostrador?'],
     };
   }
@@ -369,10 +409,11 @@ export function answerGimiQuery(
   // 4. Inventario o Suplementos
   if (query.includes('inventario') || query.includes('suplemento') || query.includes('proteina') || query.includes('stock')) {
     const productsInfo = (state.products ?? []).map(p => `• ${p.name}: ${p.openingQuantity} en stock (${formatMoney(p.priceMinor)} MXN)`).join('\n');
+    const storeGuide = activeVault.filter(i => i.category === 'supplements_store');
     return {
       content:
         `**Estado de Mostrador y Barra:**\n\n` +
-        `🥤 **Suplementos por scoop:** Proteína Whey ($35 MXN), Creatina ($20 MXN), Pre-Entreno ($30 MXN), BCAA ($25 MXN).\n\n` +
+        (storeGuide.length > 0 ? `🥤 *Según la bóveda:*\n${formatVaultItems(storeGuide)}\n\n` : '') +
         `📦 **Productos en stock:**\n${productsInfo}`,
       suggestions: ['¿Cuál es el ticket promedio en mostrador?', 'Registrar venta de suplemento'],
     };
@@ -418,7 +459,22 @@ export function answerGimiQuery(
     };
   }
 
-  // Respuesta por defecto con orientación cálida
+  // 7. Anything else: answer from the vault, or say plainly that it is not there.
+  const vaultHits = searchVault(rawQuery, activeVault);
+  if (vaultHits.length > 0) {
+    return {
+      content: `Esto es lo que dice la bóveda de conocimiento de EvoGym:\n\n${formatVaultItems(vaultHits)}`,
+      suggestions: ['¿Cuáles son las promociones vigentes?', '¿Cuáles son los precios de membresías?'],
+    };
+  }
+  if (vaultKeywords(rawQuery).size > 0) {
+    return {
+      content: 'No encontré información sobre eso en la bóveda de conocimiento de EvoGym. Te sugiero confirmarlo con el dueño o agregarlo a la bóveda.',
+      suggestions: ['¿Cuáles son los horarios de clases?', '¿Cuáles son los precios de membresías?'],
+    };
+  }
+
+  // Respuesta por defecto con orientación cálida (saludos sin pregunta concreta)
   return {
     content:
       `¡Hola! Soy **Gimi**, el asistente inteligente de EvoGym. 🤖✨\n\n` +

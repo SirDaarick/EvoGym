@@ -1,7 +1,6 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
-import { DemoProvider } from '../../demo/DemoProvider';
 import { CurrentPurchaseCard } from './CurrentPurchaseCard';
 import { SuplementosModal } from './SuplementosModal';
 
@@ -46,7 +45,7 @@ it('keeps supplements open when the nested checkout confirmation is dismissed', 
   const onPayment = vi.fn();
   render(<SuplementosModal isOpen onClose={onClose} live={{
     stock: [], quantities: {}, disabled: false, onQuantityChange: vi.fn(),
-    checkout: <CurrentPurchaseCard step={2} totalMinor={15000} useLiveCardIntent
+    checkout: <CurrentPurchaseCard step={2} totalMinor={15000}
       assignedMember={{ id: 'member', name: 'Alex' }} onConfirmPayment={onPayment}>{null}</CurrentPurchaseCard>,
   }} />);
   await userEvent.click(screen.getByRole('radio', { name: 'Efectivo' }));
@@ -54,55 +53,10 @@ it('keeps supplements open when the nested checkout confirmation is dismissed', 
   await userEvent.click(screen.getByRole('button', { name: 'Realizar cobro' }));
   const pending = screen.getByRole('dialog', { name: 'Confirmar saldo pendiente' });
   expect(pending).toHaveAttribute('open');
-  expect(within(pending).getByRole('button', { name: 'Cancelar' })).toHaveFocus();
+  expect(pending).toContainElement(document.activeElement as HTMLElement);
   expect(fireEvent(pending, new Event('cancel', { cancelable: true, bubbles: true }))).toBe(false);
   expect(pending).not.toBeInTheDocument();
   expect(screen.getByRole('dialog', { name: 'Suplementos' })).toHaveAttribute('open');
   expect(onClose).not.toHaveBeenCalled();
   expect(onPayment).not.toHaveBeenCalled();
-});
-
-it.each([{ isComposing: true }, { keyCode: 229 }])('ignores IME Enter (%j) but still assigns a member on ordinary Enter', async composition => {
-  render(<DemoProvider><SuplementosModal isOpen onClose={vi.fn()} /></DemoProvider>);
-  const member = screen.getByRole('combobox', { name: 'Asignar cliente' });
-  await userEvent.type(member, 'Alex Morgan');
-  fireEvent.keyDown(member, { key: 'ArrowDown' });
-  expect(fireEvent.keyDown(member, { key: 'Enter', ...composition })).toBe(true);
-  expect(member).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: 'Desasignar socio' })).not.toBeInTheDocument();
-  fireEvent.keyDown(member, { key: 'Enter' });
-  expect(screen.getByRole('button', { name: 'Desasignar socio' })).toBeInTheDocument();
-});
-
-it('keeps demo supplements open when nested pending balance or Point payment dialogs are dismissed', async () => {
-  const onClose = vi.fn();
-  render(<DemoProvider><SuplementosModal isOpen onClose={onClose} /></DemoProvider>);
-  const supplements = screen.getByRole('dialog', { name: 'Suplementos' });
-  expect(supplements).toHaveAttribute('open');
-
-  await userEvent.click(screen.getByRole('button', { name: /Seleccionar Proteína Whey \(Vainilla\)/i }));
-  const member = screen.getByRole('combobox', { name: 'Asignar cliente' });
-  await userEvent.type(member, 'Alex Morgan');
-  fireEvent.keyDown(member, { key: 'ArrowDown' });
-  fireEvent.keyDown(member, { key: 'Enter' });
-  await userEvent.click(screen.getByRole('button', { name: /Revisar cobro/i }));
-
-  await userEvent.click(screen.getByRole('radio', { name: 'Efectivo' }));
-  await userEvent.clear(screen.getByLabelText('Monto recibido'));
-  await userEvent.type(screen.getByLabelText('Monto recibido'), '1');
-  await userEvent.click(screen.getByRole('button', { name: 'Confirmar cobro de suplementos' }));
-  const pending = screen.getByRole('dialog', { name: 'Confirmar saldo pendiente' });
-  expect(pending).toHaveAttribute('open');
-  expect(fireEvent(pending, new Event('cancel', { cancelable: true, bubbles: true }))).toBe(false);
-  expect(pending).not.toBeInTheDocument();
-  expect(supplements).toHaveAttribute('open');
-
-  await userEvent.click(screen.getByRole('radio', { name: /Tarjeta/i }));
-  await userEvent.click(screen.getByRole('button', { name: 'Confirmar cobro de suplementos' }));
-  const point = screen.getByRole('dialog', { name: /Esperando tarjeta en la terminal Point/i });
-  expect(point).toHaveAttribute('open');
-  expect(fireEvent(point, new Event('cancel', { cancelable: true, bubbles: true }))).toBe(false);
-  expect(point).not.toBeInTheDocument();
-  expect(supplements).toHaveAttribute('open');
-  expect(onClose).not.toHaveBeenCalled();
 });

@@ -9,7 +9,7 @@ export interface ManagedStaffProfile extends StaffProfile {
 export type StatusFilter = 'all' | 'active' | 'inactive';
 export type StaffRequest = (path: string, init?: RequestInit) => Promise<Response>;
 
-/** The admin session when a provider is mounted; `null` in the local/demo shell. */
+/** The admin session when a provider is mounted; `null` when none is mounted. */
 export function useOptionalAdminSession() {
   try {
     return useAdminSession();
@@ -47,7 +47,6 @@ export const staffKeys = {
   payrollAll: [...queryKeys.staff.all, 'payrollWeek'] as const,
   payroll: (branchId: string, weekStart: string) => queryKeys.staff.payrollWeek(null, branchId, weekStart),
   occurrences: (profileId: string, from: string, to: string) => queryKeys.staff.occurrences(null, profileId, from, to),
-  liveAccounts: () => queryKeys.staff.accounts(null),
 };
 
 export function profileInitials(fullName: string): string {

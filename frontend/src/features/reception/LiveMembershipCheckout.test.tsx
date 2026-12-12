@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { LiveMembershipCheckout } from './LiveMembershipCheckout';
 
@@ -12,7 +13,11 @@ const api = vi.hoisted(() => ({
   debtPayment: vi.fn(),
   getMember: vi.fn(),
   deposit: vi.fn(),
+  refreshRoster: vi.fn(),
+  markRoster: vi.fn(),
+  clearRoster: vi.fn(),
 }));
+vi.mock('../../offline/flushManager', () => ({ refreshLocalRoster: api.refreshRoster, markMemberRosterUncertain: api.markRoster, clearMemberRosterUncertain: api.clearRoster }));
 vi.mock('../../api/membersApi', () => ({ getMember: api.getMember }));
 vi.mock('../../api/memberCreditApi', () => ({ depositMemberCredit: api.deposit }));
 vi.mock('../../api/membershipCheckoutApi', () => ({
@@ -44,6 +49,9 @@ const sampleDebt = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  api.refreshRoster.mockResolvedValue(true);
+  api.markRoster.mockResolvedValue('marker');
+  api.clearRoster.mockResolvedValue(undefined);
   api.plans.mockResolvedValue([plan]);
   api.registers.mockResolvedValue([register]);
   api.shift.mockResolvedValue(shift);
@@ -99,12 +107,25 @@ describe('LiveMembershipCheckout', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cobrar en efectivo' }));
 
     await waitFor(() => expect(api.cash).toHaveBeenCalledTimes(1));
+    expect(api.refreshRoster).toHaveBeenCalledTimes(1);
     const [, request, key] = api.cash.mock.calls[0];
     expect(request).toEqual({ member_id: member.id, plan_version_id: 'version-live-id' });
     expect(typeof key).toBe('string');
     expect(screen.getByText(/Pago confirmado/)).toBeInTheDocument();
     expect(screen.getByText(/Sin periodo de membresía devuelto/)).toBeInTheDocument();
     expect(screen.queryByText(/Membresía activada/i)).not.toBeInTheDocument();
+  });
+
+  it('does not show the overtime banner at checkout when the register has an open shift', async () => {
+    render(<LiveMembershipCheckout member={member} onClose={vi.fn()} />);
+    fireEvent.change(await screen.findByLabelText('Plan de membresía'), { target: { value: plan.id } });
+    fireEvent.change(screen.getByLabelText('Caja abierta'), { target: { value: register.id } });
+    await waitFor(() => expect(api.shift).toHaveBeenCalledWith(register.id));
+    const proceed = (await screen.findByText(/Proceder al cobro/)).closest('button')!;
+    await waitFor(() => expect(proceed).toBeEnabled());
+    fireEvent.click(proceed);
+    await waitFor(() => expect(screen.queryByText(/Proceder al cobro/)).not.toBeInTheDocument());
+    expect(screen.queryByTestId('overtime-sale-banner')).not.toBeInTheDocument();
   });
 
   it('keeps the exact transfer request and idempotency key for retry after an unknown outcome', async () => {
@@ -337,6 +358,20 @@ describe('LiveMembershipCheckout', () => {
   }
   const confirmCard = () => fireEvent.click(document.querySelector('.confirm-checkout-btn') as HTMLElement);
 
+  it('does not offer card or allow a mixed selection to masquerade as a single membership payment', async () => {
+    render(<LiveMembershipCheckout member={member} onClose={vi.fn()} />);
+    await proceedToPayment();
+    const cash = screen.getByRole('radio', { name: 'Efectivo' });
+    const transfer = screen.getByRole('radio', { name: 'Transferencia' });
+    expect(screen.getByRole('radio', { name: 'Tarjeta' })).toBeDisabled();
+    fireEvent.click(cash);
+    fireEvent.click(transfer, { ctrlKey: true });
+    expect(cash).toHaveAttribute('aria-checked', 'false');
+    expect(transfer).toHaveAttribute('aria-checked', 'true');
+    expect(api.cash).not.toHaveBeenCalled();
+    expect(api.transfer).not.toHaveBeenCalled();
+  });
+
   it('sends credit_minor and only the remaining cash when the member uses saldo a favor', async () => {
     api.getMember.mockResolvedValue({ id: member.id, credit_balance_minor: 20000 });
     api.cash.mockResolvedValueOnce({ order: { id: 'o' }, item: {}, payment: { status: 'confirmed' }, membership: null, credit_applied_minor: 20000 });
@@ -438,5 +473,162 @@ describe('LiveMembershipCheckout', () => {
 
     const debtButton = screen.getByRole('button', { name: 'Liquidar adeudo' });
     await waitFor(() => expect(debtButton).toBeDisabled());
+  });
+
+  it('triggers immediate local roster refresh after successful debt repayment', async () => {
+    render(
+      <LiveMembershipCheckout
+        member={member}
+        initialOperation="debt_payment"
+        onClose={vi.fn()}
+      />,
+    );
+    await screen.findByLabelText('Adeudo pendiente');
+    fireEvent.click(screen.getByRole('button', { name: 'Registrar abono en efectivo' }));
+
+    await waitFor(() => expect(api.debtPayment).toHaveBeenCalledTimes(1));
+    expect(api.refreshRoster).toHaveBeenCalledTimes(1);
+    expect(await screen.findByRole('heading', { name: 'Abono registrado' })).toBeInTheDocument();
+  });
+
+  it('handles post-checkout local refresh failure gracefully without hiding sale confirmation', async () => {
+    api.refreshRoster.mockRejectedValueOnce(new Error('Network dropped during delta fetch'));
+    render(<LiveMembershipCheckout member={member} onClose={vi.fn()} />);
+    fireEvent.change(await screen.findByLabelText('Plan de membresía'), { target: { value: plan.id } });
+    fireEvent.change(screen.getByLabelText('Caja abierta'), { target: { value: register.id } });
+    await waitFor(() => expect(api.shift).toHaveBeenCalledWith(register.id));
+    fireEvent.click(screen.getByRole('button', { name: 'Cobrar en efectivo' }));
+
+    await waitFor(() => expect(api.cash).toHaveBeenCalledTimes(1));
+    expect(api.refreshRoster).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText(/Pago confirmado/)).toBeInTheDocument();
+    expect(screen.getByText(/La operación se registró, pero no se pudo actualizar la copia local de socios/)).toBeInTheDocument();
+  });
+
+  it('handles debt repayment local refresh failure gracefully without hiding receipt', async () => {
+    api.refreshRoster.mockRejectedValueOnce(new Error('Network dropped during delta fetch'));
+    render(
+      <LiveMembershipCheckout
+        member={member}
+        initialOperation="debt_payment"
+        onClose={vi.fn()}
+      />,
+    );
+    await screen.findByLabelText('Adeudo pendiente');
+    fireEvent.click(screen.getByRole('button', { name: 'Registrar abono en efectivo' }));
+
+    await waitFor(() => expect(api.debtPayment).toHaveBeenCalledTimes(1));
+    expect(api.refreshRoster).toHaveBeenCalledTimes(1);
+    expect(await screen.findByRole('heading', { name: 'Abono registrado' })).toBeInTheDocument();
+    expect(screen.getByText(/La operación se registró, pero no se pudo actualizar la copia local de socios/)).toBeInTheDocument();
+  });
+
+  it('excludes inactive plans from sale options and offers only single current version per active plan (D-A4)', async () => {
+    const activePlan1 = {
+      id: 'plan-active-1',
+      name: 'Plan Activo 1',
+      status: 'active',
+      current_version: { id: 'version-current-1', name: 'Plan Activo 1 v2', price_minor: 60000 },
+      versions: [
+        { id: 'version-old-1', name: 'Plan Activo 1 v1', price_minor: 50000 },
+        { id: 'version-current-1', name: 'Plan Activo 1 v2', price_minor: 60000 },
+      ],
+    };
+    const inactivePlan = {
+      id: 'plan-inactive-2',
+      name: 'Plan Inactivo Viejo',
+      status: 'inactive',
+      current_version: { id: 'version-inactive-2', name: 'Plan Inactivo v1', price_minor: 40000 },
+      versions: [{ id: 'version-inactive-2', name: 'Plan Inactivo v1', price_minor: 40000 }],
+    };
+    api.plans.mockResolvedValueOnce([activePlan1, inactivePlan]);
+
+    render(<LiveMembershipCheckout member={member} onClose={vi.fn()} />);
+
+    // Active plan should be present in checkout options
+    const planSelect = (await screen.findByLabelText('Plan de membresía')) as HTMLSelectElement;
+    const optionTexts = Array.from(planSelect.options).map(o => o.text);
+
+    expect(optionTexts).toContain('Plan Activo 1');
+
+    // Inactive plan should NOT be present in options
+    expect(optionTexts).not.toContain('Plan Inactivo Viejo');
+
+    // Historical versions should NOT be listed as separate options
+    expect(optionTexts).not.toContain('Plan Activo 1 v1');
+
+    // Complete the checkout action on Plan Activo 1 and assert payload uses the single current version
+    fireEvent.change(planSelect, { target: { value: activePlan1.id } });
+    fireEvent.change(screen.getByLabelText('Caja abierta'), { target: { value: register.id } });
+    await waitFor(() => expect(api.shift).toHaveBeenCalledWith(register.id));
+    fireEvent.click(screen.getByRole('button', { name: 'Cobrar en efectivo' }));
+
+    await waitFor(() => expect(api.cash).toHaveBeenCalledTimes(1));
+    const [, request] = api.cash.mock.calls[0];
+    expect(request).toEqual({ member_id: member.id, plan_version_id: 'version-current-1' });
+    expect(screen.getByText(/Pago confirmado/)).toBeInTheDocument();
+  });
+
+  it('enables overtime cash membership checkout against last closed shift without calling current shift', async () => {
+    const overtimeRegister = {
+      id: 'register-ot-1',
+      name: 'Caja cierre OT',
+      has_open_shift: false,
+      last_closed_shift_id: 'closed-shift-prev-1',
+    };
+    api.registers.mockResolvedValueOnce([overtimeRegister]);
+    api.openDebts.mockResolvedValueOnce([]);
+
+    render(<LiveMembershipCheckout member={member} onClose={vi.fn()} />);
+
+    const planSelect = await screen.findByLabelText('Plan de membresía');
+    fireEvent.change(planSelect, { target: { value: plan.id } });
+    fireEvent.change(screen.getByLabelText('Caja abierta'), { target: { value: overtimeRegister.id } });
+
+    expect(await screen.findByText(/Venta en overtime · turno anterior: closed-shift-prev-1/)).toBeInTheDocument();
+    expect(api.shift).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Transferencia bancaria' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Liquidar adeudo' })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cobrar en efectivo' }));
+
+    await waitFor(() => expect(api.cash).toHaveBeenCalledTimes(1));
+    expect(api.cash).toHaveBeenCalledWith(
+      overtimeRegister.id,
+      {
+        member_id: member.id,
+        plan_version_id: 'version-live-id',
+        source_shift_id: 'closed-shift-prev-1',
+      },
+      expect.any(String),
+    );
+    expect(await screen.findByText(/Pago confirmado/)).toBeInTheDocument();
+  });
+
+  it('assigns a member through the shared directory picker and keeps that id in the sale', async () => {
+    const request = vi.fn(async (path: string) => {
+      if (path.startsWith('/api/v1/members')) {
+        return new Response(JSON.stringify({ items: [{ id: 'picked-member-1', full_name: 'Ana Picker', phone: '5550001234' }], total: 1 }));
+      }
+      throw new Error(path);
+    });
+    render(<LiveMembershipCheckout onClose={vi.fn()} apiRequest={request} />);
+
+    const input = await screen.findByRole('combobox', { name: 'Buscar socio' });
+    await userEvent.type(input, 'Ana');
+    await userEvent.click(await screen.findByRole('option', { name: /Ana Picker/ }));
+    expect(screen.getByRole('combobox', { name: 'Buscar socio' })).toHaveValue('Ana Picker');
+    expect(screen.getByRole('heading', { name: /Venta de membresía · Ana Picker/ })).toBeInTheDocument();
+
+    fireEvent.change(await screen.findByLabelText('Plan de membresía'), { target: { value: plan.id } });
+    fireEvent.change(screen.getByLabelText('Caja abierta'), { target: { value: register.id } });
+    await waitFor(() => expect(api.shift).toHaveBeenCalledWith(register.id, request));
+    fireEvent.click(screen.getByRole('button', { name: 'Cobrar en efectivo' }));
+
+    await waitFor(() => expect(api.cash).toHaveBeenCalledTimes(1));
+    expect(api.cash.mock.calls[0][1]).toEqual({ member_id: 'picked-member-1', plan_version_id: 'version-live-id' });
+    const memberCalls = request.mock.calls.map(([path]) => path).filter(path => path.startsWith('/api/v1/members'));
+    expect(memberCalls).toEqual(['/api/v1/members?page=1&limit=100']);
+    expect(await screen.findByText(/Pago confirmado/)).toBeInTheDocument();
   });
 });

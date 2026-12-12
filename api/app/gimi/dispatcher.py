@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta, timezone
 from enum import Enum
 import hashlib
+from urllib.parse import urlsplit
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -269,15 +270,19 @@ class GimiDispatcher:
             return DispatchResult(
                 status=DispatchStatus.SUCCESS,
                 tool_name="gym_faq_and_rules",
-                summary_for_llm="No encontré información sobre ese tema en los reglamentos o planes.",
+                summary_for_llm=(
+                    "No encontré información sobre ese tema en la bóveda de conocimiento de EvoGym. "
+                    "Te sugiero confirmarlo en recepción."
+                ),
                 data={"hits_count": 0},
             )
 
-        formatted_context = "\n\n".join(f"[{h.title}]: {h.content}" for h in hits)
+        # Also the user-facing reply when no LLM is configured, so it reads as an answer, not a debug dump.
+        formatted_context = "\n\n".join(f"**{h.title}**\n{h.content}" for h in hits)
         return DispatchResult(
             status=DispatchStatus.SUCCESS,
             tool_name="gym_faq_and_rules",
-            summary_for_llm=f"Contexto recuperado del reglamento y planes:\n{formatted_context}",
+            summary_for_llm=f"Esto es lo que dice la bóveda de conocimiento de EvoGym:\n\n{formatted_context}",
             data={"hits": [{"title": h.title, "content": h.content, "score": h.score} for h in hits]},
         )
 
@@ -344,7 +349,7 @@ class GimiDispatcher:
             total_debt = 0
             if branch_ids:
                 total_debt += sum(p.amount_minor for p, _o, m in fq.pending_order_transfers(session, branch_ids) if m.id == actor.member_id)
-                total_debt += sum(d.initial_outstanding_minor - paid for d, _o, m, paid in fq.open_debts(session, branch_ids) if m.id == actor.member_id)
+                total_debt += sum(d.principal_minor - paid for d, _o, m, paid in fq.open_debts(session, branch_ids) if m.id == actor.member_id)
                 for rental, m in fq.billable_rentals(session, branch_ids):
                     if m.id == actor.member_id:
                         total_debt += sum(charge_collectable_minor(session, c) for c in charges_for_rental(session, rental.id))
@@ -381,21 +386,34 @@ class GimiDispatcher:
             item_title = f"Renovación {plan_name} - {member.full_name}"
 
         settings = get_settings()
+        if not settings.mercado_pago_configured and not settings.point_mock_allowed:
+            # Never hand a real member a placeholder link outside development/test.
+            return DispatchResult(
+                status=DispatchStatus.EXECUTION_ERROR,
+                tool_name="member_generate_payment_link",
+                summary_for_llm="Los pagos en línea no están disponibles por ahora. El socio puede renovar directamente en recepción.",
+            )
         token = settings.mercado_pago_access_token.get_secret_value() if settings.mercado_pago_access_token else None
         client = MercadoPagoCheckoutClient(access_token=token)
         ext_ref = f"renew_{member.id}_{uuid4().hex[:8]}"
 
+        # Payment notices reach the API through the public frontend origin (Pages proxies /api/*).
+        public = urlsplit(settings.admin_recovery_base_url or "")
+        webhook_url = (f"{public.scheme}://{public.netloc}/api/v1/payments/mercadopago/webhook"
+                       if settings.mercado_pago_webhook_secret is not None and public.netloc else None)
         pref = client.create_preference(
             title=item_title,
             amount_minor=amount_minor,
             external_reference=ext_ref,
             payer_name=member.full_name,
+            webhook_url=webhook_url,
         )
 
         summary = (
             f"Link de pago seguro de Mercado Pago generado por {_format_money(amount_minor)} para {item_title}. "
             f"Enlace de pago único (válido 24h): {pref.init_point}. "
-            "Acepta tarjeta de crédito, débito y transferencia SPEI con conciliación y renovación automática."
+            "Acepta tarjeta de crédito, débito y transferencia SPEI. Recepción confirma el pago y activa la renovación; "
+            "conserva tu comprobante de Mercado Pago."
         )
 
         return DispatchResult(
@@ -707,48 +725,46 @@ class GimiDispatcher:
     # -----------------------------------------------------------------------
 
     def _handle_owner_financial_overview(self, session: Session, actor: GimiActor, params) -> DispatchResult:
-        # Aggregated stats with optional date range
-        from app.db.models import Order, Payment
+        # Same branch-local windows and money rules as the owner overview endpoint (deposits excluded, refunds netted).
+        from zoneinfo import ZoneInfo
 
-        base_filter = [Payment.status == "confirmed"]
-        date_label = "acumulado histórico"
+        from app.db.models import Branch
+        from app.finance import queries as finance_queries
+        from app.finance.overview import _by_method, branch_money
 
         from_date = getattr(params, "from_date", None)
         to_date = getattr(params, "to_date", None)
-
-        if from_date:
-            start_dt = datetime.combine(from_date, time.min, tzinfo=timezone.utc)
-            base_filter.append(Payment.received_at >= start_dt)
-        if to_date:
-            end_dt = datetime.combine(to_date, time.max, tzinfo=timezone.utc)
-            base_filter.append(Payment.received_at <= end_dt)
-
+        date_label = "acumulado histórico"
         if from_date and to_date:
-            if from_date == to_date:
-                date_label = f"del {from_date.isoformat()}"
-            else:
-                date_label = f"del {from_date.isoformat()} al {to_date.isoformat()}"
+            date_label = f"del {from_date.isoformat()}" if from_date == to_date else f"del {from_date.isoformat()} al {to_date.isoformat()}"
         elif from_date:
             date_label = f"desde el {from_date.isoformat()}"
         elif to_date:
             date_label = f"hasta el {to_date.isoformat()}"
 
-        total_sales = session.scalar(select(func.sum(Payment.amount_minor)).where(*base_filter)) or 0
-        total_payments = session.scalar(select(func.count(Payment.id)).where(*base_filter)) or 0
+        if actor.branch_id is not None:
+            branch = session.get(Branch, actor.branch_id)
+            branches = [branch] if branch is not None and branch.is_active else []
+        else:
+            branches = finance_queries.active_branches(session)
 
-        cash_sum = session.scalar(
-            select(func.sum(Payment.amount_minor)).where(*base_filter, Payment.method == "cash")
-        ) or 0
-        card_sum = session.scalar(
-            select(func.sum(Payment.amount_minor)).where(*base_filter, Payment.method == "card")
-        ) or 0
-        transfer_sum = session.scalar(
-            select(func.sum(Payment.amount_minor)).where(*base_filter, Payment.method == "transfer")
-        ) or 0
+        totals = {"cash": 0, "card": 0, "transfer": 0, "credit": 0}
+        count = 0
+        for branch in branches:
+            zone = ZoneInfo(branch.timezone or "America/Mexico_City")
+            start = datetime.combine(from_date, time.min, zone).astimezone(timezone.utc) if from_date else datetime(2000, 1, 1, tzinfo=timezone.utc)
+            end = (datetime.combine(to_date + timedelta(days=1), time.min, zone).astimezone(timezone.utc)
+                   if to_date else datetime(2100, 1, 1, tzinfo=timezone.utc))
+            _, payments, _, refunds = branch_money(session, branch, start, end)
+            for row in _by_method(session, payments, refunds):
+                totals[row["method"]] += row["amount_minor"]
+            count += sum(1 for row in payments if row["status"] == "confirmed" and row["amount_minor"] >= 0)
+        total_sales = sum(totals.values())
 
         summary = (
-            f"Resumen financiero ({date_label}): {_format_money(total_sales)} confirmados ({total_payments} operaciones). "
-            f"Efectivo: {_format_money(cash_sum)}, Tarjeta: {_format_money(card_sum)}, Transferencia: {_format_money(transfer_sum)}."
+            f"Resumen financiero ({date_label}): {_format_money(total_sales)} confirmados ({count} operaciones). "
+            f"Efectivo: {_format_money(totals['cash'])}, Tarjeta: {_format_money(totals['card'])}, "
+            f"Transferencia: {_format_money(totals['transfer'])}, Saldo a favor: {_format_money(totals['credit'])}."
         )
 
         return DispatchResult(
@@ -759,13 +775,13 @@ class GimiDispatcher:
                 "from_date": from_date.isoformat() if from_date else None,
                 "to_date": to_date.isoformat() if to_date else None,
                 "total_sales_minor": total_sales,
-                "total_orders": total_payments,
-                "cash_minor": cash_sum,
-                "card_minor": card_sum,
-                "transfer_minor": transfer_sum,
+                "total_orders": count,
+                "cash_minor": totals["cash"],
+                "card_minor": totals["card"],
+                "transfer_minor": totals["transfer"],
+                "credit_minor": totals["credit"],
             },
         )
-
     def _handle_owner_attendance_analytics(self, session: Session, actor: GimiActor, params) -> DispatchResult:
         now_utc = datetime.now(timezone.utc)
         period = getattr(params, "period", "today")

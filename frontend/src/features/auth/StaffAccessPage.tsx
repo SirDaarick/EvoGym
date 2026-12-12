@@ -112,7 +112,7 @@ export function StaffAccessPage({ apiOrigin }: { apiOrigin?: string }) {
 
   return <main aria-labelledby="staff-access-title" style={{ maxWidth: 480, margin: '3rem auto', padding: '1.5rem' }}>
     <h1 id="staff-access-title">Acceso de personal</h1>
-    <p>Este acceso crea una sesión del servidor. Las pantallas de demostración existentes no quedan autorizadas por esta sesión.</p>
+    <p>Este acceso crea una sesión del servidor.</p>
     {session ? <section aria-label="Sesión de personal activa">
       <p role="status">Sesión activa: {session.profile?.full_name ?? loginIdentifier} ({session.purpose}).</p>
       <button type="button" onClick={signOut}>Cerrar sesión</button>

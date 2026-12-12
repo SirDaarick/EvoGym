@@ -11,6 +11,15 @@ def test_jev_router_asymmetric_thresholds():
     assert router.get_threshold_for_tool("staff_record_shrinkage") == 0.85
 
 
+def test_jev_router_keywords_match_whole_word_starts_only(monkeypatch):
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    router = JevRouter(api_key=None)
+    # 'protocolo' contains 'roto' and opening hours mention 'abierto': neither is a shrinkage report.
+    for text in ("¿Cuál es el protocolo de limpieza?", "¿Está abierto el domingo?"):
+        assert router.route_intent(text, role=GimiRole.STAFF).tool_name != "staff_record_shrinkage"
+    assert router.route_intent("Se rompió, hay que tirar 2 botes", role=GimiRole.STAFF).tool_name == "staff_record_shrinkage"
+
+
 def test_jev_router_member_queries():
     router = JevRouter()
 

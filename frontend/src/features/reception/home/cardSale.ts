@@ -5,7 +5,8 @@ import {
 import { handleSaleFailure, MORE_PENDING, type SaleContext } from './cashSale';
 
 const POLL_DELAY_MS = 1000;
-const MAX_RETRIES = 120;
+// Outlasts the 3-minute order expiration set by the API, so polling ends on a final terminal status.
+const MAX_RETRIES = 200;
 const FINAL_STATUSES = ['PROCESSED', 'CANCELED', 'ABANDONED'];
 
 /** Card sale against the Point terminal. Polling stays imperative on purpose. */

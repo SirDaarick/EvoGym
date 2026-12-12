@@ -44,6 +44,7 @@ def member_check_in_history(
     member_id: UUID,
     month: int = Query(ge=1, le=12),
     year: int = Query(ge=1, le=9998),
+    with_debt: bool = Query(default=False, description="Only entries recorded with an outstanding balance"),
     branch_id: UUID | None = Query(default=None),
     x_branch_id: UUID | None = Header(default=None, alias="X-Branch-ID"),
     x_organization_id: UUID | None = Header(default=None, alias="X-Organization-ID"),
@@ -51,7 +52,7 @@ def member_check_in_history(
     *, factory: SessionFactoryDep,
 ) -> list[dict]:
     return service.member_check_in_history(factory, principal, member_id, month=month, year=year, branch_id=branch_id,
-                                           x_branch_id=x_branch_id, x_organization_id=x_organization_id)
+                                           x_branch_id=x_branch_id, x_organization_id=x_organization_id, with_debt=with_debt)
 
 
 @router.get("/{member_id}/reload", response_model=MemberReloadResponseDTO)

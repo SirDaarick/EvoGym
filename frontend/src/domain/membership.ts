@@ -12,21 +12,6 @@ export function memberStatus(
   member: Member,
   referenceDate?: string | Date,
 ): { status: MemberStatus; label: string; provisional: boolean } {
-  // Scenarios are explicit role-play fixtures, never eligibility inferred from dates.
-  if (member.demoScenario) {
-    switch (member.demoScenario) {
-      case 'active':
-        return { status: 'active', label: 'Activa', provisional: false };
-      case 'expiry-today':
-        return { status: 'active', label: 'Vence hoy · provisional', provisional: true };
-      case 'expired':
-        return { status: 'expired', label: 'Vencida', provisional: false };
-      case 'unknown':
-      default:
-        return { status: 'unknown', label: 'Sin confirmar', provisional: false };
-    }
-  }
-
   // When referenceDate is provided or dates evaluated
   if (referenceDate !== undefined) {
     if (!member.membership) {
@@ -47,7 +32,7 @@ export function memberStatus(
     }
   }
 
-  // If referenceDate is omitted and no demoScenario, default to unknown to preserve existing tests.
+  // Without a reference date the status cannot be confirmed.
   return { status: 'unknown', label: 'Sin confirmar', provisional: false };
 }
 

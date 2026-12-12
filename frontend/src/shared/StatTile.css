@@ -1,0 +1,24 @@
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: 1rem;
+  margin-block: 1.25rem;
+}
+
+.stat-tile {
+  min-width: 0;
+  padding: 1.25rem;
+  border: 1px solid var(--color-boundary);
+  border-radius: var(--radius-panel, 20px);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  box-shadow: var(--shadow-clay);
+  overflow-wrap: anywhere;
+}
+
+.stat-tile__label { margin: 0 0 .5rem; font-size: .95rem; font-weight: 600; }
+.stat-tile__value { font-size: clamp(1.4rem, 2.3vw, 2rem); font-weight: 800; font-variant-numeric: tabular-nums; }
+.stat-tile__detail { margin-top: .5rem; color: var(--color-muted); font-size: .85rem; }
+.register-summary-amounts { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .5rem; margin-block: 1rem; }
+.register-summary-amounts dt { color: var(--color-muted); }
+.register-summary-amounts dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }

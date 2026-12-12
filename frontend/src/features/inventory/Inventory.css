@@ -1,33 +1,48 @@
-.inventory-catalog-heading {
-  display: flex;
-  justify-content: space-between;
-  align-items: end;
-  gap: 1rem;
-  margin-bottom: 1rem;
-}
+/* Page heading: title on the left, search on the right, above both columns. */
+.inventory-search { width: min(100%, 20rem); margin: 0; }
+.inventory-search input { width: 100%; box-sizing: border-box; }
 
-.inventory-catalog-heading h2,
-.inventory-receipt-panel h2 { margin: 0; }
-.inventory-search { width: min(100%, 20rem); }
+/* Right column: one card holds the movement and the purchase sections. */
 .inventory-receipt { position: sticky; top: 1rem; }
+.inventory-receipt-panel h2 { margin: 0; }
 .inventory-receipt-panel .eyebrow { margin: 0 0 .4rem; }
+.inventory-mode-toggle { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; margin-top: 1rem; }
+.inventory-mode-toggle .button { width: 100%; }
 .inventory-receipt-product { display: flex; flex-direction: column; gap: .25rem; padding: 1rem 0; border-bottom: 1px solid var(--color-divider, #e5e3e0); }
 .inventory-receipt-facts { margin: 0; }
 .inventory-receipt-facts > div { display: flex; justify-content: space-between; gap: .75rem; padding: .75rem 0; border-bottom: 1px solid var(--color-divider, #e5e3e0); }
 .inventory-receipt-facts dt { color: var(--color-muted, #555); }
 .inventory-receipt-facts dd { margin: 0; text-align: right; font-weight: 600; }
+.inventory-receipt-note { margin: .75rem 0 0; font-size: .85rem; }
+.inventory-receipt-empty { margin: 1rem 0 0; }
 .inventory-receipt-panel .notice { margin-top: 1rem; }
+.inventory-receipt-panel .field-error { margin-top: .75rem; }
 .inventory-receipt-actions { display: grid; gap: .6rem; margin-top: 1rem; }
 .inventory-receipt-actions .button { width: 100%; }
-.inventory-records { margin-top: 1.5rem; }
-.inventory-records > summary { cursor: pointer; padding: .85rem 1rem; border: 1px solid var(--color-boundary, #75717c); border-radius: .75rem; font-weight: 700; }
-.inventory-records[open] > summary { margin-bottom: 1rem; }
+.inventory-receipt-extra { margin-top: 1.5rem; padding-top: 1.25rem; border-top: 1px solid var(--color-divider, #e5e3e0); }
+
+/* Purchase with cost, nested inside the right card. */
+.purchase-panel h3 { margin: 0; font-size: 1rem; }
+.purchase-panel-hint { margin: .25rem 0 0; font-size: .85rem; }
+.purchase-empty { margin: .75rem 0 0; color: var(--color-muted, #555); font-size: .9rem; }
+.purchase-fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.purchase-lines { list-style: none; margin: .75rem 0 0; padding: 0; display: grid; gap: .6rem; }
+.purchase-line { display: grid; gap: .5rem; padding: .75rem; border: 1px solid var(--color-divider, #e5e3e0); border-radius: var(--radius-control, .75rem); background: var(--color-canvas); }
+.purchase-line-inputs { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .5rem; }
+.purchase-line-inputs .field { margin: 0; }
+.purchase-line-inputs label { font-size: .8rem; }
+.purchase-line-inputs input { width: 100%; box-sizing: border-box; }
+.purchase-line .unit-cost-reference { font-size: .8rem; }
+.purchase-total { display: flex; justify-content: flex-end; margin: .75rem 0 0; font-weight: 700; }
+.purchase-drawer-toggle { display: flex; align-items: center; gap: .5rem; margin-top: .75rem; min-height: 44px; cursor: pointer; }
+.purchase-drawer-toggle input { width: 1.1rem; height: 1.1rem; margin: 0; }
+.purchase-fieldset select { width: 100%; }
+.purchase-panel .field-error { margin-top: .75rem; }
 
 @media (max-width: 1000px) {
   .inventory-receipt { position: static; }
 }
 
 @media (max-width: 760px) {
-  .inventory-catalog-heading { align-items: stretch; flex-direction: column; }
   .inventory-search { width: 100%; }
 }

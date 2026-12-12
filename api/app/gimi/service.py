@@ -9,7 +9,7 @@ from app.errors import HttpStatusError, session_factory
 from app.gimi.rag.document_ingest import ingest_document
 from app.gimi.rag.ingest import Rule, ingest_rules
 from app.gimi.schemas import DeliverBatchInput, KnowledgeRuleInput
-from app.notifications.delivery import FakeDeliveryAdapter, NotConfiguredDeliveryAdapter, deliver_batch
+from app.notifications.delivery import NotConfiguredDeliveryAdapter, deliver_batch
 
 
 def _require_admin(principal) -> None:
@@ -174,12 +174,10 @@ def list_outbox_notifications(factory, principal, status: str | None = None, lim
         ]
 
 
-def trigger_outbox_delivery(factory, principal, payload: DeliverBatchInput, settings=None) -> dict:
+def trigger_outbox_delivery(factory, principal, payload: DeliverBatchInput, adapter=None) -> dict:
     _require_admin(principal)
-    # If production and not configured, use NotConfiguredDeliveryAdapter; otherwise allow FakeDeliveryAdapter
-    is_prod = getattr(settings, "environment", "development") == "production"
-    adapter = NotConfiguredDeliveryAdapter() if is_prod else FakeDeliveryAdapter()
-    attempted = deliver_batch(factory, adapter, batch_size=payload.batch_size)
+    # Never fake delivery: without a configured adapter rows stay pending.
+    attempted = deliver_batch(factory, adapter or NotConfiguredDeliveryAdapter(), batch_size=payload.batch_size)
     return {"attempted": attempted}
 
 
@@ -224,4 +222,28 @@ def simulate_whatsapp_inbound(factory, principal, payload: "WhatsappSimulateInpu
             tool_called=inbox.tool if inbox else None,
             reply_text=outbox.body if outbox else "No se generó respuesta.",
             outbox_id=str(outbox.id) if outbox else None,
+        )
+
+
+
+def chat(factory, principal, settings, payload):
+    """Owner chat turn with Gimi; commits only when the dispatched tool succeeded."""
+    from app.gimi.dispatcher import DispatchStatus, GimiActor
+    from app.gimi.orchestrator import GimiOrchestrator
+    from app.gimi.schemas import GimiChatResponse
+    from app.gimi.tool_definitions import GimiRole
+
+    _require_admin(principal)
+    actor = GimiActor(role=GimiRole.OWNER, staff_user_id=principal.staff_id, branch_id=principal.branch_id)
+    with factory() as session:
+        res = GimiOrchestrator(settings=settings).interact(
+            session=session, actor=actor, message=payload.message, confirmed=payload.confirmed,
+            cached_draft=payload.cached_draft, cached_tool=payload.cached_tool,
+        )
+        if res.status == DispatchStatus.SUCCESS:
+            session.commit()
+        return GimiChatResponse(
+            reply_text=res.reply_text, tool_called=res.tool_called, status=res.status.value,
+            confidence=res.confidence, needs_confirmation=res.needs_confirmation,
+            draft_action=res.draft_action, data=res.data,
         )

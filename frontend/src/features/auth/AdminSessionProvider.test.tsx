@@ -9,11 +9,11 @@ function session(token = 'access-one', status = 201) { return new Response(JSON.
 
 function Consumer() {
   const auth = useAdminSession();
-  useEffect(() => { window.testAuthActions = { signIn: auth.signIn, logout: auth.logout, request: auth.request }; }, [auth.signIn, auth.logout, auth.request]);
+  useEffect(() => { window.testAuthActions = { signIn: auth.signIn, verifyTotpApproval: auth.verifyTotpApproval, cancelPendingApproval: auth.cancelPendingApproval, logout: auth.logout, request: auth.request }; }, [auth.signIn, auth.verifyTotpApproval, auth.cancelPendingApproval, auth.logout, auth.request]);
   return <output data-testid="auth-state" data-expires={auth.expiresAt ?? ''}>{auth.status}{auth.approval ? `:${auth.approval.approvalId}` : ''}{auth.error ? `:${auth.error.message}` : ''}</output>;
 }
 
-declare global { interface Window { testAuthActions?: { signIn: (identifier: string, password: string) => Promise<void>; logout: () => Promise<void>; request: (path: string, init?: RequestInit) => Promise<Response> } } }
+declare global { interface Window { testAuthActions?: { signIn: (identifier: string, password: string) => Promise<void>; verifyTotpApproval: (code: string) => Promise<void>; cancelPendingApproval: () => void; logout: () => Promise<void>; request: (path: string, init?: RequestInit) => Promise<Response> } } }
 
 afterEach(() => { delete window.testAuthActions; vi.useRealTimers(); vi.restoreAllMocks(); });
 
@@ -54,6 +54,53 @@ describe('AdminSessionProvider', () => {
     await act(async () => { await window.testAuthActions!.signIn('admin', 'secret'); });
     expect(screen.getByTestId('auth-state')).toHaveTextContent('pendingapproval:f06d8d1a-a651-4a3e-8c0e-800b79384145');
     expect(client.getAccessToken()).toBeNull();
+  });
+
+  it('keeps pendingapproval open on TOTP failure and authenticates on valid code', async () => {
+    const expiry = new Date(Date.now() + 60_000).toISOString();
+    const fetchImpl = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response('', { status: 401 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        status: 'approval_required',
+        approval_id: 'f06d8d1a-a651-4a3e-8c0e-800b79384145',
+        poll_token: 'p'.repeat(43),
+        method: 'totp',
+      }), { status: 202 }))
+      .mockResolvedValueOnce(new Response('', { status: 401 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        access_token: 'access-totp', token_type: 'bearer', expires_at: expiry,
+      }), { status: 200 }));
+    const client = new AdminAuthClient({ apiOrigin: 'https://gym.example', fetchImpl });
+    render(<AdminSessionProvider client={client}><Consumer /></AdminSessionProvider>);
+    await waitFor(() => expect(screen.getByTestId('auth-state')).toHaveTextContent('unauthenticated'));
+    await act(async () => { await window.testAuthActions!.signIn('admin', 'secret'); });
+    expect(screen.getByTestId('auth-state')).toHaveTextContent('pendingapproval:f06d8d1a-a651-4a3e-8c0e-800b79384145');
+
+    await expect(act(async () => { await window.testAuthActions!.verifyTotpApproval('000000'); })).rejects.toThrow();
+    expect(screen.getByTestId('auth-state')).toHaveTextContent('pendingapproval:f06d8d1a-a651-4a3e-8c0e-800b79384145');
+
+    await act(async () => { await window.testAuthActions!.verifyTotpApproval('123456'); });
+    expect(screen.getByTestId('auth-state')).toHaveTextContent('authenticated');
+    expect(client.getAccessToken()).toBe('access-totp');
+  });
+
+  it('returns to unauthenticated when cancelPendingApproval is called', async () => {
+    const fetchImpl = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response('', { status: 401 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        status: 'approval_required',
+        approval_id: 'f06d8d1a-a651-4a3e-8c0e-800b79384145',
+        poll_token: 'p'.repeat(43),
+        method: 'totp',
+      }), { status: 202 }));
+    const client = new AdminAuthClient({ apiOrigin: 'https://gym.example', fetchImpl });
+    render(<AdminSessionProvider client={client}><Consumer /></AdminSessionProvider>);
+    await waitFor(() => expect(screen.getByTestId('auth-state')).toHaveTextContent('unauthenticated'));
+    await act(async () => { await window.testAuthActions!.signIn('admin', 'secret'); });
+    expect(screen.getByTestId('auth-state')).toHaveTextContent('pendingapproval:f06d8d1a-a651-4a3e-8c0e-800b79384145');
+
+    await act(async () => { window.testAuthActions!.cancelPendingApproval(); });
+    expect(screen.getByTestId('auth-state')).toHaveTextContent('unauthenticated');
   });
 
   it('renews before server expiry and clears the session when renewal is rejected', async () => {

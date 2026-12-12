@@ -15,7 +15,7 @@ export interface OwnerOverviewResponse {
   pulse: { confirmed_minor: number; alerts_count: number };
   finances: { cash_minor: number; card_minor: number; confirmed_count: number; pending_transfer_minor: number;
     pending_transfer_count: number; shift_discrepancies: OverviewShiftDiscrepancy[];
-    count_discrepancies: { shift_id: string; product: string; expected_quantity: number; physical_quantity: number }[];
+    count_discrepancies: { shift_id: string; product: string; expected_quantity: number | null; physical_quantity: number }[];
     by_method?: OverviewMethodRow[]; deposits?: OverviewDeposits };
   cancellations?: OverviewCancellations;
   members: { total_members: number; active_members: number; active_percent: number; median_tenure_months: number;
@@ -25,19 +25,159 @@ export interface OwnerOverviewResponse {
   inventory: { active_products_count: number; low_stock_count: number; retail_units_sold: number; retail_revenue_minor: number };
   staff: { next_payday: string; days_until_payday: number; estimated_payroll_minor: number; staff_on_duty_count: number; staff_absent_count: number };
   alerts: { total_count: number; category_counts: { category: string; count: number }[] };
+  operations?: { registers_count: number; open_shifts_count: number; open_sync_flags_count: number };
 }
 
-export async function getOwnerOverview(request: AuthenticatedRequest, period?: { from: string; to: string; branchId?: string }): Promise<OwnerOverviewResponse> {
+export async function getOwnerOverview(request: AuthenticatedRequest, period?: { from?: string; to?: string; branchId?: string }): Promise<OwnerOverviewResponse> {
   const params = new URLSearchParams();
   if (period) {
-    params.set('from', period.from);
-    params.set('to', period.to);
+    if (period.from) params.set('from', period.from);
+    if (period.to) params.set('to', period.to);
     if (period.branchId) params.set('branch_id', period.branchId);
   }
   const query = params.toString();
   const response = await request(`/api/v1/owner/overview${query ? `?${query}` : ''}`);
   if (!response.ok) throw new Error('No se pudo cargar el resumen del negocio.');
   return response.json() as Promise<OwnerOverviewResponse>;
+}
+
+export interface DebtOverrideCheckInAlert {
+  id: string;
+  category: 'debt_override_checkin';
+  branch_id: string;
+  branch_name?: string;
+  member_id: string;
+  member_name: string;
+  member_number?: string;
+  authorized_by_id?: string;
+  authorized_by_name: string;
+  occurred_at: string;
+  notes?: string;
+}
+
+export interface AttendanceCorrectionAlert {
+  id: string;
+  category: 'attendance_correction';
+  branch_id: string;
+  branch_name?: string;
+  staff_profile_id: string;
+  staff_member_name: string;
+  corrected_by_id?: string;
+  corrected_by_name: string;
+  reason: string;
+  details?: string;
+  occurred_at: string;
+}
+
+export interface CostIncreaseAlert {
+  id?: string;
+  category?: 'cost_increase';
+  purchase_id: string;
+  product_id: string;
+  product_name: string;
+  previous_cost_minor: number;
+  unit_cost_minor: number;
+  recorded_at: string;
+}
+
+export interface InventoryWasteAlert {
+  id: string;
+  category: 'inventory_waste';
+  branch_id: string;
+  branch_name?: string;
+  product_id: string;
+  product_name: string;
+  product_unit: string;
+  quantity: number;
+  unit_cost_minor: number;
+  unit_price_minor: number;
+  total_cost_minor: number;
+  total_price_minor: number;
+  reason: string;
+  recorded_by_id?: string;
+  recorded_by_name: string;
+  occurred_at: string;
+}
+
+export type SalesAlertSubtype =
+  | 'pending_payment'
+  | 'pending_transfer'
+  | 'product_refund'
+  | 'failed_payment'
+  | 'sale_cancellation';
+
+export interface SalesAlert {
+  id: string;
+  category: 'sales';
+  subtype: SalesAlertSubtype;
+  subtype_label?: string;
+  branch_id: string;
+  branch_name?: string;
+  order_id?: string | null;
+  order_kind?: 'product' | 'membership';
+  member_id?: string | null;
+  member_name?: string | null;
+  member_number?: string | null;
+  items_summary: string;
+  product_name?: string;
+  quantity?: number;
+  amount_minor: number;
+  total_minor?: number | null;
+  paid_minor?: number | null;
+  payment_method?: string | null;
+  payment_status?: string | null;
+  payout_method?: 'cash' | 'card' | null;
+  disposition?: 'restock' | 'waste' | null;
+  reason?: string | null;
+  recorded_by_id?: string;
+  recorded_by_name: string;
+  occurred_at: string;
+}
+
+export type OwnerOverviewAlert =
+  | DebtOverrideCheckInAlert
+  | AttendanceCorrectionAlert
+  | CostIncreaseAlert
+  | InventoryWasteAlert
+  | SalesAlert;
+
+export interface OwnerOverviewAlertsResponse {
+  alerts: OwnerOverviewAlert[];
+  total?: number;
+  sales_count?: number;
+}
+
+export async function getOwnerOverviewAlerts(
+  request: AuthenticatedRequest,
+  branchId?: string,
+  window: { from?: string; to?: string } = {}
+): Promise<OwnerOverviewAlertsResponse> {
+  const params = new URLSearchParams();
+  if (branchId) params.set('branch_id', branchId);
+  if (window.from) params.set('from', window.from);
+  if (window.to) params.set('to', window.to);
+  const query = params.size ? `?${params}` : '';
+  const response = await request(`/api/v1/owner/overview/alerts${query}`);
+  if (!response.ok) throw new Error('No se pudieron cargar las alertas del negocio.');
+  const data = await response.json() as unknown;
+  if (Array.isArray(data)) {
+    return { alerts: data as OwnerOverviewAlert[], total: data.length };
+  }
+  const record = data as { alerts?: OwnerOverviewAlert[]; total?: number };
+  return {
+    alerts: Array.isArray(record.alerts) ? record.alerts : [],
+    total: typeof record.total === 'number' ? record.total : (record.alerts?.length ?? 0),
+  };
+}
+
+export interface SyncAuditFlag { id: string; branch_id: string; shift_id?: string | null; kind: string; created_at: string }
+
+/** Open (unresolved) discrepancies raised while reconciling offline work. */
+export async function listOpenSyncFlags(request: AuthenticatedRequest, branchId: string): Promise<SyncAuditFlag[]> {
+  const response = await request(`/api/v1/sync/audit-flags?branch_id=${encodeURIComponent(branchId)}`);
+  if (!response.ok) throw new Error('No se pudieron cargar las incidencias de sincronización.');
+  const data = await response.json() as unknown;
+  return Array.isArray(data) ? data as SyncAuditFlag[] : [];
 }
 
 /** Formats a shift window ("04 nov, 09:00 – 18:30") in the branch timezone; empty when the API sent no times. */

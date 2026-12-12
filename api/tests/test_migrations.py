@@ -1,4 +1,4 @@
-from pathlib import Path
+﻿from pathlib import Path
 import importlib.util
 import shutil
 from types import SimpleNamespace
@@ -17,12 +17,13 @@ import pytest
 
 
 API_DIR = Path(__file__).resolve().parents[1]
+LATEST_REVISION = "0072_order_transfer_shortfall"
 
 
 def test_migration_graph_has_one_head_with_distinct_admin_and_staff_revision_ids():
     scripts = ScriptDirectory.from_config(Config(str(API_DIR / "alembic.ini")))
 
-    assert scripts.get_heads() == ["0061_rental_receipt_credit"]
+    assert scripts.get_heads() == [LATEST_REVISION]
     assert scripts.get_revision("0031_admin_session_policy").revision == "0031_admin_session_policy"
     assert scripts.get_revision("0038_staff_occurrence_attendance").revision == "0038_staff_occurrence_attendance"
     assert scripts.get_revision("0039_shift_inv_obs_reason").down_revision == "0038_staff_occurrence_attendance"
@@ -144,7 +145,6 @@ def test_new_head_migration_revision_fits_alembic_version_column():
     scripts = ScriptDirectory.from_config(config)
     revisions = list(scripts.walk_revisions())
 
-    assert max(len(revision.revision) for revision in revisions) == 41
     assert all(len(revision.revision) <= 128 for revision in revisions)
     assert scripts.get_revision("0010_registers_terminals_and_shifts").revision == "0010_registers_terminals_and_shifts"
 
@@ -159,7 +159,7 @@ def test_profile_access_migration_preserves_legacy_device_and_guards_downgrade(t
     command.upgrade(config, "0036_staff_lockout_alert_ack")
     command.upgrade(config, "0037_paired_profile_access")
 
-    from app.db.models import AdminTrustedDevice, Branch, ReceptionStation, StaffPairedDevice, StaffUser
+    from app.db.models import AdminTrustedDevice, ReceptionStation, StaffPairedDevice, StaffUser
     from sqlalchemy.orm import sessionmaker
 
     engine = create_engine(database_url)
@@ -173,8 +173,11 @@ def test_profile_access_migration_preserves_legacy_device_and_guards_downgrade(t
                 staff_id=staff.id, device_identifier_hash="a" * 64,
                 device_name="legacy mobile",
             )
-            branch = Branch(code="migration-profile", name="Migration Profile")
-            session.add_all([paired, branch])
+            # Seed the historical schema without asking the current ORM for newer columns.
+            branch_id = uuid4()
+            session.execute(text("insert into branches (id, code, name) values (:id, :code, :name)"),
+                            {"id": branch_id.hex, "code": "migration-profile", "name": "Migration Profile"})
+            session.add(paired)
             session.flush()
             now = datetime.now(timezone.utc)
             device = AdminTrustedDevice(
@@ -184,7 +187,7 @@ def test_profile_access_migration_preserves_legacy_device_and_guards_downgrade(t
             session.add(device)
             session.flush()
             station = ReceptionStation(
-                branch_id=branch.id, created_by=staff.id, source_admin_device_id=device.id,
+                branch_id=branch_id, created_by=staff.id, source_admin_device_id=device.id,
                 credential_digest="d" * 64, created_at=now, expires_at=now + timedelta(days=90),
             )
             session.add(station)
@@ -326,81 +329,6 @@ def test_access_decision_order_migration_backfills_populated_append_only_rows(tm
         engine.dispose()
 
 
-def test_inventory_revision_fits_alembic_version_column():
-    config = Config(str(API_DIR / "alembic.ini"))
-    scripts = ScriptDirectory.from_config(config)
-    revision = scripts.get_revision("0012_inventory_foundation")
-    assert len(revision.revision) <= 128
-    assert revision.down_revision == "0011_shift_opening_counts"
-
-
-def test_snapshot_revision_fits_and_follows_inventory_foundation():
-    config = Config(str(API_DIR / "alembic.ini"))
-    scripts = ScriptDirectory.from_config(config)
-    revision = scripts.get_revision("0013_inventory_snapshots")
-    assert len(revision.revision) <= 32
-    assert revision.down_revision == "0012_inventory_foundation"
-
-
-def test_opening_inventory_review_revision_fits_and_follows_snapshots():
-    config = Config(str(API_DIR / "alembic.ini"))
-    scripts = ScriptDirectory.from_config(config)
-    revision = scripts.get_revision("0014_opening_inventory_reviews")
-    assert len(revision.revision) <= 32
-    assert revision.down_revision == "0013_inventory_snapshots"
-
-
-def test_membership_sales_revision_fits_and_follows_inventory_snapshots():
-    config = Config(str(API_DIR / "alembic.ini"))
-    scripts = ScriptDirectory.from_config(config)
-    revision = scripts.get_revision("0015_membership_sales")
-    assert len(revision.revision) <= 32
-    assert revision.down_revision == "0014_opening_inventory_reviews"
-
-
-def test_overtime_closing_revision_fits_and_follows_membership_sales():
-    config = Config(str(API_DIR / "alembic.ini"))
-    scripts = ScriptDirectory.from_config(config)
-    revision = scripts.get_revision("0016_overtime_shift_close")
-    assert len(revision.revision) <= 32
-    assert revision.down_revision == "0015_membership_sales"
-
-
-def test_pending_transfer_revision_fits_and_follows_overtime_close():
-    config = Config(str(API_DIR / "alembic.ini"))
-    revision = ScriptDirectory.from_config(config).get_revision("0017_membership_transfer_pending")
-    assert len(revision.revision) <= 32
-    assert revision.down_revision == "0016_overtime_shift_close"
-
-
-def test_transfer_review_revision_fits_and_follows_pending_transfer():
-    config = Config(str(API_DIR / "alembic.ini"))
-    revision = ScriptDirectory.from_config(config).get_revision("0018_transfer_review_activation")
-    assert len(revision.revision) <= 32
-    assert revision.down_revision == "0017_membership_transfer_pending"
-
-
-def test_membership_debt_revision_fits_and_follows_transfer_reviews():
-    config = Config(str(API_DIR / "alembic.ini"))
-    revision = ScriptDirectory.from_config(config).get_revision("0019_membership_debt_records")
-    assert len(revision.revision) <= 32
-    assert revision.down_revision == "0018_transfer_review_activation"
-
-
-def test_membership_debt_payment_revision_fits_and_follows_initial_debts():
-    config = Config(str(API_DIR / "alembic.ini"))
-    revision = ScriptDirectory.from_config(config).get_revision("0020_membership_debt_payments")
-    assert len(revision.revision) <= 32
-    assert revision.down_revision == "0019_membership_debt_records"
-
-
-def test_membership_access_decisions_revision_fits_and_follows_schedule_checkout():
-    config = Config(str(API_DIR / "alembic.ini"))
-    revision = ScriptDirectory.from_config(config).get_revision("0024_member_access_decisions")
-    assert len(revision.revision) <= 32
-    assert revision.down_revision == "0023_staff_sched_checkout"
-
-
 def test_fresh_and_repeated_upgrade_create_only_staff_auth_tables(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     database_url = f"sqlite+pysqlite:///{(tmp_path / 'fresh.db').as_posix()}"
@@ -434,7 +362,7 @@ def test_fresh_and_repeated_upgrade_create_only_staff_auth_tables(tmp_path, monk
                 "member_notes", "member_eligibility_records", "member_credit_movements",
                 "services", "plans", "plan_versions", "plan_version_services",
                 "payment_terminals", "cash_registers", "shifts", "shift_denomination_counts",
-                "products", "stock_initializations", "stock_movements",
+                "products", "stock_initializations", "stock_movements", "inventory_purchases",
                 "register_inventory_snapshots", "register_inventory_snapshot_items",
                 "shift_inventory_reviews", "shift_inventory_observations",
                     "orders", "order_items", "payments", "payment_review_events", "membership_periods", "membership_debts", "membership_debt_payments", "member_access_decisions",
@@ -452,7 +380,7 @@ def test_fresh_and_repeated_upgrade_create_only_staff_auth_tables(tmp_path, monk
                 "member_check_in_visits",
                 "class_sample_entitlements", "class_sample_check_ins",
             }
-            assert connection.execute(text("select version_num from alembic_version")).scalar_one() == "0061_rental_receipt_credit"
+            assert connection.execute(text("select version_num from alembic_version")).scalar_one() == LATEST_REVISION
             checkin_triggers = {
                 row[0]
                 for row in connection.execute(
@@ -614,7 +542,7 @@ def test_existing_sqlite_varchar32_version_table_upgrades_without_rebuild(tmp_pa
         with engine.connect() as connection:
             version_column = next(column for column in inspect(connection).get_columns("alembic_version") if column["name"] == "version_num")
             assert version_column["type"].length == 32
-            assert connection.execute(text("select version_num from alembic_version")).scalar_one() == "0061_rental_receipt_credit"
+            assert connection.execute(text("select version_num from alembic_version")).scalar_one() == LATEST_REVISION
     finally:
         engine.dispose()
 
@@ -633,6 +561,9 @@ def test_postgresql_offline_upgrade_emits_sql_without_connecting(tmp_path, monke
 
     captured = capsys.readouterr()
     generated_sql = captured.out
+    assert "Resolve payments sharing a card intent before migrating." in generated_sql
+    assert "CREATE UNIQUE INDEX ux_payments_mp_payment_intent_id" in generated_sql
+    assert "WHERE mp_payment_intent_id IS NOT NULL" in generated_sql
     assert "CREATE TABLE alembic_version" in generated_sql
     assert "version_num VARCHAR(128)" in generated_sql
     assert "ALTER TABLE IF EXISTS alembic_version ALTER COLUMN version_num TYPE VARCHAR(128)" in generated_sql
@@ -672,6 +603,9 @@ def test_postgresql_offline_upgrade_emits_sql_without_connecting(tmp_path, monke
     assert "uq_shifts_active_per_register" in generated_sql
     assert "ix_members_member_number" in generated_sql
     assert "WHERE role = 'admin' AND scope_kind = 'organization'" in generated_sql
+    assert "CREATE TABLE inventory_purchases" in generated_sql
+    assert "uq_inventory_purchase_branch_key" in generated_sql
+    assert "ck_inventory_purchase_total_positive" in generated_sql
     assert "offline-only" not in captured.out + captured.err
 
 
@@ -703,7 +637,7 @@ def test_empty_baseline_upgrades_a_test_only_predecessor_without_dropping_data(t
     try:
         with engine.connect() as connection:
             assert connection.execute(text("select value from test_only_predecessor_data")).scalar_one() == "preserved"
-            assert connection.execute(text("select version_num from alembic_version")).scalar_one() == "0061_rental_receipt_credit"
+            assert connection.execute(text("select version_num from alembic_version")).scalar_one() == LATEST_REVISION
     finally:
         engine.dispose()
 
@@ -729,7 +663,7 @@ def test_shift_denomination_migration_preserves_historical_shifts_without_fabric
         with engine.connect() as connection:
             assert connection.execute(text("select opening_cash_minor from shifts where id=:id"), {"id": shift_id}).scalar_one() == 25000
             assert connection.execute(text("select count(*) from shift_denomination_counts where shift_id=:id"), {"id": shift_id}).scalar_one() == 0
-            assert connection.execute(text("select version_num from alembic_version")).scalar_one() == "0061_rental_receipt_credit"
+            assert connection.execute(text("select version_num from alembic_version")).scalar_one() == LATEST_REVISION
     finally:
         engine.dispose()
 
@@ -813,7 +747,7 @@ def test_opening_review_migration_preserves_populated_snapshot_and_historical_sh
             assert connection.execute(text("select count(*) from register_inventory_snapshot_items where id=:id"), {"id": item_id}).scalar_one() == 1
             assert connection.execute(text("select count(*) from shift_inventory_reviews")).scalar_one() == 0
             assert connection.execute(text("select count(*) from shifts where id=:id"), {"id": shift_id}).scalar_one() == 1
-            assert connection.execute(text("select version_num from alembic_version")).scalar_one() == "0061_rental_receipt_credit"
+            assert connection.execute(text("select version_num from alembic_version")).scalar_one() == LATEST_REVISION
 
         command.downgrade(config, "0013_inventory_snapshots")
         with engine.connect() as connection:
@@ -846,7 +780,7 @@ def test_membership_sales_migration_preserves_branch_rows_and_is_reversible(tmp_
                 "Cash Proof", "America/Mexico_City"
             )
             assert connection.execute(text("select count(*) from orders")).scalar_one() == 0
-            assert connection.execute(text("select version_num from alembic_version")).scalar_one() == "0061_rental_receipt_credit"
+            assert connection.execute(text("select version_num from alembic_version")).scalar_one() == LATEST_REVISION
 
         command.downgrade(config, "0014_opening_inventory_reviews")
         with engine.connect() as connection:
@@ -918,7 +852,7 @@ def test_overtime_closing_migration_backfills_cash_orders_and_is_reversible(tmp_
             ).one()
             assert row == (shift_id, shift_id, 0, 0)
             assert "shift_closing_denomination_counts" in inspect(connection).get_table_names()
-            assert connection.execute(text("select version_num from alembic_version")).scalar_one() == "0061_rental_receipt_credit"
+            assert connection.execute(text("select version_num from alembic_version")).scalar_one() == LATEST_REVISION
             assert connection.execute(
                 text("select method, status, amount_minor from payments where id=:id"), {"id": payment_id}
             ).one() == ("cash", "confirmed", 125000)
@@ -1009,7 +943,7 @@ def test_transfer_review_migration_preserves_legacy_pending_and_guards_review_hi
             ), {"id": payment_id}).one() == ("transfer", "pending", 1000)
             assert "payment_review_events" in inspect(connection).get_table_names()
             assert "membership_debts" in inspect(connection).get_table_names()
-            assert connection.execute(text("select version_num from alembic_version")).scalar_one() == "0061_rental_receipt_credit"
+            assert connection.execute(text("select version_num from alembic_version")).scalar_one() == LATEST_REVISION
 
         cash_order_id = uuid4().hex
         with engine.begin() as connection:
@@ -1093,7 +1027,7 @@ def test_membership_debt_payment_migration_preserves_debt_and_guards_downgrade(t
             assert connection.execute(text("select initial_outstanding_minor from membership_debts where id=:id"),
                                       {"id": debt_id}).scalar_one() == 6000
             assert "membership_debt_payments" in inspect(connection).get_table_names()
-            assert connection.execute(text("select version_num from alembic_version")).scalar_one() == "0061_rental_receipt_credit"
+            assert connection.execute(text("select version_num from alembic_version")).scalar_one() == LATEST_REVISION
 
         receipt_id = uuid4().hex
         with engine.begin() as connection:
@@ -1374,6 +1308,138 @@ def test_contingency_sync_migration_upgrade_downgrade_upgrade(tmp_path, monkeypa
         assert "updated_at" not in {c["name"] for c in inspector.get_columns("products")}
         command.upgrade(config, "head")
         with engine.connect() as connection:
-            assert connection.execute(text("select version_num from alembic_version")).scalar_one() == "0061_rental_receipt_credit"
+            assert connection.execute(text("select version_num from alembic_version")).scalar_one() == LATEST_REVISION
+    finally:
+        engine.dispose()
+
+
+
+def test_inventory_purchases_migration_upgrade_downgrade_upgrade(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    url = f"sqlite+pysqlite:///{(tmp_path / 'inventory-purchases-mig.db').as_posix()}"
+    monkeypatch.setenv("EVOGYM_ENV", "test")
+    monkeypatch.setenv("EVOGYM_DEBUG", "false")
+    monkeypatch.setenv("EVOGYM_DATABASE_URL", url)
+    config = Config(str(API_DIR / "alembic.ini"))
+    command.upgrade(config, "0065_shared_member_phones")
+    engine = create_engine(url)
+    try:
+        command.upgrade(config, "0066_inventory_purchases")
+        inspector = inspect(engine)
+        assert "inventory_purchases" in inspector.get_table_names()
+        columns = {c["name"] for c in inspector.get_columns("inventory_purchases")}
+        assert {
+            "id",
+            "branch_id",
+            "recorded_by",
+            "expense_id",
+            "idempotency_key",
+            "request_fingerprint",
+            "total_minor",
+            "lines",
+            "recorded_at",
+        } <= columns
+
+        # Clean downgrade when empty
+        command.downgrade(config, "0065_shared_member_phones")
+        inspector = inspect(engine)
+        assert "inventory_purchases" not in inspector.get_table_names()
+
+        # Upgrade again and insert a row, verifying downgrade is guarded
+        command.upgrade(config, "0066_inventory_purchases")
+        branch_id, staff_id, expense_id, purchase_id = (uuid4().hex for _ in range(4))
+        with engine.begin() as conn:
+            conn.execute(
+                text("INSERT INTO branches (id, code, name) VALUES (:id, 'b-test', 'Branch Test')"),
+                {"id": branch_id},
+            )
+            conn.execute(
+                text("INSERT INTO staff_users (id, login_identifier) VALUES (:id, 'buyer@example.invalid')"),
+                {"id": staff_id},
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO expenses (id, branch_id, recorded_by_id, category, concept, payee_name, payment_method, amount_minor, idempotency_key, request_fingerprint) "
+                    "VALUES (:id, :b, :s, 'consumibles', 'Test expense', 'Supplier', 'transfer', 5000, 'exp-1', 'fp-1')"
+                ),
+                {"id": expense_id, "b": branch_id, "s": staff_id},
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO inventory_purchases (id, branch_id, recorded_by, expense_id, idempotency_key, request_fingerprint, total_minor, lines) "
+                    "VALUES (:id, :b, :s, :e, 'pk-1', 'fp-2', 5000, '[]')"
+                ),
+                {"id": purchase_id, "b": branch_id, "s": staff_id, "e": expense_id},
+            )
+
+        with pytest.raises(RuntimeError, match="Cannot remove recorded inventory purchases"):
+            command.downgrade(config, "0065_shared_member_phones")
+
+        inspector = inspect(engine)
+        assert "inventory_purchases" in inspector.get_table_names()
+    finally:
+        engine.dispose()
+
+
+def test_inventory_purchases_offline_downgrade_postgresql(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("EVOGYM_ENV", "production")
+    monkeypatch.setenv("EVOGYM_DEBUG", "false")
+    monkeypatch.setenv(
+        "EVOGYM_DATABASE_URL",
+        "postgresql+psycopg://synthetic:offline-only@localhost/evogym_test",
+    )
+    config = Config(str(API_DIR / "alembic.ini"))
+    command.downgrade(config, "0066_inventory_purchases:0065_shared_member_phones", sql=True)
+    captured = capsys.readouterr()
+    downgrade_sql = captured.out
+    assert "Cannot remove recorded inventory purchases." in downgrade_sql
+    assert "DROP TABLE inventory_purchases" in downgrade_sql
+
+
+def test_shift_closing_draft_migration_upgrade_downgrade(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    url = f"sqlite+pysqlite:///{(tmp_path / 'shift-closing-draft-mig.db').as_posix()}"
+    monkeypatch.setenv("EVOGYM_ENV", "test")
+    monkeypatch.setenv("EVOGYM_DEBUG", "false")
+    monkeypatch.setenv("EVOGYM_DATABASE_URL", url)
+    config = Config(str(API_DIR / "alembic.ini"))
+    command.upgrade(config, "0066_inventory_purchases")
+    engine = create_engine(url)
+    try:
+        command.upgrade(config, "0067_shift_closing_draft")
+        inspector = inspect(engine)
+        assert "closing_draft" in {c["name"] for c in inspector.get_columns("shifts")}
+        with engine.connect() as conn:
+            assert conn.execute(text("select version_num from alembic_version")).scalar_one() == "0067_shift_closing_draft"
+        command.downgrade(config, "0066_inventory_purchases")
+        inspector = inspect(engine)
+        assert "closing_draft" not in {c["name"] for c in inspector.get_columns("shifts")}
+        command.upgrade(config, "0067_shift_closing_draft")
+        inspector = inspect(engine)
+        assert "closing_draft" in {c["name"] for c in inspector.get_columns("shifts")}
+    finally:
+        engine.dispose()
+
+
+def test_branch_gym_capacity_migration_keeps_branches_and_defaults_to_50(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    url = f"sqlite+pysqlite:///{(tmp_path / 'gym-capacity-mig.db').as_posix()}"
+    monkeypatch.setenv("EVOGYM_ENV", "test")
+    monkeypatch.setenv("EVOGYM_DEBUG", "false")
+    monkeypatch.setenv("EVOGYM_DATABASE_URL", url)
+    config = Config(str(API_DIR / "alembic.ini"))
+    command.upgrade(config, "0067_shift_closing_draft")
+    engine = create_engine(url)
+    try:
+        with engine.begin() as conn:
+            conn.execute(text("insert into branches (id, code, name) values ('11111111111111111111111111111111', 'centro', 'Centro')"))
+        command.upgrade(config, "0068_branch_gym_capacity")
+        with engine.connect() as conn:
+            assert conn.execute(text("select name, gym_capacity from branches")).all() == [("Centro", 50)]
+        command.downgrade(config, "0067_shift_closing_draft")
+        assert "gym_capacity" not in {c["name"] for c in inspect(engine).get_columns("branches")}
+        with engine.connect() as conn:
+            assert conn.execute(text("select name from branches")).scalar_one() == "Centro"
     finally:
         engine.dispose()

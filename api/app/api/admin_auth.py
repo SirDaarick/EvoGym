@@ -29,6 +29,12 @@ class ApprovalPollBody(BaseModel):
     poll_token: str = Field(min_length=43, max_length=43)
 
 
+class ApprovalTotpBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    poll_token: str = Field(min_length=43, max_length=43)
+    code: str = Field(min_length=6, max_length=16)
+
+
 class RefreshBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     category: str = Field(pattern="^(computer|phone)$")
@@ -118,7 +124,12 @@ def login(body: LoginBody, request: Request, response: Response, configured=Depe
     if isinstance(result, AdminLoginPending):
         response.status_code = 202
         response.headers["Cache-Control"] = "no-store"
-        return {"status": "approval_required", "approval_id": str(result.approval_id), "poll_token": result.poll_token}
+        return {
+            "status": "approval_required",
+            "approval_id": str(result.approval_id),
+            "poll_token": result.poll_token,
+            "method": result.method,
+        }
     return _session_response(response, settings, result)
 
 
@@ -163,6 +174,17 @@ async def device_approval_poll(approval_id: UUID, request: Request, response: Re
         response.status_code = 202
         response.headers["Cache-Control"] = "no-store"
         return {"status": "pending"}
+    return _session_response(response, settings, result)
+
+
+@router.post("/devices/approval/{approval_id}/totp")
+async def device_approval_totp(approval_id: UUID, request: Request, response: Response,
+                               configured=Depends(_rate_limit)):
+    body = await _bounded_body(request, ApprovalTotpBody)
+    settings, factory = configured
+    result = service.verify_totp_approval(
+        factory, settings, request.app.state.recovery_delivery, approval_id, body.poll_token, body.code
+    )
     return _session_response(response, settings, result)
 
 

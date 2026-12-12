@@ -4,7 +4,8 @@ import { Dialog } from '@/shared/components/ui';
 import JellyRadio from '@/features/catalog/react-bits/JellyRadio';
 import SquishSwitch from '@/features/catalog/react-bits/SquishSwitch';
 import { parseMoney } from '@/shared/formatters/money';
-import type { AdminRosterProfileChoice, AdminStaffAccountChoice } from '@/api/staffCredentialsApi';
+import type { AdminBranchChoice, AdminRosterProfileChoice, AdminStaffAccountChoice } from '@/api/staffCredentialsApi';
+import { StaffBranchesSection } from './StaffBranchesSection';
 import type { StaffScheduleSeriesItem } from '@/api/staffSchedulesApi';
 import { SalarySection } from './SalarySection';
 import { ScheduleSection } from './ScheduleSection';
@@ -21,9 +22,12 @@ interface Props {
   onLink: (accountId: string) => void;
   onNotice: (message: string) => void;
   onClose: () => void;
+  /** All branches; the assignment checklist shows only for a linked account when there are several. */
+  branches?: AdminBranchChoice[];
+  onBranchesSaved?: (message: string) => void;
 }
 
-export function StaffEditModal({ profile, branchId, accounts, series, error, salarySaving, linking, onSaveSalary, onLink, onNotice, onClose }: Props) {
+export function StaffEditModal({ profile, branchId, accounts, series, error, salarySaving, linking, onSaveSalary, onLink, onNotice, onClose, branches = [], onBranchesSaved }: Props) {
   const [salaryText, setSalaryText] = useState(
     profile.monthly_salary_minor === undefined ? '' : (profile.monthly_salary_minor / 100).toFixed(2));
   const [salaryError, setSalaryError] = useState('');
@@ -66,6 +70,9 @@ export function StaffEditModal({ profile, branchId, accounts, series, error, sal
           </div>
         )}
         {profile.staff_user_id && <p role="status">La cuenta vinculada no se puede cambiar desde esta pantalla.</p>}
+        {profile.staff_user_id && branches.length > 1 && onBranchesSaved && (
+          <StaffBranchesSection staffUserId={profile.staff_user_id} branches={branches} onSaved={onBranchesSaved} />
+        )}
         <div className="field">
           <label style={{ fontSize: '13px', fontWeight: 600, display: 'block', marginBottom: '6px' }}>Estado del perfil</label>
           <JellyRadio items={[{ value: 'active', label: '● Activo' }, { value: 'inactive', label: '○ Inactivo' }]}

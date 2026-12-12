@@ -105,22 +105,26 @@ def test_schedule_can_end_by_occurrence_count_and_edit_future_without_rewriting_
     try:
         with TestClient(create_app(configured_settings(url))) as client:
             headers = {"Authorization": f"Bearer {admin_token}"}
+            # Relative dates: edits only apply from today on, so fixed calendar dates expire.
+            today = date.today()
+            monday = today + timedelta(days=7 - today.weekday())
+            week = [(monday + timedelta(weeks=n)).isoformat() for n in range(5)]
             created = client.post(f"/api/v1/staff-schedules/branches/{branch}/profiles/{profile}", headers=headers, json={
-                "start_date": "2026-10-26", "weekdays": [0], "start_time": "09:00", "end_time": "10:00", "occurrence_count": 4,
+                "start_date": week[0], "weekdays": [0], "start_time": "09:00", "end_time": "10:00", "occurrence_count": 4,
             })
             assert created.status_code == 201, created.text
             series_id = created.json()["id"]
             future = client.patch(f"/api/v1/staff-schedules/{series_id}/edit", headers=headers, json={
-                "effective_date": "2026-11-09", "scope": "this_and_future", "start_time": "11:00", "end_time": "12:00",
+                "effective_date": week[2], "scope": "this_and_future", "start_time": "11:00", "end_time": "12:00",
             })
             assert future.status_code == 201, future.text
             old = client.get(f"/api/v1/staff-schedules/{series_id}/occurrences", headers=headers,
-                             params={"from_date": "2026-10-26", "to_date": "2026-11-30"}).json()
+                             params={"from_date": week[0], "to_date": week[4]}).json()
             new_id = future.json()["id"]
             upcoming = client.get(f"/api/v1/staff-schedules/{new_id}/occurrences", headers=headers,
-                                  params={"from_date": "2026-10-26", "to_date": "2026-11-30"}).json()
-            assert [item["local_start"] for item in old] == ["2026-10-26T09:00:00", "2026-11-02T09:00:00"]
-            assert [item["local_start"] for item in upcoming] == ["2026-11-09T11:00:00", "2026-11-16T11:00:00"]
+                                  params={"from_date": week[0], "to_date": week[4]}).json()
+            assert [item["local_start"] for item in old] == [f"{week[0]}T09:00:00", f"{week[1]}T09:00:00"]
+            assert [item["local_start"] for item in upcoming] == [f"{week[2]}T11:00:00", f"{week[3]}T11:00:00"]
     finally:
         engine.dispose()
 

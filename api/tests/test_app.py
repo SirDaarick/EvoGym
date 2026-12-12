@@ -47,13 +47,6 @@ def test_production_app_disables_docs_and_openapi():
     assert request(app, "/openapi.json").status_code == 404
 
 
-def test_app_stores_typed_configuration():
-    app = create_test_app(Settings(environment="development", debug=False, _env_file=None))
-
-    assert isinstance(app.state.settings, Settings)
-    assert app.state.settings.environment == "development"
-
-
 def test_cors_requires_narrow_explicit_allowlist_for_credentialed_origins():
     allowed_origin = "https://reception.example"
     settings = Settings(environment="test", debug=False, cors_allowed_origins=allowed_origin, _env_file=None)

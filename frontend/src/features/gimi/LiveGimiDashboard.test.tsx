@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { LiveGimiDashboard } from './LiveGimiDashboard';
@@ -145,6 +145,16 @@ describe('LiveGimiDashboard', () => {
       return { ok: false, status: 404 } as Response;
     }) as unknown as AuthenticatedRequest;
   }
+
+  it('presents live monitor values using the shared stat tiles', async () => {
+    render(<LiveGimiDashboard apiRequest={createMockApiRequest()} />);
+    await userEvent.click(screen.getByRole('tab', { name: /Monitor/ }));
+    const conversations = await screen.findByRole('article', { name: 'Total Conversaciones' });
+    expect(within(conversations).getByText('42')).toBeVisible();
+    expect(within(screen.getByRole('article', { name: 'Autonomía' })).getByText('85%')).toBeVisible();
+    expect(within(screen.getByRole('article', { name: 'Documentos RAG' })).getByText('3')).toBeVisible();
+    expect(within(screen.getByRole('article', { name: 'Cola de Notificaciones' })).getByText('5')).toBeVisible();
+  });
 
   it('renders live chat tab by default, sends message and displays Gimi reply with Jev tool badge', async () => {
     const apiRequest = createMockApiRequest();

@@ -17,7 +17,7 @@ def _utc(value: datetime) -> datetime:
     return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
 
 
-_METHOD_LABELS = (("cash", "Efectivo"), ("transfer", "Transferencia confirmada"), ("card", "Tarjeta"))
+_METHOD_LABELS = (("cash", "Efectivo"), ("transfer", "Transferencia confirmada"), ("card", "Tarjeta"), ("credit", "Saldo a favor"))
 
 
 def _by_method(session, payments, refunds):
@@ -31,6 +31,8 @@ def _by_method(session, payments, refunds):
         refunded = -sum(row["amount_minor"] for row in rows if row["amount_minor"] < 0)
         refunded += sum(row.amount_minor for row in refunds if row.payout_method == method)
         charges = [row for row in rows if row["amount_minor"] >= 0]
+        if method == "credit" and not rows:
+            continue  # the credit row only appears when saldo a favor was applied
         gross = sum(row["amount_minor"] for row in charges)
         entry = {"method": method, "label": label, "count": len(charges), "gross_minor": gross,
                  "refunds_minor": refunded, "amount_minor": gross - refunded}
@@ -58,6 +60,32 @@ def _cancellations(session, branch_id, start, end, refunds):
                 "unreviewed_count": sum(1 for r in rentals if r.reviewed_at is None)}}
 
 
+def branch_money(session, branch, start, end):
+    """Branch-local confirmed-money inputs shared by the owner overview and the Gimi chat financial summary."""
+    in_window = lambda value: start <= _utc(value) < end
+    shifts = q.branch_shifts(session, branch.id)
+    payments = []
+    for shift in shifts:
+        payments.extend(row for row in shift_financial_summary(session, shift)["payments"] if in_window(row["recorded_at"]))
+    # Rental deposits are custody liabilities: shift_financial_summary counts them for the cash count,
+    # but they are not revenue, so they are removed here and reported separately.
+    deposit_rows = q.deposit_movements(session, branch.id, start, end)
+    # Member credit deposits are likewise liabilities: counted for the cash count, never as income.
+    deposit_ids = {row.id for row in deposit_rows} | q.credit_deposit_ids(session, branch.id, start, end)
+    payments = [row for row in payments if row["id"] not in deposit_ids]
+    deposits = {"held_minor": sum(r.amount_minor for r in deposit_rows if r.kind == "hold"),
+                "refunded_minor": sum(r.amount_minor for r in deposit_rows if r.kind == "refund"),
+                "retained_minor": sum(r.retained_minor for r in deposit_rows if r.kind == "refund")}
+    overtime = q.overtime_payments(session, branch.id, start, end)
+    payments.extend({"id": row.id, "method": row.method, "status": row.status,
+                     "amount_minor": row.amount_minor, "recorded_at": row.received_at, "is_overtime": True,
+                     "family": "product" if order.order_kind == "product" else "membership",
+                     "description": (order.items[0].description_snapshot if order.items else "Venta") + " (fuera de turno)"}
+                    for row, order in overtime)
+    refunds = q.product_refunds(session, branch.id, start, end)
+    return shifts, payments, deposits, refunds
+
+
 def owner_overview(factory, principal, from_date, to_date, branch_id):
     with session_factory(factory)() as session:
         try:
@@ -68,7 +96,8 @@ def owner_overview(factory, principal, from_date, to_date, branch_id):
             raise
         if not branches:
             raise HttpStatusError(403)
-        branch = branches[0]
+        # shortcut: without branch_id a multi-branch admin sees the first branch by name (reported in period.branch_id), not an aggregate.
+        branch = min(branches, key=lambda b: (b.name, str(b.id)))
         zone = ZoneInfo(branch.timezone or "America/Mexico_City")
         now = datetime.now(timezone.utc)
         today = now.astimezone(zone).date()
@@ -79,28 +108,10 @@ def owner_overview(factory, principal, from_date, to_date, branch_id):
         end = datetime.combine(last + timedelta(days=1), time.min, zone).astimezone(timezone.utc)
         in_window = lambda value: start <= _utc(value) < end
 
-        shifts = q.branch_shifts(session, branch.id)
-        payments = []
-        for shift in shifts:
-            payments.extend(row for row in shift_financial_summary(session, shift)["payments"] if in_window(row["recorded_at"]))
-        # Rental deposits are custody liabilities: shift_financial_summary counts them for the cash count,
-        # but they are not revenue, so they are removed here and reported separately.
-        deposit_rows = q.deposit_movements(session, branch.id, start, end)
-        # Member credit deposits are likewise liabilities: counted for the cash count, never as income.
-        deposit_ids = {row.id for row in deposit_rows} | q.credit_deposit_ids(session, branch.id, start, end)
-        payments = [row for row in payments if row["id"] not in deposit_ids]
-        deposits = {"held_minor": sum(r.amount_minor for r in deposit_rows if r.kind == "hold"),
-                    "refunded_minor": sum(r.amount_minor for r in deposit_rows if r.kind == "refund"),
-                    "retained_minor": sum(r.retained_minor for r in deposit_rows if r.kind == "refund")}
-        overtime = q.overtime_payments(session, branch.id, start, end)
-        payments.extend({"id": row.id, "method": row.method, "status": row.status,
-                         "amount_minor": row.amount_minor, "recorded_at": row.received_at} for row in overtime)
+        shifts, payments, deposits, refunds = branch_money(session, branch, start, end)
         # Only confirmed payments count as money received; transfers under review stay pending.
         cash = sum(row["amount_minor"] for row in payments if row["status"] == "confirmed" and row["method"] == "cash")
         card = sum(row["amount_minor"] for row in payments if row["status"] == "confirmed" and row["method"] == "card")
-        # Income paid from saldo a favor is recognized when applied (its deposit was removed above).
-        credit = sum(row["amount_minor"] for row in payments if row["status"] == "confirmed" and row["method"] == "credit")
-        refunds = q.product_refunds(session, branch.id, start, end)
         cash -= sum(row.amount_minor for row in refunds if row.payout_method == "cash")
         card -= sum(row.amount_minor for row in refunds if row.payout_method == "card")
         by_method = _by_method(session, payments, refunds)
@@ -161,12 +172,21 @@ def owner_overview(factory, principal, from_date, to_date, branch_id):
                 if begins <= now and not any(e.series_id == series.id and e.occurrence_date == day and _utc(e.occurred_at) <= now for e in entries):
                     absent.add(series.profile_id)
         payday = today + timedelta(days=(5 - today.weekday()) % 7)
+        debt_checkins_count = sum(
+            1 for c in checkins
+            if getattr(c, "access_warnings", None)
+            and "outstanding_balance" in c.access_warnings
+            and "outstanding_balance_confirmed" in c.access_warnings
+        )
+        corrections_count = q.attendance_corrections_count(session, branch.id, start, end)
+        waste_count = q.waste_movements_count(session, branch.id, start, end)
         categories = [{"category": name, "count": count} for name, count in (
             ("Diferencias de caja", len(discrepancies)), ("Diferencias de inventario", len(counts)),
-            ("Stock bajo", low), ("Casilleros vencidos", overdue), ("Cancelaciones sin revisar", cancellations)) if count]
+            ("Stock bajo", low), ("Casilleros vencidos", overdue), ("Cancelaciones sin revisar", cancellations),
+            ("Entradas con adeudo", debt_checkins_count), ("Correcciones de asistencia", corrections_count), ("Mermas de inventario", waste_count)) if count]
         return {
             "period": {"from": first, "to": last, "branch_id": branch.id, "timezone": str(zone)},
-            "pulse": {"confirmed_minor": cash + card + credit, "alerts_count": sum(c["count"] for c in categories)},
+            "pulse": {"confirmed_minor": sum(row["amount_minor"] for row in by_method), "alerts_count": sum(c["count"] for c in categories)},
             "finances": {"cash_minor": cash, "card_minor": card,
                 "confirmed_count": sum(1 for row in payments if row["status"] == "confirmed" and row["amount_minor"] >= 0),
                 "pending_transfer_minor": sum(row["amount_minor"] for row in pending), "pending_transfer_count": len(pending),
@@ -177,7 +197,7 @@ def owner_overview(factory, principal, from_date, to_date, branch_id):
                 "median_tenure_months": round(median(tenures), 1) if tenures else 0,
                 "expiring_soon_count": sum(today < end_date <= today + timedelta(days=7) for end_date in latest_end.values()),
                 "expired_count": sum(end_date <= today for end_date in latest_end.values())},
-            "attendance": {"live_occupancy_count": len(set(recent_members) | set(recent_samples)), "gym_capacity": 50,
+            "attendance": {"live_occupancy_count": len(set(recent_members) | set(recent_samples)), "gym_capacity": branch.gym_capacity,
                 "peak_hour": max(hours, key=hours.get) if hours else None,
                 "valley_hour": min(hours, key=hours.get) if hours else None, "total_check_ins": len(checkins) + len(samples),
                 "memberships_sold_count": sold, "memberships_renewed_count": renewed},
@@ -187,4 +207,8 @@ def owner_overview(factory, principal, from_date, to_date, branch_id):
                 "estimated_payroll_minor": sum(weekly_base(p.monthly_salary_minor) for p in profiles),
                 "staff_on_duty_count": on_duty, "staff_absent_count": len(absent)},
             "alerts": {"total_count": sum(c["count"] for c in categories), "category_counts": categories},
+            # Current state, independent of the reporting window: is the branch operating right now?
+            "operations": {"registers_count": len(register_names),
+                "open_shifts_count": sum(1 for s in shifts if s.status == "open"),
+                "open_sync_flags_count": q.open_sync_flags_count(session, branch.id)},
         }

@@ -13,6 +13,7 @@ import {
   type CreateRulePayload,
 } from '../../api/ownerGimiApi';
 import { Badge, Button, EmptyState, Notice, PageHeader, Panel } from '../../shared/ui';
+import { StatTile } from '../../shared/StatTile';
 import { Dialog } from '../../shared/components/ui/Dialog';
 import { handleTabKeyDown } from '../../shared/tabNavigation';
 import { LiveGimiChatPane } from './LiveGimiChatPane';
@@ -179,28 +180,12 @@ export function LiveGimiDashboard({ apiRequest }: { apiRequest: AuthenticatedReq
         <div {...panelProps} tabIndex={activeTab === 'monitor' ? 0 : undefined}>
           {activeTab === 'monitor' && overview && (
             <div className="space-y-6">
-              {/* KPI Grid */}
-              <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-                <Panel className="kpi-card">
-                  <div className="text-sm font-medium text-muted">Total Conversaciones</div>
-                  <div className="text-3xl font-bold">{overview.kpis.total_conversations}</div>
-                  <div className="text-xs text-muted">Entrantes en WhatsApp</div>
-                </Panel>
-                <Panel className="kpi-card">
-                  <div className="text-sm font-medium text-muted">Autonomía</div>
-                  <div className="text-3xl font-bold text-success">{overview.kpis.autonomous_rate}%</div>
-                  <div className="text-xs text-muted">Respuestas sin escalación</div>
-                </Panel>
-                <Panel className="kpi-card">
-                  <div className="text-sm font-medium text-muted">Documentos RAG</div>
-                  <div className="text-3xl font-bold">{overview.kpis.knowledge_chunks_count}</div>
-                  <div className="text-xs text-muted">Indexados con embeddings</div>
-                </Panel>
-                <Panel className="kpi-card">
-                  <div className="text-sm font-medium text-muted">Cola de Notificaciones</div>
-                  <div className="text-3xl font-bold">{overview.outbox.total}</div>
-                  <div className="text-xs text-muted">Mensajes en outbox</div>
-                </Panel>
+              <div className="stat-grid">
+                <StatTile label="Total Conversaciones" value={overview.kpis.total_conversations} detail="Entrantes en WhatsApp" />
+                <StatTile label="Autonomía" value={<span className="text-success">{overview.kpis.autonomous_rate}%</span>}
+                  detail="Respuestas sin escalación" />
+                <StatTile label="Documentos RAG" value={overview.kpis.knowledge_chunks_count} detail="Indexados con embeddings" />
+                <StatTile label="Cola de Notificaciones" value={overview.outbox.total} detail="Mensajes en outbox" />
               </div>
 
               {/* Outcomes Breakdown */}
@@ -231,7 +216,7 @@ export function LiveGimiDashboard({ apiRequest }: { apiRequest: AuthenticatedReq
                   </EmptyState>
                 ) : (
                   <div className="overflow-x-auto">
-                    <table className="table w-full">
+                    <table className="gimi-table w-full">
                       <thead>
                         <tr>
                           <th>ID Mensaje</th>
@@ -269,21 +254,21 @@ export function LiveGimiDashboard({ apiRequest }: { apiRequest: AuthenticatedReq
                 <div className="flex gap-2">
                   <button
                     type="button"
-                    className={`btn-filter ${sourceFilter === 'all' ? 'active' : ''}`}
+                    className={`gimi-filter-pill${sourceFilter === 'all' ? 'active' : ''}`}
                     onClick={() => setSourceFilter('all')}
                   >
                     Todos ({chunks.length})
                   </button>
                   <button
                     type="button"
-                    className={`btn-filter ${sourceFilter === 'rule' ? 'active' : ''}`}
+                    className={`gimi-filter-pill${sourceFilter === 'rule' ? 'active' : ''}`}
                     onClick={() => setSourceFilter('rule')}
                   >
                     Reglas y Políticas ({chunks.filter(c => c.source_kind === 'rule').length})
                   </button>
                   <button
                     type="button"
-                    className={`btn-filter ${sourceFilter === 'plan' ? 'active' : ''}`}
+                    className={`gimi-filter-pill${sourceFilter === 'plan' ? 'active' : ''}`}
                     onClick={() => setSourceFilter('plan')}
                   >
                     Planes del Catálogo ({chunks.filter(c => c.source_kind === 'plan').length})
@@ -358,7 +343,7 @@ export function LiveGimiDashboard({ apiRequest }: { apiRequest: AuthenticatedReq
               ) : (
                 <Panel>
                   <div className="overflow-x-auto">
-                    <table className="table w-full">
+                    <table className="gimi-table w-full">
                       <thead>
                         <tr>
                           <th>Destino</th>
@@ -424,7 +409,7 @@ export function LiveGimiDashboard({ apiRequest }: { apiRequest: AuthenticatedReq
               placeholder="ej. reglamento-toalla"
               value={formRef}
               onChange={e => setFormRef(e.target.value)}
-              className="input w-full"
+              className="gimi-date-input w-full"
             />
           </div>
           <div className="field">
@@ -433,7 +418,7 @@ export function LiveGimiDashboard({ apiRequest }: { apiRequest: AuthenticatedReq
               id="rule-category"
               value={formCategory}
               onChange={e => setFormCategory(e.target.value as CreateRulePayload['category'])}
-              className="select w-full"
+              className="gimi-select w-full"
             >
               {Object.entries(CATEGORY_LABELS).map(([k, label]) => (
                 <option key={k} value={k}>{label}</option>
@@ -449,7 +434,7 @@ export function LiveGimiDashboard({ apiRequest }: { apiRequest: AuthenticatedReq
               placeholder="Título descriptivo del documento"
               value={formTitle}
               onChange={e => setFormTitle(e.target.value)}
-              className="input w-full"
+              className="gimi-date-input w-full"
             />
           </div>
           <div className="field">
@@ -461,7 +446,7 @@ export function LiveGimiDashboard({ apiRequest }: { apiRequest: AuthenticatedReq
               placeholder="Redacta la política o instrucción detallada para la IA..."
               value={formContent}
               onChange={e => setFormContent(e.target.value)}
-              className="textarea w-full"
+              className="gimi-textarea w-full"
             />
           </div>
           <div className="flex justify-end gap-2 pt-4">

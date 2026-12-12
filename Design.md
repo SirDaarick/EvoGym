@@ -296,7 +296,6 @@ Navigation is role-specific presentation, not authentication or authorization. T
 | `inventory` / movement / physical count | OWNER, RECEPTION | Opening + restocked − sold − waste, physical count, separate discrepancy. Exceptional adjustments stay unavailable until permission is agreed. |
 | `history` / movement / shift detail | OWNER | Read-only global history with explicit period, sources and confirmed/pending states; no erase/reverse action. |
 | `plans` | OWNER | Read-only source-backed pricing and eligibility information; unresolved eligibility is labeled. |
-| `/components` | Both demo views | Development reference for shared primitives; not an operational business catalog. |
 
 Operational routes are prefixed `/owner/` or `/reception/`; the role switch preserves a shared task when available and otherwise opens the new role's primary task. Invalid demo routes redirect to that role's primary task. This is navigation only.
 

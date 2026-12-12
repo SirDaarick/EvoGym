@@ -1,33 +1,27 @@
-import { memberStatus, membershipRenewalStreak } from '@/domain/membership';
-import { openAttendance } from '@/domain/attendance';
-import { Fragment, useEffect, useId, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Fragment, memo, type RefObject, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router';
 import {
   flexRender,
   getCoreRowModel,
   getSortedRowModel,
   useReactTable,
 } from '@tanstack/react-table';
-import type { ColumnDef, SortingState } from '@tanstack/react-table';
-import type { DemoState, GloveItem, GloveRentalRecord, LockerItem, LockerRentalRecord, Member, PaymentMethod, Role } from '../../domain/models';
+import type { ColumnDef, OnChangeFn, Row, SortingState } from '@tanstack/react-table';
+import JellyRadio, { type JellyRadioItem } from '../catalog/react-bits/JellyRadio';
+import type { GloveItem, GloveRentalRecord, LockerItem, LockerRentalRecord, Member, PaymentMethod, Role } from '../../domain/models';
 import { rolePath } from '../../app/navigation';
-import { DemoProvider, useDemo } from '../../demo/DemoProvider';
-import { addMember } from '../../demo/operations';
-import { Badge, Button, EmptyState, Field, Notice, PageHeader, Panel, TableRegion } from '../../shared/ui';
-import type { Tone } from '../../shared/ui';
-import { NotebookNotice } from '../../shared/operationPresentation';
+import { Badge, Button, EmptyState, Field, Notice, PageHeader, Panel } from '../../shared/ui';
 import { handleTabKeyDown } from '../../shared/tabNavigation';
-import { enterMember, exitMember } from '../../demo/attendanceOperations';
 import { MemberCounterView, MemberDetailSections } from './MemberDetail';
-import { formatAttendanceError, getMemberStatusInfo } from './memberDetailUtils';
-import { NewMemberRegistration } from './NewMemberRegistration';
-import { OwnerMemberAnalytics } from '../owner/OwnerMemberAnalytics';
-import { getMemberReload, type MemberReloadResponse } from '../../api/memberReadsApi';
+import { getMemberStatusInfo } from './memberDetailUtils';
+import type { MemberReloadResponse } from '../../api/memberReadsApi';
 import type { MemberNoteDTO } from '../../api/membersApi';
-import { getReceptionConfig, readOperationalToken } from '../../api/receptionApi';
+import { getReceptionConfig } from '../../api/receptionApi';
 import { LiveMembershipCheckout } from '../reception/LiveMembershipCheckout';
+import { CasillerosModal } from '../reception/CasillerosModal';
+import { GuantesModal } from '../reception/GuantesModal';
 import { MemberCreditPanel } from './MemberCreditPanel';
-import type { AuthenticatedRequest } from '../../api/membershipCheckoutApi';
+import { getRegisters, type AuthenticatedRequest, type CheckoutRegister } from '../../api/membershipCheckoutApi';
 import { listRentals, type RentalDTO } from '../../api/rentalsApi';
 import type { MemberSummary } from '../../api/memberReadsApi';
 
@@ -40,48 +34,177 @@ function getMemberInitials(name: string): string {
   return (parts[0][0] + parts[1][0]).toUpperCase();
 }
 
-type LiveMemberStatus = { status: string; memberNumber?: string; searchAliases?: string };
+export type MemberStatusFilter = 'all' | 'active' | 'expired' | 'inactive' | 'suspended' | 'pending';
 
-export function Members({ role, liveData }: { role: Role; liveData?: {
+type LiveMemberStatus = {
+  status: string;
+  memberNumber?: string;
+  searchAliases?: string;
+  endsOn?: string | null;
+};
+
+export interface LiveMembersData {
   members: Member[];
   statuses: Record<string, LiveMemberStatus>;
   loading: boolean;
+  refreshing?: boolean;
   error: string;
   onRefresh: () => void;
-} }) {
-  if (liveData) return <MemberDirectory role={role} members={liveData.members} statuses={liveData.statuses} loading={liveData.loading} error={liveData.error} onRefresh={liveData.onRefresh} />;
-  return <DemoMemberDirectory role={role} />;
+  serverDriven?: boolean;
+  total?: number;
+  hasNextPage?: boolean;
+  isFetchingNextPage?: boolean;
+  fetchNextPage?: () => void;
+  query?: string;
+  onQueryChange?: (value: string) => void;
+  statusFilter?: MemberStatusFilter;
+  onStatusFilterChange?: (value: MemberStatusFilter) => void;
+  sorting?: SortingState;
+  onSortingChange?: OnChangeFn<SortingState>;
 }
 
-function DemoMemberDirectory({ role }: { role: Role }) {
-  const { state } = useDemo();
-  return <MemberDirectory role={role} members={state.members} demoClock={state.demoClock} attendanceVisits={state.attendance} sales={state.sales} supplementSales={state.supplementSales} />;
+const EMPTY_SORTING: SortingState = [];
+
+const STATUS_FILTER_ITEMS: JellyRadioItem[] = [
+  { value: 'all', label: 'Todos' },
+  { value: 'active', label: 'Activos' },
+  { value: 'expired', label: 'Vencidos' },
+  { value: 'inactive', label: 'Inactivos' },
+  { value: 'suspended', label: 'Suspendidos' },
+  { value: 'pending', label: 'Pendientes' },
+];
+
+function formatMembersCount(count: number): string {
+  return `${count} ${count === 1 ? 'socio' : 'socios'}`;
 }
 
-function MemberDirectory({ role, members, demoClock, attendanceVisits, sales, supplementSales, statuses, loading = false, error = '', onRefresh }: {
+const MembersTableRows = memo(function MembersTableRows({
+  rows,
+  columnsCount,
+  isServerDriven,
+  sentinelIndex,
+  sentinelRef,
+  isFetchingNextPage,
+}: {
+  rows: Row<Member>[];
+  columnsCount: number;
+  isServerDriven: boolean;
+  sentinelIndex: number;
+  sentinelRef: RefObject<HTMLTableRowElement | null>;
+  isFetchingNextPage: boolean;
+}) {
+  return (
+    <tbody>
+      {rows.map((row, index) => (
+        <tr
+          key={row.id}
+          ref={isServerDriven && index === sentinelIndex ? sentinelRef : undefined}
+        >
+          {row.getVisibleCells().map(cell => (
+            <td key={cell.id}>
+              {flexRender(cell.column.columnDef.cell, cell.getContext())}
+            </td>
+          ))}
+        </tr>
+      ))}
+      {isFetchingNextPage && (
+        <tr className="members-loading-more-row">
+          <td colSpan={columnsCount}>
+            <div className="members-loading-more" role="status">
+              <span className="members-spinner" aria-hidden="true" />
+              <span>Cargando más socios…</span>
+            </div>
+          </td>
+        </tr>
+      )}
+    </tbody>
+  );
+});
+
+export function Members({ role, liveData }: { role: Role; liveData: LiveMembersData }) {
+  return (
+    <MemberDirectory
+      role={role}
+      members={liveData.members}
+      statuses={liveData.statuses}
+      loading={liveData.loading}
+      refreshing={liveData.refreshing}
+      error={liveData.error}
+      onRefresh={liveData.onRefresh}
+      serverDriven={liveData.serverDriven}
+      total={liveData.total}
+      hasNextPage={liveData.hasNextPage}
+      isFetchingNextPage={liveData.isFetchingNextPage}
+      fetchNextPage={liveData.fetchNextPage}
+      controlledQuery={liveData.query}
+      onQueryChange={liveData.onQueryChange}
+      statusFilter={liveData.statusFilter}
+      onStatusFilterChange={liveData.onStatusFilterChange}
+      controlledSorting={liveData.sorting}
+      onSortingChange={liveData.onSortingChange}
+    />
+  );
+}
+
+function MemberDirectory({
+  role,
+  members,
+  statuses,
+  loading = false,
+  refreshing = false,
+  error = '',
+  onRefresh,
+  serverDriven = false,
+  total,
+  hasNextPage = false,
+  isFetchingNextPage = false,
+  fetchNextPage,
+  controlledQuery,
+  onQueryChange,
+  statusFilter = 'all',
+  onStatusFilterChange,
+  controlledSorting,
+  onSortingChange,
+}: {
   role: Role;
   members: Member[];
-  demoClock?: string;
-  attendanceVisits?: DemoState['attendance'];
-  sales?: DemoState['sales'];
-  supplementSales?: DemoState['supplementSales'];
   statuses?: Record<string, LiveMemberStatus>;
   loading?: boolean;
+  refreshing?: boolean;
   error?: string;
   onRefresh?: () => void;
+  serverDriven?: boolean;
+  total?: number;
+  hasNextPage?: boolean;
+  isFetchingNextPage?: boolean;
+  fetchNextPage?: () => void;
+  controlledQuery?: string;
+  onQueryChange?: (value: string) => void;
+  statusFilter?: MemberStatusFilter;
+  onStatusFilterChange?: (value: MemberStatusFilter) => void;
+  controlledSorting?: SortingState;
+  onSortingChange?: OnChangeFn<SortingState>;
 }) {
-  const [query, setQuery] = useState('');
-  const [sorting, setSorting] = useState<SortingState>([]);
+  const [localQuery, setLocalQuery] = useState('');
+  const [localSorting, setLocalSorting] = useState<SortingState>([]);
+  const sentinelRef = useRef<HTMLTableRowElement | null>(null);
+
+  const isServerDriven = Boolean(serverDriven);
+  const activeQuery = isServerDriven ? (controlledQuery ?? '') : localQuery;
+  const handleQueryChange = isServerDriven && onQueryChange ? onQueryChange : setLocalQuery;
+  const activeSorting = isServerDriven ? (controlledSorting ?? EMPTY_SORTING) : localSorting;
+  const handleSortingChange = isServerDriven && onSortingChange ? onSortingChange : setLocalSorting;
 
   const filteredMembers = useMemo(() => {
-    const q = query.trim().toLocaleLowerCase('es-MX');
+    if (isServerDriven) return members;
+    const q = localQuery.trim().toLocaleLowerCase('es-MX');
     if (!q) return members;
     return members.filter(member =>
       `${member.name} ${member.phone} ${member.id} ${statuses?.[member.id]?.memberNumber ?? ''} ${statuses?.[member.id]?.searchAliases ?? ''} ${member.membership?.planName ?? ''}`
         .toLocaleLowerCase('es-MX')
         .includes(q)
     );
-  }, [members, query, statuses]);
+  }, [isServerDriven, members, localQuery, statuses]);
 
   const columns = useMemo<ColumnDef<Member>[]>(
     () => [
@@ -124,11 +247,11 @@ function MemberDirectory({ role, members, demoClock, attendanceVisits, sales, su
       },
       {
         id: 'membership',
-        accessorFn: member => member.membership?.planName || '',
+        accessorFn: member => member.membership?.planName || statuses?.[member.id]?.status || '',
         header: statuses ? 'Estado' : 'Membresia',
         cell: ({ row }) => {
           const member = row.original;
-          const info = getMemberStatusInfo(member, demoClock ?? new Date().toISOString());
+          const info = getMemberStatusInfo(member, new Date().toISOString());
           const apiStatus = statuses?.[member.id]?.status;
           return (
             <div className="member-plan-cell">
@@ -142,18 +265,18 @@ function MemberDirectory({ role, members, demoClock, attendanceVisits, sales, su
       },
       {
         id: 'endsOn',
-        accessorFn: member => member.membership?.endsOn || '',
+        accessorFn: member => member.membership?.endsOn ?? statuses?.[member.id]?.endsOn ?? '',
         header: 'Fecha vencimiento',
         cell: ({ row }) => {
           const member = row.original;
-          const endsOn = member.membership?.endsOn;
-          const info = getMemberStatusInfo(member, demoClock ?? new Date().toISOString());
+          const endsOn = member.membership?.endsOn ?? statuses?.[member.id]?.endsOn ?? null;
+          const info = getMemberStatusInfo(member, new Date().toISOString());
           const isExpired = member.membership && (info.status === 'expired' || info.status === 'inactive');
-          const isExpiryToday = member.membership && (info.provisional || member.demoScenario === 'expiry-today');
+          const isExpiryToday = member.membership && info.provisional;
 
           return (
             <div className="member-expiry-cell">
-              <span className="member-expiry-date">{endsOn || '—'}</span>
+              <span className="member-expiry-date">{endsOn ? endsOn.split('-').reverse().join('/') : '—'}</span>
               {isExpired && <Badge tone="error">Vencida</Badge>}
               {isExpiryToday && <Badge tone="warning">Vence hoy</Badge>}
             </div>
@@ -180,133 +303,186 @@ function MemberDirectory({ role, members, demoClock, attendanceVisits, sales, su
         },
       },
     ],
-    [role, demoClock, statuses]
+    [role, statuses]
   );
 
   const table = useReactTable({
     data: filteredMembers,
     columns,
-    state: { sorting },
-    onSortingChange: setSorting,
+    getRowId: row => row.id,
+    defaultColumn: { sortDescFirst: false },
+    state: { sorting: activeSorting },
+    onSortingChange: handleSortingChange,
+    manualSorting: isServerDriven,
     getCoreRowModel: getCoreRowModel(),
-    getSortedRowModel: getSortedRowModel(),
+    ...(isServerDriven ? {} : { getSortedRowModel: getSortedRowModel() }),
   });
+
+  const rows = table.getRowModel().rows;
+  const sentinelIndex = rows.length > 0 ? Math.max(0, rows.length - 10) : -1;
+  const sentinelRowId = sentinelIndex >= 0 ? rows[sentinelIndex]?.id : undefined;
+
+  useEffect(() => {
+    if (!isServerDriven || !hasNextPage || isFetchingNextPage || refreshing || Boolean(error) || !fetchNextPage) return;
+    if (typeof IntersectionObserver === 'undefined') return;
+    const target = sentinelRef.current;
+    if (!target) return;
+
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) {
+        observer.disconnect();
+        fetchNextPage();
+      }
+    });
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [isServerDriven, hasNextPage, isFetchingNextPage, refreshing, error, fetchNextPage, rows.length, sentinelRowId]);
+
+  const displayTotal = isServerDriven && typeof total === 'number' ? total : filteredMembers.length;
+  const countLabel = formatMembersCount(displayTotal);
+  const hasActiveFilters = Boolean(activeQuery.trim() || (isServerDriven && statusFilter && statusFilter !== 'all'));
 
   return (
     <>
       <PageHeader
-        eyebrow={role === 'OWNER' ? 'PROPIETARIO · INTELIGENCIA DE SOCIOS' : 'RECEPCIÓN · SOCIOS'}
-        title={role === 'OWNER' ? 'Directorio y análisis de socios' : 'Socios y membresías'}
+        eyebrow={role === 'OWNER' ? 'PROPIETARIO · SOCIOS' : 'RECEPCIÓN · SOCIOS'}
+        title={role === 'OWNER' ? 'Directorio de socios' : 'Socios y membresías'}
         description={
           role === 'OWNER'
-            ? 'Métricas de retención, distribución de membresías y antigüedad de la base activa.'
+            ? 'Consulta socios, estado de membresía y fechas de vencimiento registrados en el sistema.'
             : 'Encuentra a la persona antes de registrar una operación.'
         }
         action={
           <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
             <Link className="button button-primary" to={rolePath(role, 'members/new')}>Nuevo socio</Link>
-            {onRefresh && <Button variant="secondary" disabled={loading} onClick={onRefresh}>Actualizar</Button>}
+            {onRefresh && <Button variant="secondary" disabled={loading || refreshing} onClick={onRefresh}>Actualizar</Button>}
           </div>
         }
       />
-      {role === 'OWNER' && demoClock && (
-        <OwnerMemberAnalytics
-          members={members}
-          referenceDate={demoClock.slice(0, 10)}
-          attendanceVisits={attendanceVisits ?? []}
-          sales={sales ?? []}
-          supplementSales={supplementSales ?? []}
-        />
-      )}
       <Panel>
-        <Field
-          id="member-search"
-          label="Buscar socio"
-          placeholder="Nombre, teléfono o referencia local"
-          value={query}
-          onChange={event => setQuery(event.target.value)}
-        />
-        {error ? <Notice tone="error">{error}</Notice> : loading ? <div role="status">Cargando socios…</div> : filteredMembers.length ? (
-          <div className="members-table-card">
-            <div
-              className="members-table-region"
-              role="region"
-              aria-label="Socios registrados"
-              tabIndex={0}
-            >
-              <table className="members-table" aria-label="Socios registrados">
-                <caption>{filteredMembers.length} socios registrados</caption>
-                <thead>
-                  {table.getHeaderGroups().map(group => (
-                    <tr key={group.id}>
-                      {group.headers.map(header => {
-                        const isSorted = header.column.getIsSorted();
-                        const indicator = isSorted === 'asc' ? '▲' : isSorted === 'desc' ? '▼' : '↕';
-                        return (
-                          <th
-                            key={header.id}
-                            scope="col"
-                            aria-sort={
-                              header.column.getCanSort()
-                                ? isSorted === 'asc'
-                                  ? 'ascending'
-                                  : isSorted === 'desc'
-                                    ? 'descending'
-                                    : 'none'
-                                : undefined
-                            }
-                          >
-                            {header.isPlaceholder ? null : header.column.getCanSort() ? (
-                              <button
-                                type="button"
-                                className="members-table-sort-btn"
-                                aria-label={`Ordenar por ${String(header.column.columnDef.header)}`}
-                                onClick={header.column.getToggleSortingHandler()}
-                              >
-                                <span>{flexRender(header.column.columnDef.header, header.getContext())}</span>
-                                <span className="sort-indicator" aria-hidden="true">
-                                  {indicator}
-                                </span>
-                              </button>
-                            ) : (
-                              flexRender(header.column.columnDef.header, header.getContext())
-                            )}
-                          </th>
-                        );
-                      })}
-                    </tr>
-                  ))}
-                </thead>
-                <tbody>
-                  {table.getRowModel().rows.map(row => (
-                    <tr key={row.id}>
-                      {row.getVisibleCells().map(cell => (
-                        <td key={cell.id}>
-                          {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+        <div className="members-toolbar">
+          <div className="members-search-field">
+            <Field
+              id="member-search"
+              label="Buscar socio"
+              placeholder={statuses ? 'Nombre, teléfono o número de socio' : 'Nombre, teléfono o referencia local'}
+              value={activeQuery}
+              onChange={event => handleQueryChange(event.target.value)}
+            />
           </div>
-        ) : (
-          <EmptyState title={members.length ? 'Sin coincidencias' : 'Sin socios registrados'}>
-            {members.length ? 'Busca otro nombre o registra un socio.' : 'La API no devolvió socios para esta consulta.'}
-          </EmptyState>
+          {(!loading || rows.length > 0) && !error && (
+            <span className="members-total-badge">{countLabel}</span>
+          )}
+        </div>
+        {isServerDriven && onStatusFilterChange && (
+          <div className="members-status-chips">
+            <JellyRadio
+              items={STATUS_FILTER_ITEMS}
+              value={statusFilter}
+              onChange={value => onStatusFilterChange(value as MemberStatusFilter)}
+              size="sm"
+              swell={0.08}
+              barge={2}
+              shrink={0.02}
+              chipColor="var(--color-soft)"
+              activeColor="var(--color-primary)"
+              textColor="var(--color-ink)"
+              activeTextColor="var(--color-primary-text)"
+              ariaLabel="Filtrar por estado"
+            />
+          </div>
         )}
+        {error && <Notice tone="error">{error}</Notice>}
+        {loading && rows.length === 0 ? (
+          <div className="members-skeleton" role="status" aria-label="Cargando socios">
+            <span className="sr-only">Cargando socios…</span>
+            {Array.from({ length: 6 }, (_, index) => (
+              <div key={index} className="members-skeleton-row" aria-hidden="true">
+                <span className="members-skeleton-avatar" />
+                <span className="members-skeleton-line members-skeleton-line-lg" />
+                <span className="members-skeleton-line members-skeleton-line-md" />
+                <span className="members-skeleton-line members-skeleton-line-sm" />
+              </div>
+            ))}
+          </div>
+        ) : rows.length > 0 ? (
+          <>
+            <div className="members-table-card">
+              <div
+                className="members-table-region"
+                role="region"
+                aria-label="Socios registrados"
+                tabIndex={0}
+              >
+                <table className="members-table" aria-label="Socios registrados">
+                  <caption>{`${countLabel} en el directorio`}</caption>
+                  <thead>
+                    {table.getHeaderGroups().map(group => (
+                      <tr key={group.id}>
+                        {group.headers.map(header => {
+                          const isSorted = header.column.getIsSorted();
+                          const indicator = isSorted === 'asc' ? '▲' : isSorted === 'desc' ? '▼' : '↕';
+                          return (
+                            <th
+                              key={header.id}
+                              scope="col"
+                              aria-sort={
+                                header.column.getCanSort()
+                                  ? isSorted === 'asc'
+                                    ? 'ascending'
+                                    : isSorted === 'desc'
+                                      ? 'descending'
+                                      : 'none'
+                                  : undefined
+                              }
+                            >
+                              {header.isPlaceholder ? null : header.column.getCanSort() ? (
+                                <button
+                                  type="button"
+                                  className="members-table-sort-btn"
+                                  aria-label={`Ordenar por ${String(header.column.columnDef.header)}`}
+                                  onClick={header.column.getToggleSortingHandler()}
+                                >
+                                  <span>{flexRender(header.column.columnDef.header, header.getContext())}</span>
+                                  <span className="sort-indicator" aria-hidden="true">
+                                    {indicator}
+                                  </span>
+                                </button>
+                              ) : (
+                                flexRender(header.column.columnDef.header, header.getContext())
+                              )}
+                            </th>
+                          );
+                        })}
+                      </tr>
+                    ))}
+                  </thead>
+                  <MembersTableRows
+                    rows={rows}
+                    columnsCount={columns.length}
+                    isServerDriven={isServerDriven}
+                    sentinelIndex={sentinelIndex}
+                    sentinelRef={sentinelRef}
+                    isFetchingNextPage={isFetchingNextPage}
+                  />
+                </table>
+              </div>
+            </div>
+            <div className="members-list-status" aria-live="polite">
+              <span>
+                {`Mostrando ${rows.length} de ${countLabel}`}
+                {!hasNextPage && !isFetchingNextPage ? ' · Fin de la lista' : ''}
+              </span>
+            </div>
+          </>
+        ) : !error ? (
+          <EmptyState title={hasActiveFilters ? 'Sin coincidencias' : 'Sin socios registrados'}>
+            {hasActiveFilters ? 'Busca otro nombre o ajusta los filtros.' : 'La API no devolvió socios para esta consulta.'}
+          </EmptyState>
+        ) : null}
       </Panel>
     </>
   );
-}
-
-export function NewMember({ role }: { role: Role }) {
-  return <NewMemberRegistration role={role} />;
-}
-
-function resolveOperationalToken(): string | null {
-  return readOperationalToken();
 }
 
 const MEMBER_DETAIL_TABS = [
@@ -349,7 +525,7 @@ export function MemberDetail({
   liveData,
 }: {
   role: Role;
-  liveData?: {
+  liveData: {
     member: Member;
     reload: MemberReloadResponse;
     summary?: MemberSummary | null;
@@ -369,8 +545,7 @@ export function MemberDetail({
     apiRequest?: AuthenticatedRequest;
   };
 }) {
-  if (liveData) return <LiveMemberDetail role={role} {...liveData} />;
-  return <DemoMemberDetail role={role} />;
+  return <LiveMemberDetail role={role} {...liveData} />;
 }
 
 function LiveMemberDetail({
@@ -438,9 +613,37 @@ function LiveMemberDetail({
   // shortcut: entry-only check-in, add exit event when turnstile hardware contract exists
   const visits = reload.recent_visits.map(visit => ({ id: visit.visit_id, memberId: member.id, observedCheckIn: visit.occurred_at, observedCheckOut: visit.occurred_at, autoClosedAt: null }));
   const currentPeriod = reload.active_periods.find(period => period.is_current) ?? reload.active_periods[0];
-  const statusTone = currentPeriod?.access_status === 'eligible' || (!currentPeriod && status === 'active') ? 'success' : currentPeriod ? 'warning' : 'neutral';
+  const isEligible = currentPeriod?.is_current === true && currentPeriod.access_status === 'eligible';
+  const canVerifyWithDebt = currentPeriod?.is_current === true && currentPeriod.access_status === 'restricted_unpaid' && hasPendingDebt;
+  const statusTone = isEligible ? 'success' : currentPeriod ? 'warning' : 'neutral';
 
   const [memberRentals, setMemberRentals] = useState<RentalDTO[]>([]);
+  const [lockerModalConfig, setLockerModalConfig] = useState<{
+    isOpen: boolean;
+    initialLockerId?: string | null;
+    initialAction?: 'assign' | 'renew' | null;
+  }>({ isOpen: false });
+
+  const [gloveModalConfig, setGloveModalConfig] = useState<{
+    isOpen: boolean;
+    initialGloveId?: string | null;
+    initialAction?: 'rent' | 'return' | null;
+  }>({ isOpen: false });
+
+  const [activeRegisters, setActiveRegisters] = useState<CheckoutRegister[]>([]);
+  useEffect(() => {
+    let active = true;
+    if (apiRequest) {
+      getRegisters(apiRequest)
+        .then(regs => {
+          if (active && Array.isArray(regs)) {
+            setActiveRegisters(regs);
+          }
+        })
+        .catch(() => {});
+    }
+    return () => { active = false; };
+  }, [apiRequest]);
 
   const branchId =
     reload.profile.home_branch_id ||
@@ -452,6 +655,43 @@ function LiveMemberDetail({
         return (import.meta.env.VITE_BRANCH_ID as string) || '';
       }
     })();
+
+  const openRegister = activeRegisters.find(r => r.has_open_shift) ?? activeRegisters[0];
+  const effectiveRegisterId = openRegister?.id;
+  const effectiveBranchId = (typeof openRegister?.branch_id === 'string' && openRegister.branch_id) ? openRegister.branch_id : branchId;
+  const hasOpenShift = Boolean(openRegister?.has_open_shift);
+
+  const fetchMemberRentals = useCallback(() => {
+    if (!apiRequest || !branchId || !member.id) return;
+    listRentals(apiRequest, branchId, { memberId: member.id })
+      .then(res => {
+        if (res && Array.isArray(res.items)) {
+          setMemberRentals(res.items);
+        }
+      })
+      .catch(() => {});
+  }, [apiRequest, branchId, member.id]);
+
+  const handleRentalSuccess = useCallback(() => {
+    fetchMemberRentals();
+    onRefresh?.();
+  }, [fetchMemberRentals, onRefresh]);
+
+  const handleOpenLockerModal = useCallback((options?: { action?: 'assign' | 'renew'; lockerId?: string }) => {
+    setLockerModalConfig({
+      isOpen: true,
+      initialLockerId: options?.lockerId ?? null,
+      initialAction: options?.action ?? null,
+    });
+  }, []);
+
+  const handleOpenGloveModal = useCallback((options?: { action?: 'rent' | 'return'; gloveId?: string }) => {
+    setGloveModalConfig({
+      isOpen: true,
+      initialGloveId: options?.gloveId ?? null,
+      initialAction: options?.action ?? null,
+    });
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -613,6 +853,36 @@ function LiveMemberDetail({
     }
   }
 
+  const isCounter = activeTab === 'counter';
+  const financialSummary = summary?.financial;
+  const counterDebtMinor = financialSummary?.pending_balance_minor ?? 0;
+  const canPayCounterDebt = isCounter && (financialSummary
+    ? financialSummary.has_pending_balance && Boolean(financialSummary.unpaid_order_id)
+    : hasPendingDebt);
+  const creditPanel = apiRequest && (
+    <MemberCreditPanel
+      compact={isCounter}
+      collapseMovements={!isCounter}
+      debtContext={isCounter ? undefined : {
+        oldestAt: reload.financial.oldest_pending_debt_at,
+        entryCount: reload.financial.debt_entry_count,
+        now: reload.server_time,
+      }}
+      memberId={member.id}
+      memberName={member.name}
+      creditMinor={reload.financial.credit_balance_minor}
+      pendingMinor={isCounter && counterDebtMinor > 0 ? counterDebtMinor : isAdmin ? reload.financial.total_pending_balance_minor : null}
+      hasPendingBalance={hasPendingDebt || (isCounter && Boolean(financialSummary?.has_pending_balance))}
+      onPayDebt={canPayCounterDebt ? () => setCheckoutModal({
+        open: true,
+        operation: 'debt_payment',
+        orderId: financialSummary?.unpaid_order_id ?? undefined,
+      }) : undefined}
+      apiRequest={apiRequest}
+      onRefresh={onRefresh}
+    />
+  );
+
   return <>
     <div className="member-hero-banner">
       <div className="member-hero-avatar-wrap"><div className="member-hero-avatar" aria-hidden="true">{getMemberInitials(member.name)}</div></div>
@@ -624,11 +894,11 @@ function LiveMemberDetail({
           action={
             <div className="member-hero-actions">
               <Badge tone={statusTone}>
-                {currentPeriod ? (currentPeriod.access_status === 'eligible' ? 'Elegible' : currentPeriod.access_status === 'branch_restricted' ? 'Restringido a otra sucursal' : currentPeriod.access_status === 'restricted_unpaid' ? 'Restringido por adeudo' : currentPeriod.access_status) : ({ active: 'Activo', inactive: 'Inactivo', expired: 'Vencido', suspended: 'Suspendido', pending: 'Pendiente' } as Record<string, string>)[status] ?? 'Estado no disponible'}
+                {currentPeriod ? (currentPeriod.access_status === 'eligible' ? (isEligible ? 'Elegible' : 'Sin membresía vigente') : currentPeriod.access_status === 'branch_restricted' ? 'Restringido a otra sucursal' : currentPeriod.access_status === 'restricted_unpaid' ? (canVerifyWithDebt ? 'Adeudo pendiente · verificar acceso' : 'Restringido por adeudo') : currentPeriod.access_status) : ({ active: 'Sin membresía vigente', inactive: 'Inactivo', expired: 'Vencido', suspended: 'Suspendido', pending: 'Pendiente' } as Record<string, string>)[status] ?? 'Estado no disponible'}
               </Badge>
               {onCheckIn && (
                 <div className="member-attendance-action">
-                  <Button className="member-attendance-btn" disabled={loading || currentPeriod?.access_status !== 'eligible'} onClick={async () => { setLoading(true); try { const result = await onCheckIn(); setFeedback({ message: result.message, error: !result.ok }); } catch (err) { setFeedback({ message: err instanceof Error ? err.message : 'No se pudo registrar la entrada.', error: true }); } finally { setLoading(false); } }}>Registrar entrada</Button>
+                  <Button className="member-attendance-btn" disabled={loading || !(isEligible || canVerifyWithDebt)} onClick={async () => { setLoading(true); try { const result = await onCheckIn(); setFeedback({ message: result.message, error: !result.ok }); } catch (err) { setFeedback({ message: err instanceof Error ? err.message : 'No se pudo registrar la entrada.', error: true }); } finally { setLoading(false); } }}>Registrar entrada</Button>
                   <div className="member-attendance-feedback" role={feedback.error ? 'alert' : 'status'} aria-label="Resultado de asistencia">{feedback.message}</div>
                 </div>
               )}
@@ -723,17 +993,6 @@ function LiveMemberDetail({
         </form>
       </Panel>
     )}
-    {apiRequest && (
-      <MemberCreditPanel
-        memberId={member.id}
-        memberName={member.name}
-        creditMinor={reload.financial.credit_balance_minor}
-        pendingMinor={isAdmin ? reload.financial.total_pending_balance_minor : null}
-        hasPendingBalance={hasPendingDebt}
-        apiRequest={apiRequest}
-        onRefresh={onRefresh}
-      />
-    )}
     <MemberDetailTabs id={detailsId} activeTab={activeTab} onSelect={setActiveTab} />
     {activeTab === 'counter' ? (
       <div id={`${detailsId}-tabpanel-counter`} role="tabpanel" aria-labelledby={`${detailsId}-tab-counter`}>
@@ -751,16 +1010,20 @@ function LiveMemberDetail({
           role={isAdmin ? 'OWNER' : role}
           reloadState={reload}
           summary={summary}
+          balanceCard={creditPanel}
           onPayDebt={(orderId?: string) => setCheckoutModal({ open: true, operation: 'debt_payment', orderId })}
           liveNotesList={liveNotesList}
           onAddLiveNote={onAddLiveNote}
           noteSubmitting={noteSubmitting}
           noteError={noteError}
+          onOpenLockerModal={handleOpenLockerModal}
+          onOpenGloveModal={handleOpenGloveModal}
         />
       </div>
     ) : (
       <div id={`${detailsId}-tabpanel-record`} role="tabpanel" aria-labelledby={`${detailsId}-tab-record`}>
         <MemberDetailSections
+          balanceCard={creditPanel}
           member={member}
           now={reload.server_time}
           visits={visits}
@@ -781,146 +1044,45 @@ function LiveMemberDetail({
           noteError={noteError}
           liveApi
           apiRequest={apiRequest}
+          onOpenLockerModal={handleOpenLockerModal}
+          onOpenGloveModal={handleOpenGloveModal}
         />
       </div>
     )}
+    {lockerModalConfig.isOpen && apiRequest && (
+      <CasillerosModal
+        isOpen={lockerModalConfig.isOpen}
+        onClose={() => setLockerModalConfig(prev => ({ ...prev, isOpen: false }))}
+        apiRequest={apiRequest}
+        branchId={effectiveBranchId}
+        registerId={effectiveRegisterId}
+        hasOpenShift={hasOpenShift}
+        isAdmin={isAdmin}
+        initialLockerId={lockerModalConfig.initialLockerId}
+        initialMemberId={member.id}
+        initialMemberName={member.name}
+        initialMemberPhone={member.phone}
+        initialAction={lockerModalConfig.initialAction}
+        onSuccess={handleRentalSuccess}
+      />
+    )}
+    {gloveModalConfig.isOpen && apiRequest && (
+      <GuantesModal
+        isOpen={gloveModalConfig.isOpen}
+        onClose={() => setGloveModalConfig(prev => ({ ...prev, isOpen: false }))}
+        apiRequest={apiRequest}
+        branchId={effectiveBranchId}
+        registerId={effectiveRegisterId}
+        hasOpenShift={hasOpenShift}
+        isAdmin={isAdmin}
+        initialGloveId={gloveModalConfig.initialGloveId}
+        initialMemberId={member.id}
+        initialMemberName={member.name}
+        initialMemberPhone={member.phone}
+        initialAction={gloveModalConfig.initialAction}
+        onSuccess={handleRentalSuccess}
+      />
+    )}
     <div className="flow member-detail-back-flow"><Link to={rolePath(role, 'members')} className="member-back-link">Volver a socios</Link></div>
   </>;
-}
-
-function DemoMemberDetail({ role }: { role: Role }) {
-  const { memberId } = useParams();
-  const { state, resetVersion } = useDemo();
-  const detailsId = useId();
-  const [activeTab, setActiveTab] = useState<MemberDetailTab>('counter');
-  const [reloadState, setReloadState] = useState<MemberReloadResponse | null>(null);
-
-  useEffect(() => {
-    let isCancelled = false;
-    const token = resolveOperationalToken();
-
-    if (!token || !memberId) {
-      setReloadState(null);
-      return;
-    }
-
-    getMemberReload(memberId, token)
-      .then(data => {
-        if (!isCancelled) {
-          setReloadState(data);
-        }
-      })
-      .catch(() => {
-        if (!isCancelled) {
-          setReloadState(null);
-        }
-      });
-
-    return () => {
-      isCancelled = true;
-    };
-  }, [memberId]);
-
-  const member = state.members.find(item => item.id === memberId);
-  if (!member) {
-    return (
-      <Panel>
-        <EmptyState title="Socio no disponible">
-          No se encontró el perfil solicitado.{' '}
-          <Link to={rolePath(role, 'members')}>Volver a socios</Link>
-        </EmptyState>
-      </Panel>
-    );
-  }
-
-  const payments = state.payments.filter(payment => payment.memberId === member.id);
-  const statusInfo = getMemberStatusInfo(member, state.demoClock);
-
-  return (
-    <>
-      <div className="member-hero-banner">
-        <div className="member-hero-avatar-wrap">
-          <div className="member-hero-avatar" aria-hidden="true">
-            {getMemberInitials(member.name)}
-          </div>
-        </div>
-        <div className="member-hero-details">
-          <PageHeader
-            eyebrow="Socio"
-            title={member.name}
-            description={member.phone || 'Teléfono no capturado'}
-            action={
-              <div className="member-hero-actions">
-                <Badge tone={statusInfo.tone}>{statusInfo.badgeLabel}</Badge>
-                <MemberAttendance key={`${member.id}-${resetVersion}`} memberId={member.id} />
-              </div>
-            }
-          />
-        </div>
-      </div>
-
-      <MemberDetailTabs id={detailsId} activeTab={activeTab} onSelect={setActiveTab} />
-
-      {activeTab === 'counter' ? (
-        <div id={`${detailsId}-tabpanel-counter`} role="tabpanel" aria-labelledby={`${detailsId}-tab-counter`}>
-          <MemberCounterView
-            member={member}
-            now={state.demoClock}
-            visits={state.attendance.filter(visit => visit.memberId === member.id)}
-            gloves={state.gloves ?? []}
-            gloveRentals={state.gloveRentals ?? []}
-            lockers={state.lockers ?? []}
-            lockerRentals={state.lockerRentals ?? []}
-            payments={payments}
-            supplementSales={state.supplementSales ?? []}
-            sales={state.sales ?? []}
-            role={role}
-            reloadState={reloadState ?? undefined}
-          />
-        </div>
-      ) : (
-        <div id={`${detailsId}-tabpanel-record`} role="tabpanel" aria-labelledby={`${detailsId}-tab-record`}>
-          <MemberDetailSections
-            reloadState={reloadState ?? undefined}
-            member={member}
-            now={state.demoClock}
-            visits={state.attendance.filter(visit => visit.memberId === member.id)}
-            gloves={state.gloves ?? []}
-            gloveRentals={state.gloveRentals ?? []}
-            lockers={state.lockers ?? []}
-            lockerRentals={state.lockerRentals ?? []}
-            payments={payments}
-            supplementSales={state.supplementSales ?? []}
-            sales={state.sales ?? []}
-            role={role}
-          />
-        </div>
-      )}
-
-      <div className="flow member-detail-back-flow">
-        <Link to={rolePath(role, 'members')} className="member-back-link">
-          Volver a socios
-        </Link>
-      </div>
-    </>
-  );
-}
-
-function MemberAttendance({ memberId }: { memberId: string }) {
-  const { state, transact } = useDemo();
-  const [message, setMessage] = useState('');
-  const [error, setError] = useState(false);
-  const member = state.members.find(item => item.id === memberId)!;
-  const status = memberStatus(member);
-  const visits = state.attendance.filter(visit => visit.memberId === memberId);
-  const open = visits.find(openAttendance);
-  return <div className="member-attendance-action">
-      <Button className="member-attendance-btn" disabled={!open && status.status !== 'active'} onClick={() => {
-        const result = transact(current => open ? exitMember(current, memberId, current.demoClock)
-          : enterMember(current, { id: `attendance-${crypto.randomUUID()}`, memberId, now: current.demoClock }));
-        setError(result.status === 'error');
-        setMessage(result.status === 'error' ? formatAttendanceError(result.message) : open ? 'Salida registrada.' : 'Entrada registrada.');
-      }}>{open ? 'Registrar salida' : 'Registrar entrada'}</Button>
-    <div className="member-attendance-feedback" role={error ? 'alert' : 'status'} aria-label="Resultado de asistencia">{message}</div>
-  </div>;
 }

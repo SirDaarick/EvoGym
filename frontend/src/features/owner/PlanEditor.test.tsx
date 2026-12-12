@@ -1,8 +1,28 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
-import { getPlanList, resetPlans } from '../../demo/plans';
+import type { Plan } from '../../domain/plans';
 import { PlanEditor } from './PlanEditor';
+
+const PLAN_FIXTURES: Record<'gym-month' | 'gym-week' | 'custom-fortnight', Plan> = {
+  'gym-month': {
+    id: 'gym-month', name: 'Gym mensual', amountMinor: 50000, sourceLabel: 'GYM', kind: 'membership', active: true, revision: 1,
+    applicability: 'Gym · 1 mes(es). Fechas efectivas pendientes.',
+    composition: { services: ['gym'], serviceStatus: 'confirmed', period: { value: 1, unit: 'month', expiryRule: 'calendar' }, conditions: { eligibility: 'general', notes: '' } },
+  },
+  'gym-week': {
+    id: 'gym-week', name: 'Gym semana', amountMinor: 15000, sourceLabel: 'SEMANA GYM', kind: 'membership', active: true, revision: 1,
+    applicability: 'Gym · 8 día(s). Fechas efectivas pendientes.',
+    composition: { services: ['gym'], serviceStatus: 'confirmed', period: { value: 8, unit: 'day', expiryRule: 'pending' }, conditions: { eligibility: 'general', notes: '' } },
+  },
+  'custom-fortnight': {
+    id: 'custom-fortnight', name: '15 días · actividad por confirmar', amountMinor: 25000, sourceLabel: '15 DIAS', kind: 'membership', active: true, revision: 1,
+    applicability: 'Actividad pendiente de confirmar · 15 día(s). Fechas efectivas pendientes.',
+    restriction: 'Actividad y reglas de vigencia pendientes de confirmar.',
+    composition: { services: [], serviceStatus: 'pending', period: { value: 15, unit: 'day', expiryRule: 'pending' }, conditions: { eligibility: 'custom', notes: 'Actividad y reglas de vigencia pendientes de confirmar.' } },
+  },
+};
+const planFixture = (id: keyof typeof PLAN_FIXTURES): Plan => structuredClone(PLAN_FIXTURES[id]);
 
 async function continueStep(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole('button', { name: 'Continuar' }));
@@ -108,8 +128,7 @@ it('rejects invalid final price and name and leaves a failed save open', async (
 
 it('preserves exact existing names, eight-day periods, expiry rules and conditions through the stepper', async () => {
   const user = userEvent.setup();
-  resetPlans();
-  const plan = getPlanList().find(item => item.id === 'gym-week')!;
+  const plan = planFixture('gym-week');
   plan.name = '  Nombre previo  ';
   plan.applicability = 'Descripción previa exacta';
   plan.restriction = 'Requisito anterior';
@@ -131,8 +150,7 @@ it('preserves exact existing names, eight-day periods, expiry rules and conditio
 
 it('keeps unresolved fifteen-day activity explicit across steps and in the saved payload', async () => {
   const user = userEvent.setup();
-  resetPlans();
-  const plan = getPlanList().find(item => item.id === 'custom-fortnight')!;
+  const plan = planFixture('custom-fortnight');
   const onSave = vi.fn();
   render(<PlanEditor plan={plan} onClose={vi.fn()} onSave={onSave} />);
   expect(screen.getByLabelText('Actividad pendiente de confirmar')).toBeChecked();
@@ -179,10 +197,9 @@ it('contains focus, excludes collapsed controls, closes on Escape and restores t
 });
 
 it('links reference price, final price and percentage to charge in both directions', async () => {
-  resetPlans();
   const user = userEvent.setup();
   const onSave = vi.fn();
-  render(<PlanEditor plan={getPlanList().find(plan => plan.id === 'gym-month')} onClose={vi.fn()} onSave={onSave} />);
+  render(<PlanEditor plan={planFixture('gym-month')} onClose={vi.fn()} onSave={onSave} />);
   await continueStep(user);
   await continueStep(user);
   expect(screen.getByLabelText('Precio de referencia (100%)')).toHaveValue('500.00');
@@ -199,8 +216,7 @@ it('links reference price, final price and percentage to charge in both directio
 
 it('keeps an unrounded ratio when the reference changes and derives percentages from final prices', async () => {
   const user = userEvent.setup();
-  resetPlans();
-  render(<PlanEditor plan={getPlanList().find(plan => plan.id === 'gym-month')} onClose={vi.fn()} onSave={vi.fn()} />);
+  render(<PlanEditor plan={planFixture('gym-month')} onClose={vi.fn()} onSave={vi.fn()} />);
   await continueStep(user); await continueStep(user);
   const final = screen.getByLabelText('Precio MXN');
   fireEvent.change(final, { target: { value: '375' } });
@@ -213,8 +229,7 @@ it('keeps an unrounded ratio when the reference changes and derives percentages 
 
 it('accepts decimal percentage commas, rounds final cents half up and permits percentages above 100', async () => {
   const user = userEvent.setup();
-  resetPlans();
-  render(<PlanEditor plan={getPlanList().find(plan => plan.id === 'gym-month')} onClose={vi.fn()} onSave={vi.fn()} />);
+  render(<PlanEditor plan={planFixture('gym-month')} onClose={vi.fn()} onSave={vi.fn()} />);
   await continueStep(user); await continueStep(user);
   const percentage = screen.getByLabelText('Porcentaje a cobrar');
   fireEvent.change(percentage, { target: { value: '12,345' } });
@@ -234,9 +249,8 @@ it.each([
   ['Porcentaje a cobrar', '99999999999999999999999999999999'],
 ])('blocks saving invalid %s drafts without replacing them: %s', async (label, value) => {
   const user = userEvent.setup();
-  resetPlans();
   const onSave = vi.fn();
-  render(<PlanEditor plan={getPlanList().find(plan => plan.id === 'gym-month')} onClose={vi.fn()} onSave={onSave} />);
+  render(<PlanEditor plan={planFixture('gym-month')} onClose={vi.fn()} onSave={onSave} />);
   await continueStep(user); await continueStep(user);
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
   await user.click(screen.getByRole('button', { name: 'Guardar cambios' }));
@@ -247,8 +261,7 @@ it.each([
 
 it.each([{ reference: 99999, recalculated: '333333.00' }, { reference: 100000, recalculated: '333329.67' }])('preserves exact cents through display, navigation and reopening at reference $reference', async ({ reference, recalculated }) => {
   const user = userEvent.setup();
-  resetPlans();
-  const plan = { ...getPlanList().find(plan => plan.id === 'gym-month')!, amountMinor: 33333, referenceAmountMinor: reference };
+  const plan = { ...planFixture('gym-month'), amountMinor: 33333, referenceAmountMinor: reference };
   const onSave = vi.fn();
   const view = render(<PlanEditor plan={plan} onClose={vi.fn()} onSave={onSave} />);
   await continueStep(user); await continueStep(user);
@@ -267,8 +280,7 @@ it.each([{ reference: 99999, recalculated: '333333.00' }, { reference: 100000, r
 
 it('waits for save, blocks duplicate submits, and retains the draft after rejection', async () => {
   const user = userEvent.setup();
-  resetPlans();
-  const plan = getPlanList().find(item => item.id === 'gym-month')!;
+  const plan = planFixture('gym-month');
   let rejectSave!: (error: Error) => void;
   const onSave = vi.fn(() => new Promise<void>((_resolve, reject) => { rejectSave = reject; }));
   const onClose = vi.fn();

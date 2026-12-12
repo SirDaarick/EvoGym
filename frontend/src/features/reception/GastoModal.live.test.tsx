@@ -13,7 +13,7 @@ it('focuses the expense form and dismisses only the topmost dialog', async () =>
   function Expenses() {
     const [open, setOpen] = useState(false);
     return <><button onClick={() => setOpen(true)}>Abrir gastos</button>
-      <GastoModal isOpen={open} onClose={() => setOpen(false)} apiRequest={request} registerId="r" />
+      <GastoModal isOpen={open} onClose={() => setOpen(false)} apiRequest={request} registerId="r" canVoid />
     </>;
   }
   render(<Expenses />);
@@ -21,10 +21,11 @@ it('focuses the expense form and dismisses only the topmost dialog', async () =>
   await userEvent.click(screen.getByRole('button', { name: 'Abrir gastos' }));
   const expense = screen.getByRole('dialog', { name: 'Registrar Gasto' });
   expect(screen.getByLabelText('Concepto *')).toHaveFocus();
+  await userEvent.click(await screen.findByRole('button', { name: /Ver gastos del turno \(1\)/ }));
   await userEvent.click(await screen.findByRole('button', { name: 'Anular' }));
   const confirmation = screen.getByRole('dialog', { name: 'Anular gasto' });
   expect(confirmation).toHaveAttribute('open');
-  expect(within(confirmation).getByRole('button', { name: 'Cancelar' })).toHaveFocus();
+  expect(within(confirmation).getByLabelText('Motivo *')).toHaveFocus();
 
   expect(fireEvent(confirmation, new Event('cancel', { cancelable: true, bubbles: true }))).toBe(false);
   expect(screen.queryByRole('dialog', { name: 'Anular gasto' })).not.toBeInTheDocument();
@@ -41,10 +42,10 @@ it('blocks dismissal during an expense submission and allows it again afterward'
   const onClose = vi.fn();
   render(<GastoModal isOpen onClose={onClose} apiRequest={request} registerId="r" />);
   await userEvent.type(screen.getByLabelText('Concepto *'), 'Soap');
-  await userEvent.type(screen.getByLabelText('Nombre *'), 'Shop');
-  await userEvent.type(screen.getByLabelText('Saldo / Monto *'), '150');
-  await userEvent.selectOptions(screen.getByLabelText('Categoría *'), 'limpieza');
-  await userEvent.click(screen.getByRole('button', { name: 'Agregar' }));
+  await userEvent.type(screen.getByLabelText('Proveedor o responsable *'), 'Shop');
+  await userEvent.type(screen.getByLabelText('Monto (MXN) *'), '150');
+  await userEvent.click(screen.getByRole('radio', { name: 'Limpieza' }));
+  await userEvent.click(screen.getByRole('button', { name: /^Registrar gasto/ }));
   const dialog = screen.getByRole('dialog', { name: 'Registrar Gasto' });
   const close = screen.getByRole('button', { name: 'Cerrar modal de gasto' });
   expect(close).toBeDisabled();
@@ -66,12 +67,13 @@ it('records a categorized expense on the current register', async () => {
   });
   render(<GastoModal isOpen onClose={() => {}} apiRequest={request} registerId="r" branchId="b" />);
   await userEvent.type(screen.getByLabelText('Concepto *'), 'Soap');
-  await userEvent.type(screen.getByLabelText('Nombre *'), 'Shop');
-  await userEvent.type(screen.getByLabelText('Saldo / Monto *'), '150');
-  await userEvent.selectOptions(screen.getByLabelText('Categoría *'), 'limpieza');
+  await userEvent.type(screen.getByLabelText('Proveedor o responsable *'), 'Shop');
+  await userEvent.type(screen.getByLabelText('Monto (MXN) *'), '150');
+  await userEvent.click(screen.getByRole('radio', { name: 'Limpieza' }));
   await userEvent.type(screen.getByLabelText('Folio o ticket'), 'T-1');
-  await userEvent.click(screen.getByRole('button', { name: 'Agregar' }));
-  expect(await screen.findByText('Soap')).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: /^Registrar gasto/ }));
+  await userEvent.click(await screen.findByRole('button', { name: /Ver gastos del turno \(1\)/ }));
+  expect(await screen.findByText('Soap')).toBeVisible();
   const post = request.mock.calls.find(([, init]) => init?.method === 'POST');
   expect(post?.[0]).toBe('/api/v1/registers/r/expenses');
   expect(JSON.parse(String(post?.[1]?.body))).toMatchObject({ category: 'limpieza', concept: 'Soap', payee_name: 'Shop', amount_minor: 15000, voucher_reference: 'T-1' });
@@ -83,12 +85,18 @@ it('requires a reason to void an expense and removes it from the active total', 
     if (path.endsWith('/void') && init?.method === 'POST') { voided = true; return new Response('{}'); }
     return new Response(JSON.stringify({ items: [{ id: '1', branch_id: 'b', shift_id: 's', category: 'limpieza', concept: 'Soap', payee_name: 'Shop', amount_minor: 15000, payment_method: 'cash', recorded_by_name: 'Cashier', recorded_at: '2026-10-30T12:00:00Z', voucher_reference: 'T-1', evidence_url: null, voided_at: voided ? '2026-10-30T13:00:00Z' : null, voided_by_name: null, void_reason: voided ? 'Duplicate' : null }], total_minor: voided ? 0 : 15000 }));
   });
-  render(<GastoModal isOpen onClose={() => {}} apiRequest={request} registerId="r" branchId="b" />);
+  const { unmount } = render(<GastoModal isOpen onClose={() => {}} apiRequest={request} registerId="r" branchId="b" />);
+  await userEvent.click(await screen.findByRole('button', { name: /Ver gastos del turno \(1\)/ }));
+  expect(await screen.findByText('Soap')).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Anular' })).not.toBeInTheDocument();
+  unmount();
+  render(<GastoModal isOpen onClose={() => {}} apiRequest={request} registerId="r" branchId="b" canVoid />);
+  await userEvent.click(await screen.findByRole('button', { name: /Ver gastos del turno \(1\)/ }));
   await userEvent.click(await screen.findByRole('button', { name: 'Anular' }));
   await userEvent.type(screen.getByLabelText('Motivo *'), 'Duplicate');
   await userEvent.click(screen.getByRole('button', { name: 'Confirmar anulación' }));
   expect(await screen.findByText('Anulado')).toBeInTheDocument();
-  expect(screen.getByText('$0.00 MXN')).toBeInTheDocument();
+  expect(within(screen.getByRole('region', { name: 'Gastos del turno' })).getByText('$0.00 MXN')).toBeInTheDocument();
   expect(request).toHaveBeenCalledWith('/api/v1/expenses/1/void', expect.objectContaining({ method: 'POST', body: JSON.stringify({ reason: 'Duplicate' }) }));
 });
 
@@ -97,12 +105,12 @@ it('records an expense paid by transfer outside a shift', async () => {
   const onSaved = vi.fn();
   render(<GastoModal isOpen onClose={() => {}} apiRequest={request} mode="business" branches={[{ id: 'b', name: 'Central' }]} onSaved={onSaved} />);
   await userEvent.type(screen.getByLabelText('Concepto *'), 'Repair');
-  await userEvent.type(screen.getByLabelText('Nombre *'), 'Shop');
-  await userEvent.type(screen.getByLabelText('Saldo / Monto *'), '2500');
-  await userEvent.selectOptions(screen.getByLabelText('Categoría *'), 'mantenimiento_cardio');
+  await userEvent.type(screen.getByLabelText('Proveedor o responsable *'), 'Shop');
+  await userEvent.type(screen.getByLabelText('Monto (MXN) *'), '2500');
+  await userEvent.click(screen.getByRole('radio', { name: 'Mantenimiento: Cardio' }));
   await userEvent.selectOptions(screen.getByLabelText('Sucursal *'), 'b');
   await userEvent.selectOptions(screen.getByLabelText('Método de pago *'), 'transfer');
-  await userEvent.click(screen.getByRole('button', { name: 'Agregar' }));
+  await userEvent.click(screen.getByRole('button', { name: /^Registrar gasto/ }));
   await vi.waitFor(() => expect(onSaved).toHaveBeenCalledOnce());
   const call = request.mock.calls.find(([path]) => path === '/api/v1/admin/expenses');
   expect(JSON.parse(String(call?.[1]?.body))).toMatchObject({ branch_id: 'b', payment_method: 'transfer', amount_minor: 250000, category: 'mantenimiento_cardio' });
@@ -116,17 +124,17 @@ it('does not submit changed expense details while a previous outcome is uncertai
   });
   render(<GastoModal isOpen onClose={() => {}} apiRequest={request} registerId="r" branchId="b" />);
   await userEvent.type(screen.getByLabelText('Concepto *'), 'Soap');
-  await userEvent.type(screen.getByLabelText('Nombre *'), 'Shop');
-  await userEvent.type(screen.getByLabelText('Saldo / Monto *'), '150');
-  await userEvent.selectOptions(screen.getByLabelText('Categoría *'), 'general');
-  await userEvent.click(screen.getByRole('button', { name: 'Agregar' }));
+  await userEvent.type(screen.getByLabelText('Proveedor o responsable *'), 'Shop');
+  await userEvent.type(screen.getByLabelText('Monto (MXN) *'), '150');
+  await userEvent.click(screen.getByRole('radio', { name: 'General' }));
+  await userEvent.click(screen.getByRole('button', { name: /^Registrar gasto/ }));
   await screen.findByText('network');
   await userEvent.type(screen.getByLabelText('Concepto *'), ' changed');
-  await userEvent.click(screen.getByRole('button', { name: 'Agregar' }));
+  await userEvent.click(screen.getByRole('button', { name: /^Registrar gasto/ }));
   expect(posts).toHaveLength(1);
   await userEvent.clear(screen.getByLabelText('Concepto *'));
   await userEvent.type(screen.getByLabelText('Concepto *'), 'Soap');
-  await userEvent.click(screen.getByRole('button', { name: 'Agregar' }));
+  await userEvent.click(screen.getByRole('button', { name: /^Registrar gasto/ }));
   await vi.waitFor(() => expect(posts).toHaveLength(2));
   expect(posts[1].body).toBe(posts[0].body);
   expect(posts[1].headers).toEqual(posts[0].headers);
@@ -140,11 +148,11 @@ it('continues without the photo when evidence storage is unavailable', async () 
   });
   render(<GastoModal isOpen onClose={() => {}} apiRequest={request} registerId="r" branchId="b" />);
   await userEvent.type(screen.getByLabelText('Concepto *'), 'Soap');
-  await userEvent.type(screen.getByLabelText('Nombre *'), 'Shop');
-  await userEvent.type(screen.getByLabelText('Saldo / Monto *'), '150');
-  await userEvent.selectOptions(screen.getByLabelText('Categoría *'), 'limpieza');
+  await userEvent.type(screen.getByLabelText('Proveedor o responsable *'), 'Shop');
+  await userEvent.type(screen.getByLabelText('Monto (MXN) *'), '150');
+  await userEvent.click(screen.getByRole('radio', { name: 'Limpieza' }));
   await userEvent.upload(screen.getByLabelText('Foto del ticket'), new File(['photo'], 'ticket.png', { type: 'image/png' }));
-  await userEvent.click(screen.getByRole('button', { name: 'Agregar' }));
+  await userEvent.click(screen.getByRole('button', { name: /^Registrar gasto/ }));
   expect(await screen.findByText('Foto no disponible; se guarda sin foto')).toBeInTheDocument();
   const create = request.mock.calls.find(([path, init]) => path === '/api/v1/registers/r/expenses' && init?.method === 'POST');
   expect(JSON.parse(String(create?.[1]?.body))).not.toHaveProperty('evidence_key');
@@ -153,16 +161,16 @@ it('continues without the photo when evidence storage is unavailable', async () 
 it('shows inline field errors (not a toast) and skips the API when the form is invalid', async () => {
   const request = vi.fn(async () => new Response(JSON.stringify({ items: [], total_minor: 0 })));
   render(<GastoModal isOpen onClose={() => {}} apiRequest={request} registerId="r" branchId="b" />);
-  await screen.findByText('No hay gastos registrados en el turno activo.');
+  await vi.waitFor(() => expect(request).toHaveBeenCalled());
   const callsBefore = request.mock.calls.length;
-  await userEvent.click(screen.getByRole('button', { name: 'Agregar' }));
-  const amount = screen.getByLabelText('Saldo / Monto *');
+  await userEvent.click(screen.getByRole('button', { name: /^Registrar gasto/ }));
+  const amount = screen.getByLabelText('Monto (MXN) *');
   expect(amount).toHaveAttribute('aria-invalid', 'true');
   expect(amount).toHaveAccessibleDescription('Ingresa un monto numérico válido mayor a $0.00.');
   expect(screen.getByLabelText('Concepto *')).toHaveAttribute('aria-invalid', 'true');
   expect(screen.getByLabelText('Concepto *')).toHaveFocus();
-  expect(screen.getByLabelText('Categoría *')).toHaveAttribute('aria-invalid', 'true');
+  expect(screen.getByRole('radiogroup', { name: 'Categoría *' })).toHaveAttribute('aria-invalid', 'true');
   expect(request.mock.calls.length).toBe(callsBefore);
-  await userEvent.type(screen.getByLabelText('Saldo / Monto *'), '5');
-  expect(screen.getByLabelText('Saldo / Monto *')).not.toHaveAttribute('aria-invalid');
+  await userEvent.type(screen.getByLabelText('Monto (MXN) *'), '5');
+  expect(screen.getByLabelText('Monto (MXN) *')).not.toHaveAttribute('aria-invalid');
 });

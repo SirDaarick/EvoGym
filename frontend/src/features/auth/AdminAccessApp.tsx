@@ -67,10 +67,12 @@ function AdminAccessContent({ category, onCategoryChange, client }: {
   onCategoryChange: (category: AdminSessionCategory) => void;
   client: AdminAuthClient;
 }) {
-  const { status, approval, expiresAt, error, signIn, pollApproval, logout, request } = useAdminSession();
+  const { status, approval, expiresAt, error, signIn, pollApproval, verifyTotpApproval, cancelPendingApproval, logout, request } = useAdminSession();
   const [showRecovery, setShowRecovery] = useState(false);
   const [loginIdentifier, setLoginIdentifier] = useState('');
   const [password, setPassword] = useState('');
+  const [totpCode, setTotpCode] = useState('');
+  const [totpError, setTotpError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [logoutFailed, setLogoutFailed] = useState(false);
   const [ownerStatus, setOwnerStatus] = useState<OwnerStatus | null>(null);
@@ -105,6 +107,16 @@ function AdminAccessContent({ category, onCategoryChange, client }: {
     finally { setSubmitting(false); }
   }
 
+  async function submitTotp(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (submitting || !totpCode.trim()) return;
+    setSubmitting(true);
+    setTotpError('');
+    try { await verifyTotpApproval(totpCode); setTotpCode(''); }
+    catch { setTotpError('Invalid or expired verification code.'); }
+    finally { setSubmitting(false); }
+  }
+
   async function signOut() {
     if (submitting) return;
     setSubmitting(true);
@@ -129,13 +141,30 @@ function AdminAccessContent({ category, onCategoryChange, client }: {
       </button>
     </section>}
 
-    {approval && (status === 'pendingapproval' || status === 'error') && <section aria-label="Device approval">
-      <p role="status">Check the email registered to your account for an approval link, then return to this browser and check approval status.</p>
-      {status === 'error' && error && <p role="alert">{safeErrorMessage(error)}</p>}
-      <button type="button" onClick={() => void checkApproval()} disabled={submitting}>
-        {submitting ? 'Checking approval…' : 'Check approval status'}
-      </button>
-    </section>}
+    {approval && (status === 'pendingapproval' || status === 'error') && (approval.method === 'totp' ? (
+      <section aria-label="Device approval">
+        <form onSubmit={event => void submitTotp(event)}>
+          <p role="status">Enter the 6-digit code from Google Authenticator (or a backup code).</p>
+          <label htmlFor="admin-access-totp">Verification code</label>
+          <input id="admin-access-totp" inputMode="numeric" autoComplete="one-time-code" value={totpCode} onChange={event => setTotpCode(event.target.value)} disabled={submitting} />
+          {totpError && <p role="alert">{totpError}</p>}
+          <button type="submit" disabled={submitting || totpCode.trim().length < 6}>
+            {submitting ? 'Verifying…' : 'Verify code'}
+          </button>
+          <button type="button" disabled={submitting} onClick={() => { setTotpCode(''); setTotpError(''); cancelPendingApproval(); }}>
+            Cancel
+          </button>
+        </form>
+      </section>
+    ) : (
+      <section aria-label="Device approval">
+        <p role="status">Check the email registered to your account for an approval link, then return to this browser and check approval status.</p>
+        {status === 'error' && error && <p role="alert">{safeErrorMessage(error)}</p>}
+        <button type="button" onClick={() => void checkApproval()} disabled={submitting}>
+          {submitting ? 'Checking approval…' : 'Check approval status'}
+        </button>
+      </section>
+    ))}
 
     {logoutFailed && <section aria-label="Logout not confirmed">
       <p role="alert">The server did not confirm sign-out. Local access was cleared, but logout is not confirmed.</p>

@@ -1,4 +1,5 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
+import { listCashRegisters, SHIFT_CHANGED_EVENT, type ApiRequest, type CashRegisterDTO } from '../api/shiftsApi';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router';
 import { useProductAccess } from '../features/auth/ProductAccessProvider';
 import { useAdminSession } from '../features/auth/AdminSessionProvider';
@@ -20,8 +21,10 @@ import { GimiDashboard } from '../features/gimi/GimiDashboard';
 import { GimiChatWidget } from '../features/gimi/GimiChatWidget';
 import { Button, EmptyState, PageHeader, Panel } from '../shared/ui';
 import { OfflineStatusBadge } from '../offline/OfflineStatusBadge';
+import { PendingCheckInLog } from '../offline/PendingCheckInLog';
 import { ApplicationShell, type ProductNavigationItem, type ShellIconName } from './ApplicationShell';
 import { homePath, navigation, rolePath } from './navigation';
+import { AdminBranchProvider, BranchSwitcher } from './AdminBranchContext';
 import type { Role } from '../domain/models';
 
 function UnavailablePage({ title }: { title: string }) {
@@ -29,6 +32,32 @@ function UnavailablePage({ title }: { title: string }) {
     <PageHeader eyebrow="API · DISPONIBILIDAD" title={title} description="Esta pantalla conserva su acceso, pero la operación todavía no está conectada a la API." />
     <Panel><EmptyState title="Función no disponible">No se ejecutaron cambios ni se cargaron datos locales. Vuelve a intentarlo cuando la integración esté habilitada.</EmptyState></Panel>
   </>;
+}
+
+function ShiftHeaderButton({ role, request }: { role: Role; request: ApiRequest }) {
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const [registers, setRegisters] = useState<CashRegisterDTO[] | null>(null);
+  useEffect(() => {
+    let active = true;
+    const load = () => void listCashRegisters(request)
+      .then(rows => { if (active) setRegisters(rows.filter(row => row.status === 'active')); })
+      .catch(() => { if (active) setRegisters(null); });
+    load();
+    window.addEventListener(SHIFT_CHANGED_EVENT, load);
+    return () => { active = false; window.removeEventListener(SHIFT_CHANGED_EVENT, load); };
+  }, [request, pathname]);
+
+  const shiftsPath = rolePath(role, 'shifts');
+  if (!registers?.length) return <Button variant="secondary" onClick={() => navigate(shiftsPath)}>Turno</Button>;
+  const isOpen = registers.some(row => row.has_open_shift);
+  const label = isOpen ? 'Caja abierta · Cerrar turno' : 'Caja cerrada · Abrir turno';
+  // With several registers the user must pick one on the shifts page before acting.
+  const target = registers.length === 1 ? `${shiftsPath}?action=${isOpen ? 'close' : 'open'}` : shiftsPath;
+  return <Button variant="secondary" className={`header-action-control header-shift-control ${isOpen ? 'is-shift-open' : 'is-shift-closed'}`}
+    aria-label={label} title={label} onClick={() => navigate(target)}>
+    <span className="header-shift-dot" aria-hidden="true" /><span>{isOpen ? 'Caja abierta' : 'Caja cerrada'}</span>
+  </Button>;
 }
 
 const pageTitles: Record<string, string> = {
@@ -46,8 +75,8 @@ const pageTitles: Record<string, string> = {
   '/reception/inventory': 'Inventario y conteo físico',
   '/owner/history': 'Historial de movimientos',
   '/owner/plans': 'Catálogo de planes',
+  '/owner/permissions': 'Permisos y accesos',
   '/owner/gimi': 'Monitor y Conocimiento de Gimi',
-  '/components': 'Sistema de componentes',
 };
 
 export function ApiProductApp() {
@@ -67,7 +96,7 @@ export function ApiProductApp() {
 
   const items: ProductNavigationItem[] = navigation
     .filter(item => item.roles.includes(role))
-    .filter(item => !isAdmin || canManageEmployees || !['staff', 'alerts'].includes(item.slug))
+    .filter(item => !isAdmin || canManageEmployees || item.slug !== 'staff')
     .map(item => ({
       label: isAdmin && item.slug === 'staff' ? 'Personal' : item.roleLabels?.[role] ?? item.label,
       to: rolePath(role, item.slug),
@@ -76,15 +105,11 @@ export function ApiProductApp() {
   if (isOwner) items.push({ label: 'Permisos', to: '/owner/permissions', icon: 'components' });
 
   const shellItems: ProductNavigationItem[] = items.map(item => item);
-  const sidebarBottomItems: ProductNavigationItem[] = [
-    { label: 'Sistema de componentes', to: '/components', icon: 'components' },
-  ];
 
   async function signOut() {
     try {
       await access.leaveProfile();
     } finally {
-      if (typeof window !== 'undefined') window.sessionStorage.removeItem('evogym:demo-mode');
       navigate('/profiles');
     }
   }
@@ -104,9 +129,8 @@ export function ApiProductApp() {
     }
   }
   const appSidebarItems = [
-    { label: 'Cambiar perfil', icon: 'profile' as const, onClick: () => void switchProfile() },
-    { label: 'Cerrar sesión', icon: 'profile' as const, onClick: () => void signOut() },
-    sidebarBottomItems[0],
+    { label: 'Cambiar perfil', icon: 'switch' as const, onClick: () => void switchProfile() },
+    { label: 'Cerrar sesión', icon: 'logout' as const, onClick: () => void signOut() },
   ];
 
   const pathname = location.pathname;
@@ -150,11 +174,12 @@ export function ApiProductApp() {
     content = <UnavailablePage title="Personal" />;
   }
 
-  return <ApplicationShell
+  return <AdminBranchProvider request={isAdmin && admin.status === 'authenticated' ? admin.request : null}><ApplicationShell
     items={shellItems}
     brandTo={homePath(role)}
     caption={principal.identity.display_name}
     headerContent={<>
+      {pathname === '/reception/home' && <span id="reception-register-slot" className="reception-register-slot" />}
       <MemberSearch key={role} role={role} request={apiRequest} />
       <Link to={rolePath(role, 'members/new')} className="button button-primary header-new-btn" aria-label="Agregar socio" title="Registrar socio">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
@@ -162,8 +187,10 @@ export function ApiProductApp() {
       </Link>
     </>}
     headerActionsBeforeTheme={<>
+      {isAdmin && <BranchSwitcher />}
       <OfflineStatusBadge />
-      <Button variant="secondary" onClick={() => navigate(rolePath(role, 'shifts'))}>Turno</Button>
+      {role === 'RECEPTION' && <PendingCheckInLog />}
+      <ShiftHeaderButton role={role} request={apiRequest} />
     </>}
     headerActionsAfterTheme={isPhoneEmployee ? <>
       <Button variant="secondary" disabled={access.loading} onClick={() => void unlinkDevice()}>Desvincular este dispositivo</Button>
@@ -171,5 +198,5 @@ export function ApiProductApp() {
     </> : undefined}
     sidebarBottomItems={appSidebarItems}
     afterMain={<GimiChatWidget role={role} request={apiRequest} />}
-  >{content}</ApplicationShell>;
+  >{content}</ApplicationShell></AdminBranchProvider>;
 }

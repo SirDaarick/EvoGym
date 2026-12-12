@@ -15,7 +15,7 @@ from app.memberships.service import apply_member_check_in
 from app.sales.queries import post_contingency_cash_sale
 from app.sales.schemas import ProductCartLineRequest
 from app.settings import Settings
-from app.shifts.queries import close_shift, open_shift
+from app.shifts.queries import ShiftCloseConflictError, close_shift, open_shift
 from app.sync.clock import classify_clock
 from app.sync.envelope import (
     ArqueoClosePayload,
@@ -34,8 +34,6 @@ def check_staff_branch_authorization(session: Session, staff_id: UUID, branch_id
     grants = session.scalars(
         select(RoleGrant).where(RoleGrant.staff_id == staff_id, RoleGrant.is_active.is_(True))
     ).all()
-    if not grants:
-        return True  # If no RBAC grants seeded, active staff is permitted
     for g in grants:
         if g.scope_kind == "organization" or g.branch_id == branch_id:
             return True
@@ -97,14 +95,20 @@ def reconcile_event(
         payload = parse_payload(event_row.event_type, event_row.payload)
         assert isinstance(payload, CheckInPayload)
         import hashlib
-        fingerprint = hashlib.sha256(f"contingency:{event_row.event_id}:{payload.member_id}".encode()).hexdigest()
+        key = payload.online_idempotency_key or f"contingency:{event_row.event_id}"
+        fingerprint_text = (f"{device.branch_id}\n{payload.period_id}\n{event_row.actor_staff_id}"
+                            if payload.online_idempotency_key else f"contingency:{event_row.event_id}:{payload.member_id}")
+        if payload.online_idempotency_key and payload.confirm_outstanding_balance:
+            fingerprint_text += "\nconfirmed"
+        fingerprint = hashlib.sha256(fingerprint_text.encode()).hexdigest()
         res = apply_member_check_in(
             session,
             branch_id=device.branch_id,
             period_id=payload.period_id,
+            confirm_outstanding_balance=payload.confirm_outstanding_balance,
             actor_id=event_row.actor_staff_id,
             occurred_at=event_row.client_recorded_at,
-            idempotency_key=f"contingency:{event_row.event_id}",
+            idempotency_key=key,
             request_fingerprint=fingerprint,
             enforce_access=False,
         )
@@ -257,6 +261,7 @@ def reconcile_event(
                 inventory_snapshot_id=snapshot.id,
                 opening_cash_minor=payload.opening_cash_minor,
                 now=event_row.client_recorded_at,
+                require_notes_on_discrepancy=False,
             )
             event_row.result_shift_id = shift.id
 
@@ -274,6 +279,10 @@ def reconcile_event(
                 .where(CashRegister.branch_id == device.branch_id, Shift.status == "open")
                 .order_by(Shift.opened_at.desc())
             )
+        if shift is not None and session.scalar(
+            select(CashRegister.branch_id).where(CashRegister.id == shift.cash_register_id)
+        ) != device.branch_id:
+            shift = None  # a device may only close shifts of its own branch
 
         if shift is None:
             flags.append(
@@ -287,43 +296,69 @@ def reconcile_event(
                     now=current_time,
                 )
             )
+        elif shift.status == "closing":
+            event_row.result_shift_id = shift.id
+            flags.append(
+                raise_flag(
+                    session,
+                    event_row_id=event_row.id,
+                    branch_id=device.branch_id,
+                    shift_id=shift.id,
+                    kind="orphan_shift_reference",
+                    details={"shift_ref": payload.shift_ref, "reason": "shift_closing"},
+                    now=current_time,
+                )
+            )
         else:
             event_row.result_shift_id = shift.id
             counts = (
-                [{"denomination_minor": d.denomination_minor, "quantity": d.quantity} for d in payload.denomination_counts]
+                {str(k): int(v) for k, v in payload.denomination_counts.items()}
+                if isinstance(payload.denomination_counts, dict)
+                else [{"denomination_minor": d.denomination_minor, "quantity": d.quantity} for d in payload.denomination_counts]
                 if payload.denomination_counts
                 else None
             )
-            total_counted = (
-                sum(d.denomination_minor * d.quantity for d in payload.denomination_counts)
-                if payload.denomination_counts
-                else 0
-            )
-            close_res = close_shift(
-                session,
-                shift_id=shift.id,
-                closed_by=event_row.actor_staff_id,
-                denomination_counts=counts,
-                counted_cash_minor=total_counted if counts is None else None,
-                closing_notes=payload.closing_notes,
-                now=event_row.client_recorded_at,
-            )
-            if close_res.shift.difference_minor != 0:
+            total_counted = payload.counted_cash_minor or 0  # legacy [] close = zero count
+            try:
+                close_res = close_shift(
+                    session,
+                    shift_id=shift.id,
+                    closed_by=event_row.actor_staff_id,
+                    denomination_counts=counts,
+                    counted_cash_minor=total_counted if counts is None else None,
+                    closing_notes=payload.closing_notes,
+                    now=event_row.client_recorded_at,
+                    require_notes_on_discrepancy=False,
+                )
+            except ShiftCloseConflictError:
                 flags.append(
                     raise_flag(
                         session,
                         event_row_id=event_row.id,
                         branch_id=device.branch_id,
-                        shift_id=close_res.shift.id,
-                        kind="cash_discrepancy",
-                        details={
-                            "difference_minor": close_res.shift.difference_minor,
-                            "expected_minor": close_res.shift.expected_cash_at_close_minor,
-                            "counted_minor": close_res.shift.counted_cash_minor,
-                        },
+                        shift_id=shift.id,
+                        kind="orphan_shift_reference",
+                        details={"shift_ref": payload.shift_ref, "reason": f"shift_{shift.status}"},
                         now=current_time,
                     )
                 )
+            else:
+                if not close_res.replayed and close_res.shift.difference_minor != 0:
+                    flags.append(
+                        raise_flag(
+                            session,
+                            event_row_id=event_row.id,
+                            branch_id=device.branch_id,
+                            shift_id=close_res.shift.id,
+                            kind="cash_discrepancy",
+                            details={
+                                "difference_minor": close_res.shift.difference_minor,
+                                "expected_minor": close_res.shift.expected_cash_at_close_minor,
+                                "counted_minor": close_res.shift.counted_cash_minor,
+                            },
+                            now=current_time,
+                        )
+                    )
 
     # 4. Finalize event status
     if flags:

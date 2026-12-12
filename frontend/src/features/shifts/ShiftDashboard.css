@@ -48,3 +48,7 @@
 @media (max-width: 1024px) { .shift-dashboard-grid { grid-template-columns: minmax(0,1fr); } .shift-kpis { grid-template-columns: repeat(2,minmax(0,1fr)); } .shift-table-filters { grid-template-columns: repeat(3,minmax(0,1fr)); } }
 @media (max-width: 390px) { .page-header:has(#shift-close-trigger) { flex-direction: column; align-items: stretch; gap: .75rem; } #shift-close-trigger { width: 100%; } .shift-kpis, .shift-dashboard-grid { grid-template-columns: minmax(0,1fr); width: 100%; } .shift-table-filters { grid-template-columns: minmax(0,1fr); } .shift-pagination { flex-wrap: wrap; } .shift-pagination span { flex-basis: 100%; } .shift-inventory-filters { grid-template-columns: minmax(0,1fr); } }
 @media (prefers-reduced-motion: reduce) { .shift-dashboard-grid *, .shift-kpis * { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; } }
+
+.shift-quick-actions .action-row { display: flex; flex-wrap: wrap; gap: 0.75rem; }
+.shift-quick-actions .action-row a.button { text-decoration: none; }
+

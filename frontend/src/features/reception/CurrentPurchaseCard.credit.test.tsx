@@ -86,4 +86,76 @@ describe('CurrentPurchaseCard saldo a favor', () => {
     fireEvent.change(screen.getByLabelText('Monto recibido'), { target: { value: '80' } });
     expect(screen.queryByLabelText(/como saldo a favor/)).not.toBeInTheDocument();
   });
+
+  it('prevents mixed payment selection and hides mixed hints when allowMixed is false', () => {
+    const onConfirm = renderStep2({ allowMixed: false, disabledMethods: ['transfer'] });
+    expect(screen.getByRole('radio', { name: 'Transferencia' })).toBeDisabled();
+    expect(screen.queryByText(/Mantén presionado/)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Efectivo' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Tarjeta' }), { ctrlKey: true });
+    expect(screen.queryByLabelText(/Parte 1/)).not.toBeInTheDocument();
+    confirm();
+    expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ mode: 'single', method: 'card' }), false);
+  });
+
+  it('charges a card on the physical terminal without opening a simulator dialog', () => {
+    const onConfirm = renderStep2();
+    fireEvent.click(screen.getByRole('radio', { name: 'Tarjeta' }));
+    confirm();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ mode: 'single', method: 'card', shortfallMinor: 0 }), false);
+  });
+});
+
+describe('CurrentPurchaseCard reception product checkout cash', () => {
+  const product = { className: 'reception-product-purchase', allowCredit: true } as const;
+  const payCash = (received: string) => {
+    fireEvent.click(screen.getByRole('radio', { name: 'Efectivo' }));
+    fireEvent.change(screen.getByLabelText('Monto recibido'), { target: { value: received } });
+  };
+
+  it('shows the excess with change and saldo a favor amounts, defaulting to change', () => {
+    const onConfirm = renderStep2({ ...product, assignedMember: member(0) });
+    payCash('80');
+
+    expect(screen.getByText('Excedente')).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'Dar cambio $30.00 MXN' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Saldo a favor $30.00 MXN' })).not.toBeChecked();
+
+    confirm();
+    expect(onConfirm).toHaveBeenCalledWith(
+      expect.objectContaining({ mode: 'single', method: 'cash', tenderedMinor: 8000, shortfallMinor: 0, creditAppliedMinor: 0, changeToCreditMinor: 0 }),
+      false,
+    );
+  });
+
+  it('sends the excess to saldo a favor when that control is chosen', () => {
+    const onConfirm = renderStep2({ ...product, assignedMember: member(0) });
+    payCash('80');
+    fireEvent.click(screen.getByRole('radio', { name: 'Saldo a favor $30.00 MXN' }));
+    confirm();
+    expect(onConfirm).toHaveBeenCalledWith(
+      expect.objectContaining({ mode: 'single', method: 'cash', tenderedMinor: 8000, shortfallMinor: 0, creditAppliedMinor: 0, changeToCreditMinor: 3000 }),
+      false,
+    );
+  });
+
+
+  it('presents a shortfall with member neutrally, keeping the pending-balance explanation', () => {
+    renderStep2({ ...product, assignedMember: member(0) });
+    payCash('20');
+
+    expect(document.querySelector('.notice-warning')).toBeNull();
+    expect(screen.getByText(/se abrirá el modal para marcar el faltante/)).toBeInTheDocument();
+  });
+
+  it('keeps a shortfall without member as an actionable error', () => {
+    renderStep2({ ...product, assignedMember: null });
+    payCash('20');
+
+    expect(screen.getByText(/Asigna un socio en el Paso 1/)).toBeInTheDocument();
+    expect(document.querySelector('.notice-error')).not.toBeNull();
+  });
+
 });

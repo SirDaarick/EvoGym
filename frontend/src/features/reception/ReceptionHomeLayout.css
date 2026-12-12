@@ -1,0 +1,124 @@
+/* Reception home shell adjustments; scoped to the reception home route. */
+
+/* Restored page-header design with the current wording: orange eyebrow line,
+   larger section title, and a smaller hint below. */
+.page-header.reception-home-heading {
+  display: block;
+  margin-bottom: 20px;
+}
+
+.reception-home-heading h1.eyebrow {
+  margin: 0;
+}
+
+.reception-home-heading h2 {
+  margin: 6px 0 4px;
+  font-size: 26px;
+}
+
+.reception-home-heading p.muted {
+  margin: 0;
+  font-size: 13px;
+}
+
+@media (max-width: 720px) {
+  .reception-home-heading h2 {
+    font-size: 22px;
+  }
+}
+
+/* Seven equal-shape actions in one full-width toolbar above both checkout columns.
+   Two-class selectors keep these rules ahead of the generic toolbar styles. */
+.reception-shortcuts-container.reception-shortcuts-toolbar {
+  margin-bottom: 16px;
+}
+
+.reception-shortcuts-container .reception-clay-actions {
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+
+@media (max-width: 1200px) {
+  .reception-shortcuts-container .reception-clay-actions {
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  }
+}
+
+@media (max-width: 900px) {
+  .reception-shortcuts-container .reception-clay-actions {
+    grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  }
+}
+
+/* Current purchase line: name and amount on the left, quantity controls pinned right.
+   Higher specificity + important is required to override the shared card's stacked rows. */
+.current-purchase-card.reception-product-purchase .cart-line-row {
+  display: flex !important;
+  flex-direction: row !important;
+  flex-wrap: nowrap !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  gap: 10px;
+}
+
+.current-purchase-card.reception-product-purchase .cart-line-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.current-purchase-card.reception-product-purchase .cart-line-info .cart-line-title {
+  overflow-wrap: anywhere;
+}
+
+.current-purchase-card.reception-product-purchase .cart-line-total {
+  margin-left: auto;
+}
+
+.current-purchase-card.reception-product-purchase .cart-line-row .quantity-controls {
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+}
+
+/* Touch screens at the counter: full 44px targets so +/- are not mis-tapped mid-sale. */
+@media (pointer: coarse) {
+  .current-purchase-card.reception-product-purchase .cart-line-row .quantity-controls .qty-btn {
+    width: 44px !important;
+    height: 44px !important;
+    min-width: 44px !important;
+    max-width: 44px !important;
+    min-height: 44px !important;
+    max-height: 44px !important;
+  }
+}
+
+.reception-header-register {
+  display: flex;
+  align-items: center;
+  flex: 0 1 auto;
+}
+
+.reception-header-register select {
+  max-width: 190px;
+}
+
+.reception-assigned-member-clear {
+  background: none;
+  border: none;
+  padding: 4px 8px;
+  font-size: 18px;
+  line-height: 1;
+  color: var(--color-muted);
+  cursor: pointer;
+}
+
+.reception-assigned-member-clear:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.reception-assigned-member-clear:focus-visible {
+  outline: 3px solid var(--color-focus, #2455a4);
+  outline-offset: 2px;
+}

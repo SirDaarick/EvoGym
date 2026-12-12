@@ -261,7 +261,7 @@ def test_t01_unauthenticated_request_returns_401(tmp_path):
 
 
 def test_t02_receptionist_projection_hides_financial_amounts_and_debts(tmp_path):
-    """T02: D-012 Receptionist sees has_pending_balance=True, total_pending_balance_minor=None, debts=[]."""
+    """T02: Reception sees the oldest open debt date in its branch but no debt amounts."""
     engine, factory = _setup_db(tmp_path)
     try:
         branch_id = _seed_branch(factory)
@@ -273,11 +273,19 @@ def test_t02_receptionist_projection_hides_financial_amounts_and_debts(tmp_path)
         plan_ver_id, order_id, order_item_id, shift_id = _seed_plan_and_order(
             factory, member.id, branch_id, staff_id, total_minor=10000
         )
+        _, settled_order_id, _, settled_shift_id = _seed_plan_and_order(
+            factory, member.id, branch_id, staff_id, total_minor=1000
+        )
+        other_branch = _seed_branch(factory, code="other-debt-branch")
+        _, other_order_id, _, _ = _seed_plan_and_order(
+            factory, member.id, other_branch, staff_id, total_minor=1000
+        )
         with factory.begin() as session:
             debt = MembershipDebt(
                 order_id=order_id,
                 member_id=member.id,
                 initial_outstanding_minor=10000,
+                created_at=datetime(2026, 1, 4, 18, tzinfo=timezone.utc),
             )
             session.add(debt)
             session.flush()
@@ -298,6 +306,18 @@ def test_t02_receptionist_projection_hides_financial_amounts_and_debts(tmp_path)
                 request_fingerprint="b" * 64,
             )
             session.add(payment)
+            settled = MembershipDebt(order_id=settled_order_id, member_id=member.id, initial_outstanding_minor=1000,
+                                     created_at=datetime(2026, 1, 1, 18, tzinfo=timezone.utc))
+            session.add(settled)
+            session.add(MembershipDebt(order_id=other_order_id, member_id=member.id, initial_outstanding_minor=1000,
+                                       created_at=datetime(2026, 1, 2, 18, tzinfo=timezone.utc)))
+            session.flush()
+            session.add(MembershipDebtPayment(
+                debt_id=settled.id, order_id=settled_order_id, member_id=member.id, branch_id=branch_id,
+                register_id=session.get(Shift, settled_shift_id).cash_register_id, shift_id=settled_shift_id,
+                amount_minor=1000, remaining_after_minor=0, received_by=staff_id,
+                idempotency_key=f"rep-{uuid4().hex}", request_fingerprint="b" * 64,
+            ))
 
         with TestClient(app) as client:
             res = client.get(
@@ -308,8 +328,10 @@ def test_t02_receptionist_projection_hides_financial_amounts_and_debts(tmp_path)
             data = res.json()
             financial = data["financial"]
 
-            # Receptionist gets warning flag only
+            # Reception sees age, never amounts or itemized debt.
             assert financial["has_pending_balance"] is True
+            assert financial["debt_entry_count"] == 0
+            assert datetime.fromisoformat(financial["oldest_pending_debt_at"].replace("Z", "+00:00")) == datetime(2026, 1, 4, 18, tzinfo=timezone.utc)
             assert financial["total_pending_balance_minor"] is None
             assert financial["debts"] == []
     finally:
@@ -801,6 +823,7 @@ def test_t10_visit_history_bounding_and_branch_partitioning(tmp_path):
             factory, member.id, branch_a, staff_a
         )
         with factory.begin() as session:
+            session.add(MembershipDebt(order_id=order_id, member_id=member.id, initial_outstanding_minor=100))
             period = MembershipPeriod(
                 member_id=member.id,
                 order_item_id=order_item_id,
@@ -812,7 +835,7 @@ def test_t10_visit_history_bounding_and_branch_partitioning(tmp_path):
             session.add(period)
             session.flush()
 
-            base_time = datetime.now(timezone.utc) - timedelta(days=30)
+            base_time = datetime(2026, 10, 5, 12, tzinfo=timezone.utc)
             # Create 25 visits at Branch A
             for i in range(25):
                 visit_root = MemberCheckInVisit(
@@ -831,7 +854,8 @@ def test_t10_visit_history_bounding_and_branch_partitioning(tmp_path):
                     idempotency_key=f"ci-a-{i}-{uuid4().hex[:6]}",
                     request_fingerprint="e" * 64,
                     access_reason="valid_membership",
-                    access_warnings=[],
+                    access_warnings=(["outstanding_balance", "outstanding_balance_confirmed"] if i == 0
+                                     else ["outstanding_balance", "access_denied:expired"] if i == 1 else []),
                     occurred_at=base_time + timedelta(hours=i * 2),
                 )
                 session.add(ci)
@@ -854,7 +878,7 @@ def test_t10_visit_history_bounding_and_branch_partitioning(tmp_path):
                     idempotency_key=f"ci-b-{j}-{uuid4().hex[:6]}",
                     request_fingerprint="f" * 64,
                     access_reason="valid_membership",
-                    access_warnings=[],
+                    access_warnings=["outstanding_balance", "outstanding_balance_confirmed"],
                     occurred_at=base_time + timedelta(days=20, hours=j),
                 )
                 session.add(ci_b)
@@ -884,6 +908,7 @@ def test_t10_visit_history_bounding_and_branch_partitioning(tmp_path):
             )
             assert res_clamp.status_code == 200
             assert len(res_clamp.json()["recent_visits"]) == 5
+            assert res_clamp.json()["financial"]["debt_entry_count"] == 1
 
             # Query from Branch B: returns only Branch B visits (5 total)
             res_b = client.get(
@@ -892,6 +917,7 @@ def test_t10_visit_history_bounding_and_branch_partitioning(tmp_path):
             )
             assert res_b.status_code == 200
             visits_b = res_b.json()["recent_visits"]
+            assert res_b.json()["financial"]["debt_entry_count"] == 5
             assert len(visits_b) == 5
             for vb in visits_b:
                 assert vb["branch_id"] == str(branch_b)
@@ -910,6 +936,15 @@ def test_t10_visit_history_bounding_and_branch_partitioning(tmp_path):
             )
             assert all(item["access_reason"] == "valid_membership" for item in check_ins)
             assert all(item["branch_id"] == str(branch_a) for item in check_ins)
+            filtered = client.get(
+                f"/api/v1/members/{member.id}/check-ins?month={month}&year={year}&with_debt=true",
+                headers={"Authorization": f"Bearer {token_a}"},
+            )
+            assert filtered.status_code == 200
+            [debt_visit] = filtered.json()
+            assert set(debt_visit) == {"id", "occurred_at"}
+            assert debt_visit["id"] == check_ins[-1]["id"]
+            assert datetime.fromisoformat(debt_visit["occurred_at"].replace("Z", "+00:00")) == base_time
     finally:
         engine.dispose()
 
@@ -962,3 +997,19 @@ def test_create_app_includes_member_reads_router():
     assert "/api/v1/members/{member_id}/reload" in app.openapi()["paths"]
 
 
+
+
+def test_branch_today_uses_branch_local_date_not_utc(tmp_path):
+    from app.members.read_queries import branch_today
+
+    engine, factory = _setup_db(tmp_path)
+    try:
+        branch_id = _seed_branch(factory)
+        with factory.begin() as session:
+            session.get(Branch, branch_id).timezone = "America/Mexico_City"
+        now = datetime(2026, 11, 8, 2, 0, tzinfo=timezone.utc)  # 20:00 on Nov 7 in Mexico City
+        with factory() as session:
+            assert branch_today(session, branch_id, now) == date(2026, 11, 7)
+            assert branch_today(session, uuid4(), now) == date(2026, 11, 8)  # unknown branch: UTC fallback
+    finally:
+        engine.dispose()

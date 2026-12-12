@@ -5,8 +5,9 @@ const branchId = '00000000-0000-4000-8000-000000000001';
 beforeEach(() => { sessionStorage.clear(); vi.unstubAllEnvs(); vi.stubEnv('VITE_API_BASE_URL', 'https://gym.example'); vi.stubEnv('VITE_BRANCH_ID', branchId); vi.restoreAllMocks(); });
 
 describe('reception API', () => {
-  it('fails closed for missing or invalid branch configuration', () => {
-    expect(() => getReceptionConfig({ VITE_API_BASE_URL: 'https://gym.example', VITE_BRANCH_ID: '' })).toThrow();
+  it('fails closed for invalid configuration and defaults to the same origin without env (production proxy)', () => {
+    expect(() => getReceptionConfig({ VITE_API_BASE_URL: 'https://gym.example', VITE_BRANCH_ID: 'not-a-uuid' })).toThrow();
+    expect(getReceptionConfig({})).toEqual({ apiOrigin: window.location.origin, branchId: '' });
     expect(() => getReceptionConfig({ VITE_API_BASE_URL: 'file:///tmp', VITE_BRANCH_ID: branchId })).toThrow();
     expect(() => getReceptionConfig({ VITE_API_BASE_URL: 'https://gym.example/api', VITE_BRANCH_ID: branchId })).toThrow();
   });

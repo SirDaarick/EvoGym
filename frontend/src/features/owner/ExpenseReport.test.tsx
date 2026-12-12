@@ -52,6 +52,32 @@ function jsonResponse(body: unknown, status = 200): Response {
 }
 
 describe('ExpenseReport live pending money integration (F07-F02, F07-F03)', () => {
+  it('shows a pending rental without an order and confirms it using the rental review endpoint', async () => {
+    const user = userEvent.setup();
+    const rental = { ...transferItemCentro, order_id: null, rental_id: 'rental-101', status: 'pending' };
+    let items = [rental];
+    const request = vi.fn<AuthenticatedRequest>(async (path, init) => {
+      if (path.startsWith('/api/v1/admin/pending-money')) {
+        return jsonResponse({ items, total_items: items.length, total_pending_minor: items.length * rental.amount_minor });
+      }
+      if (path === '/api/v1/rentals/receivables/pay-tx-101/review') {
+        expect(init?.method).toBe('POST');
+        expect(JSON.parse(String(init?.body))).toEqual({ status: 'confirmed' });
+        items = [];
+        return jsonResponse({ payment_id: rental.source_event_id, rental_id: rental.rental_id, status: 'confirmed' });
+      }
+      return jsonResponse([]);
+    });
+
+    render(<MemoryRouter><ExpenseReport apiRequest={request} /></MemoryRouter>);
+
+    expect(await screen.findByText(/Renta #RENTAL10/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Confirmar transferencia' }));
+    await waitFor(() => expect(screen.queryByText(/Renta #RENTAL10/)).not.toBeInTheDocument());
+    expect(request.mock.calls.filter(([, init]) => init?.method === 'POST').map(([path]) => path))
+      .toEqual(['/api/v1/rentals/receivables/pay-tx-101/review']);
+  });
+
   it('F07-F02: renders pending transfers and membership debts, filters by branch, and confirms transfer updating total', async () => {
     const user = userEvent.setup();
     let currentItems: PendingMoneyItemDTO[] = [transferItemCentro, debtItemNorte];

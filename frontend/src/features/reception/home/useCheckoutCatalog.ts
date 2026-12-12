@@ -47,6 +47,11 @@ export function useCheckoutCatalog(request: AuthenticatedRequest, identityId: st
     registers,
     stock: registerId ? stockQuery.data ?? NO_STOCK : NO_STOCK,
     currentBranchId,
+    isLoading:
+      branchesQuery.isPending ||
+      registersQuery.isPending ||
+      (Boolean(registerId && currentBranchId) && stockQuery.isPending),
+    isFetching: stockQuery.isFetching,
     catalogFailed: branchesQuery.isError || registersQuery.isError,
     stockFailed: stockQuery.isError,
   };

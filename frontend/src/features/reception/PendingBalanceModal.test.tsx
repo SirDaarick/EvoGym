@@ -10,7 +10,7 @@ it('retains standalone Escape dismissal without confirming a disabled payment', 
     totalMinor={15000} coveredMinor={5000} shortfallMinor={10000} memberName="Alex" />);
 
   const confirmation = screen.getByRole('dialog', { name: 'Confirmar saldo pendiente' });
-  expect(confirmation).not.toHaveAttribute('open');
+  expect(confirmation).toHaveAttribute('open');
   await userEvent.click(screen.getByRole('button', { name: 'Confirmar y asignar pendiente' }));
   await userEvent.keyboard('{Escape}');
   expect(onConfirm).not.toHaveBeenCalled();

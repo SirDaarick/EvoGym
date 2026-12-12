@@ -4,7 +4,8 @@ import { Link } from 'react-router';
 import type { AuthenticatedRequest } from '../../api/membershipCheckoutApi';
 import { getOwnerHistory, type OwnerHistoryRecord } from '../../api/ownerHistoryApi';
 import type { PaymentMethod } from '../../domain/models';
-import { Button, EmptyState, Notice, PageHeader, Panel } from '../../shared/ui';
+import { Button, EmptyState, Notice, PageHeader, Panel, SkeletonTable } from '../../shared/ui';
+import { StatTile } from '../../shared/StatTile';
 import { paymentMethods } from '../../shared/operationPresentation';
 import { HistoryTable } from './HistoryTable';
 import { PeriodFields } from './PeriodFields';
@@ -32,7 +33,7 @@ export function LiveHistory({ apiRequest }: { apiRequest: AuthenticatedRequest }
     const current = ++generation.current;
     setLoading(true);
     setError('');
-    setRecords([]);
+    // preserve records while refreshing
     setCursor(null);
     getOwnerHistory(apiRequest, {
       ...(period ?? {}), limit: PAGE_SIZE,
@@ -97,27 +98,32 @@ export function LiveHistory({ apiRequest }: { apiRequest: AuthenticatedRequest }
         </p>
       </Panel>
 
+      {valid && !loading && !error && <div className="stat-grid">
+        <StatTile label="Movimientos cargados" value={records.length} detail={cursor
+          ? 'Hay más movimientos disponibles; carga la siguiente página para verlos.'
+          : 'Movimientos de la consulta actual.'} />
+      </div>}
       {valid && (
         <Panel className="mt-6">
-          {loading && <p role="status">Cargando historial…</p>}
+          {loading && records.length === 0 && <SkeletonTable rows={6} columns={5} label="Cargando historial…" />}
           {error && <div role="alert"><Notice tone="error">{error}</Notice></div>}
           {!loading && !error && records.length === 0 && (
             <EmptyState title="Sin movimientos para estos filtros">
               No hay registros coincidentes. Cambia el periodo, categoría o método.
             </EmptyState>
           )}
-          {!loading && records.length > 0 && (
-            <>
+          {records.length > 0 && (
+            <div className={loading ? 'is-refreshing' : 'content-enter'} aria-busy={loading || undefined}>
               <HistoryTable records={records} timezone={timezone} paginated={false}
                 caption={`${records.length} registros cargados${cursor ? ' · hay más disponibles' : ''}`} />
               {cursor && (
                 <div className="mt-4">
-                  <Button variant="secondary" disabled={loadingMore} onClick={loadMore}>
+                  <Button variant="secondary" loading={loadingMore} onClick={loadMore}>
                     {loadingMore ? 'Cargando…' : 'Cargar más'}
                   </Button>
                 </div>
               )}
-            </>
+            </div>
           )}
         </Panel>
       )}

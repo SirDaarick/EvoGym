@@ -22,9 +22,12 @@ import { getMember } from '../../api/membersApi';
 import { getMemberReceivables, recordRentalRepayment, type MemberReceivableItem } from '../../api/rentalsApi';
 import { browserRequest } from '../../api/http';
 import { useIsDarkMode } from '../../shared/theme';
+import { refreshLocalRoster, markMemberRosterUncertain, clearMemberRosterUncertain } from '../../offline/flushManager';
 import { Button, Notice } from '../../shared/ui';
 import AnimatedList, { type AnimatedListEntry } from '../catalog/react-bits/AnimatedList';
 import { CurrentPurchaseCard } from './CurrentPurchaseCard';
+import { MemberAssignmentField } from './home/MemberAssignmentField';
+import type { SearchMember } from './home/useMemberSearch';
 import './LiveMembershipCheckout.css';
 
 export interface CheckoutMember {
@@ -42,6 +45,7 @@ interface SaleIntent {
   idempotencyKey: string;
   /** Cash tendered above what was due that the member left as saldo a favor. */
   changeToCreditMinor?: number;
+  rosterMarker?: string;
 }
 
 interface DebtPaymentIntent {
@@ -49,6 +53,7 @@ interface DebtPaymentIntent {
   body: MembershipDebtPaymentInput;
   idempotencyKey: string;
   changeToCreditMinor?: number;
+  rosterMarker?: string;
 }
 
 /** A rental repayment: the endpoint takes one method per call, so saldo a favor and cash go as two calls. */
@@ -56,8 +61,9 @@ interface RentalRepaymentIntent {
   registerId: string;
   rentalId: string;
   creditMinor: number;
-  cashMinor: number;
-  /** The credit call already succeeded; a retry must send only the cash part. */
+  tenderMinor: number;
+  method: 'cash' | 'transfer';
+  /** The credit call already succeeded; a retry must send only the remaining tender. */
   creditDone: boolean;
 }
 
@@ -66,6 +72,7 @@ interface ReceiptView {
   creditMinor: number;
   remainingMinor: number;
   footer: string;
+  pendingTransferMinor?: number;
 }
 
 function rentalLabel(item: MemberReceivableItem): string {
@@ -73,6 +80,7 @@ function rentalLabel(item: MemberReceivableItem): string {
 }
 
 const CREDIT_DEPOSIT_FAILED = 'El pago sí se registró, pero no se pudo depositar el saldo a favor. Puedes agregarlo desde el perfil del socio.';
+const LOCAL_ROSTER_REFRESH_FAILED = 'La operación se registró, pero no se pudo actualizar la copia local de socios.';
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
@@ -84,13 +92,6 @@ function formatMoney(minor: number): string {
 
 function currentVersion(plan: ActiveMembershipPlan): ActiveMembershipPlan['current_version'] {
   return plan.current_version;
-}
-
-function getInitials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return '—';
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return (parts[0][0] + parts[1][0]).toUpperCase();
 }
 
 export function LiveMembershipCheckout({
@@ -112,9 +113,8 @@ export function LiveMembershipCheckout({
 }) {
   const [operation, setOperation] = useState<CheckoutOperation>(initialOperation);
   const [selectedMember, setSelectedMember] = useState<CheckoutMember | null>(member ?? null);
-  const [membersList, setMembersList] = useState<CheckoutMember[]>([]);
+  const [membersDirectory, setMembersDirectory] = useState<SearchMember[]>([]);
   const [memberQuery, setMemberQuery] = useState('');
-  const [loadingMembers, setLoadingMembers] = useState(false);
 
   const [plans, setPlans] = useState<ActiveMembershipPlan[]>([]);
   const [registers, setRegisters] = useState<CheckoutRegister[]>([]);
@@ -161,26 +161,22 @@ export function LiveMembershipCheckout({
     if (member) setSelectedMember(member);
   }, [member]);
 
-  // Load members for search if no member is selected
+  // One directory page for local filtering while no member is assigned.
   useEffect(() => {
-    if (!selectedMember) {
-      let active = true;
-      setLoadingMembers(true);
-      const req = apiRequest ?? browserRequest;
-      req('/api/v1/members?page=1&limit=100')
-        .then(res => res.json())
-        .then((data: { items?: { id: string; full_name?: string; name?: string }[] }) => {
-          if (!active || !data?.items) return;
-          const mapped = data.items.map(m => ({
-            id: m.id,
-            name: m.full_name ?? m.name ?? m.id,
-          }));
-          setMembersList(mapped);
-        })
-        .catch(() => { /* non-fatal, fallback to manual or typed search */ })
-        .finally(() => { if (active) setLoadingMembers(false); });
-      return () => { active = false; };
-    }
+    if (selectedMember) return;
+    let active = true;
+    void (apiRequest ?? browserRequest)('/api/v1/members?page=1&limit=100')
+      .then(res => res.json())
+      .then((data: { items?: { id: string; full_name?: string; name?: string; phone?: string }[] }) => {
+        if (!active) return;
+        setMembersDirectory((data?.items ?? []).map(item => ({
+          id: item.id,
+          full_name: item.full_name ?? item.name ?? item.id,
+          phone: item.phone ?? '',
+        })));
+      })
+      .catch(() => { /* non-fatal: the field stays empty and checkout keeps its manual ids */ });
+    return () => { active = false; };
   }, [selectedMember, apiRequest]);
 
   // Saldo a favor of the selected member; unknown balance simply hides the tick.
@@ -239,13 +235,16 @@ export function LiveMembershipCheckout({
       apiRequest ? getRegisters(apiRequest) : getRegisters(),
     ]).then(([activePlans, availableRegisters]) => {
       if (!active) return;
-      const validPlans = activePlans.filter(plan => currentVersion(plan));
-      const openRegisters = availableRegisters.filter(register => register.has_open_shift);
+      const validPlans = activePlans.filter(plan => currentVersion(plan) && plan.status !== 'inactive' && plan.status !== 'archived');
+      const selectableRegisters = availableRegisters.filter(
+        register => register.has_open_shift || Boolean(register.last_closed_shift_id),
+      );
       setPlans(validPlans);
-      setRegisters(openRegisters);
-      // Automatically select active open register
-      if (openRegisters.length >= 1) {
-        setRegisterId(openRegisters[0].id);
+      setRegisters(selectableRegisters);
+      // Prefer a register with an open shift; fall back to a register ready for overtime sales.
+      const preferred = selectableRegisters.find(register => register.has_open_shift) ?? selectableRegisters[0];
+      if (preferred) {
+        setRegisterId(preferred.id);
       }
     }).catch(reason => {
       if (active) setError(reason instanceof Error ? reason.message : 'No se pudieron cargar los planes y cajas.');
@@ -253,11 +252,23 @@ export function LiveMembershipCheckout({
     return () => { active = false; };
   }, [apiRequest]);
 
-  // Load shift when registerId is set
+  const selectedRegister = registers.find(register => register.id === registerId) ?? null;
+  const overtimeSourceShiftId =
+    selectedRegister && !selectedRegister.has_open_shift && typeof selectedRegister.last_closed_shift_id === 'string'
+      ? selectedRegister.last_closed_shift_id
+      : null;
+  const canSubmitCashSale = Boolean(shift || overtimeSourceShiftId);
+  // Undefined until an open register's shift lookup settles, so the clock fallback never flashes a false banner.
+  const openShiftFlag = registerId && !shiftLoading ? Boolean(shift) : undefined;
+
+  // Load shift when registerId is set and has an active open shift
   useEffect(() => {
     let active = true;
     setShift(null);
-    if (!registerId) return () => { active = false; };
+    if (!registerId || !selectedRegister?.has_open_shift) {
+      setShiftLoading(false);
+      return () => { active = false; };
+    }
     setShiftLoading(true);
     void (apiRequest ? getCurrentRegisterShift(registerId, apiRequest) : getCurrentRegisterShift(registerId)).then(value => {
       if (active && value.cash_register_id === registerId) setShift(value);
@@ -265,7 +276,7 @@ export function LiveMembershipCheckout({
       if (active) setError(reason instanceof Error ? reason.message : 'No se pudo consultar el turno abierto.');
     }).finally(() => { if (active) setShiftLoading(false); });
     return () => { active = false; };
-  }, [registerId, apiRequest]);
+  }, [registerId, selectedRegister?.has_open_shift, apiRequest]);
 
   // Load open debts whenever registerId + selectedMember are set
   useEffect(() => {
@@ -354,10 +365,23 @@ export function LiveMembershipCheckout({
     setSubmitting(true);
     setError('');
     try {
+      intent.rosterMarker ??= await markMemberRosterUncertain(selectedMemberId ?? '').catch(() => undefined);
       const receipt = await (apiRequest
         ? submitMembershipDebtPayment(intent.registerId, intent.body, intent.idempotencyKey, apiRequest)
         : submitMembershipDebtPayment(intent.registerId, intent.body, intent.idempotencyKey));
       setUnknownDebtIntent(null);
+      try {
+        const refreshed = await refreshLocalRoster();
+        if (refreshed) {
+          if (intent.rosterMarker) {
+            await clearMemberRosterUncertain(receipt.member_id, intent.rosterMarker).catch(() => setCreditWarning(LOCAL_ROSTER_REFRESH_FAILED));
+          }
+        } else {
+          setCreditWarning(LOCAL_ROSTER_REFRESH_FAILED);
+        }
+      } catch {
+        setCreditWarning(LOCAL_ROSTER_REFRESH_FAILED);
+      }
       await depositChange(intent.registerId, receipt.member_id, intent.changeToCreditMinor);
       void loadMemberCredit(selectedMemberId);
       setDebtReceipt(receipt);
@@ -367,6 +391,7 @@ export function LiveMembershipCheckout({
         setUnknownDebtIntent(intent);
         setError('No se pudo confirmar si el servidor registró el abono. Conservamos la misma solicitud; reintentala para consultar el resultado sin duplicar el cobro.');
       } else {
+        if (intent.rosterMarker && selectedMemberId) await clearMemberRosterUncertain(selectedMemberId, intent.rosterMarker).catch(() => {});
         setUnknownDebtIntent(null);
         setError(reason instanceof Error ? reason.message : 'No se pudo registrar el abono del adeudo.');
       }
@@ -383,7 +408,7 @@ export function LiveMembershipCheckout({
     setError('');
     let creditDone = intent.creditDone;
     try {
-      const call = (method: 'credit' | 'cash', amountMinor: number, key: string) => recordRentalRepayment(
+      const call = (method: 'credit' | 'cash' | 'transfer', amountMinor: number, key: string) => recordRentalRepayment(
         apiRequest ?? browserRequest,
         intent.rentalId,
         { register_id: intent.registerId, method, amount_minor: amountMinor },
@@ -394,24 +419,34 @@ export function LiveMembershipCheckout({
         last = await call('credit', intent.creditMinor, getStableDebtIdempotencyKey(intent.registerId, `rental-credit:${intent.rentalId}`, intent.creditMinor));
         creditDone = true;
       }
-      if (intent.cashMinor > 0) {
-        last = await call('cash', intent.cashMinor, getStableDebtIdempotencyKey(intent.registerId, `rental-cash:${intent.rentalId}`, intent.cashMinor));
+      if (intent.tenderMinor > 0) {
+        last = await call(intent.method, intent.tenderMinor, getStableDebtIdempotencyKey(intent.registerId, `rental-${intent.method}:${intent.rentalId}`, intent.tenderMinor));
       }
       setPendingRentalIntent(null);
+      try {
+        const refreshed = await refreshLocalRoster();
+        if (!refreshed) {
+          setCreditWarning(LOCAL_ROSTER_REFRESH_FAILED);
+        }
+      } catch {
+        setCreditWarning(LOCAL_ROSTER_REFRESH_FAILED);
+      }
       void loadMemberCredit(selectedMemberId);
       setRentalReceipt({
-        amountMinor: intent.creditMinor + intent.cashMinor,
+        amountMinor: intent.creditMinor + (last?.status === 'pending' ? 0 : intent.tenderMinor),
         creditMinor: intent.creditMinor,
         remainingMinor: last?.remaining_minor ?? 0,
         footer: selectedRental ? rentalLabel(selectedRental) : 'Renta',
+        pendingTransferMinor: intent.method === 'transfer' && last?.status === 'pending' ? last.amount_minor : undefined,
       });
       notifyCompleted();
     } catch (reason) {
       const message = reason instanceof Error ? reason.message : 'No se pudo registrar el abono de la renta.';
       if (creditDone && intent.creditMinor > 0) {
-        // Credit is already spent; keep only the cash part pending so a retry never re-sends it.
+        // Credit is already spent; retry only the remaining tender.
         setPendingRentalIntent({ ...intent, creditDone: true });
-        setError(`El saldo a favor (${formatMoney(intent.creditMinor)}) sí se aplicó; solo falta el efectivo (${formatMoney(intent.cashMinor)}). Reintenta el cobro en efectivo. ${message}`);
+        const method = intent.method === 'transfer' ? 'la transferencia' : 'el efectivo';
+        setError(`El saldo a favor (${formatMoney(intent.creditMinor)}) sí se aplicó; falta registrar ${method} (${formatMoney(intent.tenderMinor)}). Reintenta la misma solicitud. ${message}`);
       } else if (isObject(reason) && reason.kind === 'network') {
         setPendingRentalIntent(intent);
         setError('No se pudo confirmar si el servidor registró el abono. Conservamos la misma solicitud; reintentala para consultar el resultado sin duplicar el cobro.');
@@ -429,7 +464,7 @@ export function LiveMembershipCheckout({
     if (pendingRentalIntent) { void sendRentalPayment(pendingRentalIntent); return; }
     if (selectedRental) {
       if (!registerId || !shift || debtAmountInvalid || submittingRef.current) return;
-      void sendRentalPayment({ registerId, rentalId: selectedRental.rental_id, creditMinor: 0, cashMinor: parsedDebtMinor, creditDone: false });
+      void sendRentalPayment({ registerId, rentalId: selectedRental.rental_id, creditMinor: 0, tenderMinor: parsedDebtMinor, method: 'cash', creditDone: false });
       return;
     }
     if (!selectedMember || !registerId || !shift || !selectedDebt || debtAmountInvalid || submittingRef.current) return;
@@ -447,6 +482,7 @@ export function LiveMembershipCheckout({
     setSubmitting(true);
     setError('');
     try {
+      intent.rosterMarker ??= await markMemberRosterUncertain(intent.body.member_id).catch(() => undefined);
       const response = intent.method === 'cash'
         ? await (apiRequest
             ? submitMembershipCashSale(intent.registerId, intent.body as MembershipSaleRequest, intent.idempotencyKey, apiRequest)
@@ -455,6 +491,18 @@ export function LiveMembershipCheckout({
             ? submitMembershipTransferSale(intent.registerId, intent.body as MembershipTransferSaleRequest, intent.idempotencyKey, apiRequest)
             : submitMembershipTransferSale(intent.registerId, intent.body as MembershipTransferSaleRequest, intent.idempotencyKey));
       setUnknownIntent(null);
+      try {
+        const refreshed = await refreshLocalRoster();
+        if (refreshed) {
+          if (intent.rosterMarker) {
+            await clearMemberRosterUncertain(intent.body.member_id, intent.rosterMarker).catch(() => setCreditWarning(LOCAL_ROSTER_REFRESH_FAILED));
+          }
+        } else {
+          setCreditWarning(LOCAL_ROSTER_REFRESH_FAILED);
+        }
+      } catch {
+        setCreditWarning(LOCAL_ROSTER_REFRESH_FAILED);
+      }
       await depositChange(intent.registerId, intent.body.member_id, intent.changeToCreditMinor);
       void loadMemberCredit(selectedMemberId);
       setResult({
@@ -470,6 +518,7 @@ export function LiveMembershipCheckout({
         setUnknownIntent(intent);
         setError('No se pudo confirmar si el servidor registró la venta. Conservamos la misma solicitud; reintentala para consultar el resultado sin crear otra intención.');
       } else {
+        if (intent.rosterMarker) await clearMemberRosterUncertain(intent.body.member_id, intent.rosterMarker).catch(() => {});
         setUnknownIntent(null);
         setError(reason instanceof Error ? reason.message : 'No se pudo registrar la venta.');
       }
@@ -480,7 +529,12 @@ export function LiveMembershipCheckout({
   }
 
   function submit(method: PaymentMethod, overrideCashAmountMinor?: number, creditMinor = 0, changeToCreditMinor = 0) {
-    if (!selectedMember || !version || !registerId || !shift || amountInvalid || submittingRef.current) return;
+    if (method !== 'cash' && !shift && overtimeSourceShiftId) {
+      setError('En overtime solo están permitidos los cobros de membresía en efectivo.');
+      return;
+    }
+    const methodShiftReady = method === 'cash' ? canSubmitCashSale : Boolean(shift);
+    if (!selectedMember || !version || !registerId || !methodShiftReady || amountInvalid || submittingRef.current) return;
     let finalAmountMinor = overrideCashAmountMinor !== undefined ? overrideCashAmountMinor : amountMinor;
     if (price !== null && finalAmountMinor !== undefined) {
       // Cash only covers what credit leaves (tender above it is change); the backend rejects a cash part of zero or above that.
@@ -497,7 +551,11 @@ export function LiveMembershipCheckout({
       ...(creditMinor > 0 ? { credit_minor: creditMinor } : {}),
     };
     const body: MembershipSaleRequest | MembershipTransferSaleRequest = method === 'cash'
-      ? { ...common, ...(finalAmountMinor !== undefined ? { cash_amount_minor: finalAmountMinor } : {}) }
+      ? {
+          ...common,
+          ...(!shift && overtimeSourceShiftId ? { source_shift_id: overtimeSourceShiftId } : {}),
+          ...(finalAmountMinor !== undefined ? { cash_amount_minor: finalAmountMinor } : {}),
+        }
       : common;
     void send({ method, registerId, body, idempotencyKey: crypto.randomUUID(), changeToCreditMinor });
   }
@@ -505,9 +563,23 @@ export function LiveMembershipCheckout({
   const paymentStatus = result?.payment.status;
   const paymentConfirmed = paymentStatus === 'confirmed';
 
-  // Filtered members for search
-  const filteredMembers = membersList.filter(m =>
-    !memberQuery || m.name.toLowerCase().includes(memberQuery.trim().toLowerCase())
+  // One shared assign field for both sale and debt modes.
+  const memberTerm = memberQuery.trim().toLocaleLowerCase('es-MX');
+  const memberResults = memberTerm
+    ? membersDirectory.filter(item => item.full_name.toLocaleLowerCase('es-MX').includes(memberTerm))
+    : membersDirectory;
+  const memberField = (
+    <MemberAssignmentField
+      member={selectedMember ? { id: selectedMember.id, full_name: selectedMember.name, phone: '' } : null}
+      query={memberQuery}
+      results={memberResults}
+      locked={submitting}
+      label="Buscar socio"
+      placeholder="Buscar socio por nombre..."
+      onQueryChange={setMemberQuery}
+      onSelect={option => setSelectedMember({ id: option.id, name: option.full_name })}
+      onClear={() => { setSelectedMember(null); setMemberQuery(''); setSelectedDebtOrderId(''); setOpenDebts([]); }}
+    />
   );
 
   // AnimatedList entries for plans
@@ -572,7 +644,9 @@ export function LiveMembershipCheckout({
           </div>
           <h3 id="checkout-title" style={{ margin: '8px 0', fontSize: '20px' }}>Abono registrado</h3>
           <p role="status">
-            {receipt.creditMinor > 0
+            {receipt.pendingTransferMinor !== undefined
+              ? `Transferencia de ${formatMoney(receipt.pendingTransferMinor)} pendiente de revisión.${receipt.creditMinor > 0 ? ` Se aplicaron ${formatMoney(receipt.creditMinor)} de saldo a favor.` : ''}`
+              : receipt.creditMinor > 0
               ? `Abono confirmado por ${formatMoney(receipt.amountMinor)}, de los cuales ${formatMoney(receipt.creditMinor)} con saldo a favor.`
               : `Abono en efectivo confirmado por ${formatMoney(receipt.amountMinor)}.`}
           </p>
@@ -667,8 +741,8 @@ export function LiveMembershipCheckout({
               variant={operation === 'debt_payment' ? 'primary' : 'secondary'}
               className="button-sm"
               onClick={() => { setOperation('debt_payment'); setError(''); }}
-              disabled={submitting || Boolean(unknownIntent) || Boolean(unknownDebtIntent) || Boolean(pendingRentalIntent) || (Boolean(selectedMember) && !debtsLoading && debtEntries.length === 0)}
-              title={Boolean(selectedMember) && !debtsLoading && debtEntries.length === 0 ? 'El socio no tiene adeudos pendientes' : undefined}
+              disabled={submitting || Boolean(unknownIntent) || Boolean(unknownDebtIntent) || Boolean(pendingRentalIntent) || Boolean(!shift && overtimeSourceShiftId) || (Boolean(selectedMember) && !debtsLoading && debtEntries.length === 0)}
+              title={!shift && overtimeSourceShiftId ? 'Los abonos a adeudos requieren un turno abierto' : Boolean(selectedMember) && !debtsLoading && debtEntries.length === 0 ? 'El socio no tiene adeudos pendientes' : undefined}
             >
               Liquidar adeudo
             </Button>
@@ -692,77 +766,7 @@ export function LiveMembershipCheckout({
                 <span style={{ fontSize: '12px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.4px', color: 'var(--color-ink)', display: 'block', marginBottom: '8px' }}>
                   1. Socio beneficiario
                 </span>
-                {selectedMember ? (
-                  <div className="membership-member-badge">
-                    <div className="membership-member-avatar">{getInitials(selectedMember.name)}</div>
-                    <div style={{ flex: 1 }}>
-                      <strong>{selectedMember.name}</strong>
-                      <span className="muted" style={{ display: 'block', fontSize: '12px' }}>Socio activo en sistema</span>
-                    </div>
-                    <Button
-                      variant="secondary"
-                      className="button-sm"
-                      type="button"
-                      onClick={() => {
-                        setSelectedMember(null);
-                        setSelectedDebtOrderId('');
-                        setOpenDebts([]);
-                      }}
-                    >
-                      Cambiar socio
-                    </Button>
-                  </div>
-                ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                    <input
-                      type="text"
-                      placeholder="Buscar socio por nombre..."
-                      value={memberQuery}
-                      onChange={e => setMemberQuery(e.target.value)}
-                      style={{
-                        width: '100%',
-                        padding: '10px 12px',
-                        borderRadius: '10px',
-                        border: '1px solid var(--color-divider)',
-                        background: 'var(--color-surface)',
-                        color: 'var(--color-ink)',
-                        fontSize: '14px',
-                        boxSizing: 'border-box',
-                      }}
-                    />
-                    <div style={{ maxHeight: '150px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '4px', border: '1px solid var(--color-divider)', borderRadius: '10px', padding: '6px', background: 'var(--color-surface)' }}>
-                      {filteredMembers.map(m => (
-                        <button
-                          key={m.id}
-                          type="button"
-                          onClick={() => { setSelectedMember(m); setMemberQuery(''); }}
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            padding: '8px 10px',
-                            borderRadius: '6px',
-                            border: 'none',
-                            background: 'transparent',
-                            textAlign: 'left',
-                            cursor: 'pointer',
-                            transition: 'background 100ms ease',
-                          }}
-                          onMouseEnter={e => { e.currentTarget.style.background = 'var(--color-canvas)'; }}
-                          onMouseLeave={e => { e.currentTarget.style.background = 'transparent'; }}
-                        >
-                          <span style={{ fontWeight: 600, fontSize: '13px', color: 'var(--color-ink)' }}>{m.name}</span>
-                          <span className="muted" style={{ fontSize: '11px' }}>{m.id.slice(0, 8)}…</span>
-                        </button>
-                      ))}
-                      {filteredMembers.length === 0 && (
-                        <p className="muted" style={{ fontSize: '12px', padding: '6px 8px', margin: 0 }}>
-                          {loadingMembers ? 'Cargando socios…' : 'No hay socios que coincidan.'}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                )}
+                {memberField}
               </div>
 
               {/* 2. Adeudo pendiente */}
@@ -814,9 +818,23 @@ export function LiveMembershipCheckout({
                 )}
               </div>
 
+              {hasDebtTarget && (
+                <div className="flow">
+                  <label htmlFor="checkout-debt-amount">Monto a abonar (MXN)</label>
+                  <input
+                    id="checkout-debt-amount"
+                    type="number"
+                    min="0.01"
+                    step="0.01"
+                    value={debtAmountMajor}
+                    onChange={e => setDebtAmountMajor(e.target.value)}
+                    disabled={Boolean(unknownDebtIntent) || Boolean(pendingRentalIntent) || submitting}
+                  />
+                </div>
+              )}
               {hasDebtTarget && owedMinor !== null && debtAmountMajor.trim() !== '' && debtAmountInvalid && (
                 <p role="alert" style={{ marginTop: '6px', color: 'var(--color-danger, #b91c1c)', fontSize: '13px' }}>
-                  El abono en efectivo debe ser mayor a cero y no superar el saldo pendiente ({formatMoney(owedMinor)}).
+                  El abono debe ser mayor a cero y no superar el saldo pendiente ({formatMoney(owedMinor)}).
                 </p>
               )}
 
@@ -828,10 +846,13 @@ export function LiveMembershipCheckout({
               <CurrentPurchaseCard
                 className="current-purchase-card--modal"
                 title="Cobro de adeudo"
+                hasOpenShift={openShiftFlag}
                 step1Title="Adeudo"
                 step2Title="Cobro"
                 totalMinor={owedMinor !== null ? (parsedDebtMinor > 0 && !debtAmountInvalid ? parsedDebtMinor : owedMinor) : 0}
                 allowCredit
+                allowMixed={false}
+                disabledMethods={selectedRental ? ['card'] : ['card', 'transfer']}
                 assignedMember={selectedMember ? { id: selectedMember.id, name: selectedMember.name, creditMinor: memberCreditMinor } : null}
                 step1ActionDisabled={!selectedMember || !hasDebtTarget || !registerId || !shift || debtAmountInvalid || debtsLoading || shiftLoading || submitting}
                 step1ActionLabel={
@@ -841,7 +862,7 @@ export function LiveMembershipCheckout({
                     ? 'Selecciona un adeudo'
                     : `Proceder al cobro · ${formatMoney(parsedDebtMinor > 0 && !debtAmountInvalid ? parsedDebtMinor : owedMinor)} MXN →`
                 }
-                confirmActionLabel="Registrar abono en efectivo"
+                confirmActionLabel="Registrar abono"
                 statusMessage={error}
                 statusType={error ? 'error' : 'success'}
                 onConfirmPayment={breakdown => {
@@ -853,8 +874,17 @@ export function LiveMembershipCheckout({
                     void sendRentalPayment(pendingRentalIntent);
                     return;
                   }
+                  if (breakdown.mode !== 'single') return;
+                  if (breakdown.method === 'transfer' && selectedRental && !debtAmountInvalid && parsedDebtMinor > credit) {
+                    void sendRentalPayment({
+                      registerId, rentalId: selectedRental.rental_id, creditMinor: credit,
+                      tenderMinor: parsedDebtMinor - credit, method: 'transfer', creditDone: false,
+                    });
+                    return;
+                  }
+                  if (breakdown.method !== 'cash') return;
                   if (selectedRental && paid > 0 && paid <= selectedRental.outstanding_minor) {
-                    void sendRentalPayment({ registerId, rentalId: selectedRental.rental_id, creditMinor: credit, cashMinor: paid - credit, creditDone: false });
+                    void sendRentalPayment({ registerId, rentalId: selectedRental.rental_id, creditMinor: credit, tenderMinor: paid - credit, method: 'cash', creditDone: false });
                     return;
                   }
                   if (paid > 0 && selectedDebt && paid <= selectedDebt.remaining_balance_minor) {
@@ -914,16 +944,6 @@ export function LiveMembershipCheckout({
 
             {/* Visually-hidden accessible elements for headless/form contracts and tests */}
             <div style={{ position: 'absolute', width: '1px', height: '1px', padding: 0, margin: '-1px', overflow: 'hidden', clip: 'rect(0, 0, 0, 0)', whiteSpace: 'nowrap', border: 0 }}>
-              <label htmlFor="checkout-debt-amount">Monto a abonar (MXN)</label>
-              <input
-                id="checkout-debt-amount"
-                type="number"
-                min="0.01"
-                step="0.01"
-                value={debtAmountMajor}
-                onChange={e => setDebtAmountMajor(e.target.value)}
-                disabled={Boolean(unknownDebtIntent) || Boolean(pendingRentalIntent) || submitting || !hasDebtTarget}
-              />
               <button
                 type="button"
                 onClick={submitDebtPayment}
@@ -944,73 +964,7 @@ export function LiveMembershipCheckout({
                   <span style={{ fontSize: '12px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.4px', color: 'var(--color-ink)', display: 'block', marginBottom: '8px' }}>
                     1. Socio beneficiario
                   </span>
-                  {selectedMember ? (
-                    <div className="membership-member-badge">
-                      <div className="membership-member-avatar">{getInitials(selectedMember.name)}</div>
-                      <div style={{ flex: 1 }}>
-                        <strong>{selectedMember.name}</strong>
-                        <span className="muted" style={{ display: 'block', fontSize: '12px' }}>ID: {selectedMember.id}</span>
-                      </div>
-                      <Button
-                        variant="secondary"
-                        className="button-sm"
-                        type="button"
-                        onClick={() => setSelectedMember(null)}
-                      >
-                        Cambiar socio
-                      </Button>
-                    </div>
-                  ) : (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                      <input
-                        type="text"
-                        placeholder="Buscar socio por nombre..."
-                        value={memberQuery}
-                        onChange={e => setMemberQuery(e.target.value)}
-                        style={{
-                          width: '100%',
-                          padding: '10px 12px',
-                          borderRadius: '10px',
-                          border: '1px solid var(--color-divider)',
-                          background: 'var(--color-surface)',
-                          color: 'var(--color-ink)',
-                          fontSize: '14px',
-                          boxSizing: 'border-box',
-                        }}
-                      />
-                      <div style={{ maxHeight: '150px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '4px', border: '1px solid var(--color-divider)', borderRadius: '10px', padding: '6px', background: 'var(--color-surface)' }}>
-                        {filteredMembers.map(m => (
-                          <button
-                            key={m.id}
-                            type="button"
-                            onClick={() => { setSelectedMember(m); setMemberQuery(''); }}
-                            style={{
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'space-between',
-                              padding: '8px 10px',
-                              borderRadius: '6px',
-                              border: 'none',
-                              background: 'transparent',
-                              textAlign: 'left',
-                              cursor: 'pointer',
-                              transition: 'background 100ms ease',
-                            }}
-                            onMouseEnter={e => { e.currentTarget.style.background = 'var(--color-canvas)'; }}
-                            onMouseLeave={e => { e.currentTarget.style.background = 'transparent'; }}
-                          >
-                            <span style={{ fontWeight: 600, fontSize: '13px', color: 'var(--color-ink)' }}>{m.name}</span>
-                            <span className="muted" style={{ fontSize: '11px' }}>{m.id.slice(0, 8)}…</span>
-                          </button>
-                        ))}
-                        {filteredMembers.length === 0 && (
-                          <p className="muted" style={{ fontSize: '12px', padding: '6px 8px', margin: 0 }}>
-                            {loadingMembers ? 'Cargando socios…' : 'No hay socios que coincidan.'}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                  )}
+                  {memberField}
                 </div>
 
                 {/* 2. Plan de membresía with AnimatedList */}
@@ -1049,17 +1003,20 @@ export function LiveMembershipCheckout({
                 {error && <Notice tone="error">{error}</Notice>}
               </div>
 
-              {/* Right Column: CurrentPurchaseCard from Reception Demo */}
+              {/* Right Column: CurrentPurchaseCard */}
               <div className="guantes-sidebar-column">
                 <CurrentPurchaseCard
                   className="current-purchase-card--modal"
                   title="Venta de membresía"
+                  hasOpenShift={openShiftFlag}
+                  disabledMethods={!shift && overtimeSourceShiftId ? ['card', 'transfer'] : ['card']}
+                  allowMixed={false}
                   step1Title="Membresía"
                   step2Title="Cobro"
                   totalMinor={price ?? 0}
                   allowCredit
                   assignedMember={selectedMember ? { id: selectedMember.id, name: selectedMember.name, creditMinor: memberCreditMinor } : null}
-                  step1ActionDisabled={!selectedMember || !version || !registerId || !shift || amountInvalid || submitting}
+                  step1ActionDisabled={!selectedMember || !version || !registerId || !canSubmitCashSale || amountInvalid || submitting}
                   step1ActionLabel={
                     !selectedMember
                       ? 'Selecciona un socio beneficiario'
@@ -1073,10 +1030,11 @@ export function LiveMembershipCheckout({
                   statusMessage={error}
                   statusType={error ? 'error' : 'success'}
                   onConfirmPayment={breakdown => {
+                    if (breakdown.mode !== 'single') return;
                     const credit = breakdown.creditAppliedMinor ?? 0;
                     if (breakdown.method === 'transfer') {
                       submit('transfer', undefined, credit);
-                    } else {
+                    } else if (breakdown.method === 'cash') {
                       submit('cash', breakdown.tenderedMinor, credit, breakdown.changeToCreditMinor ?? 0);
                     }
                   }}
@@ -1140,6 +1098,9 @@ export function LiveMembershipCheckout({
               {registerId && !shiftLoading && shift && (
                 <span>Turno abierto confirmado: {shift.id}</span>
               )}
+              {registerId && !shiftLoading && !shift && overtimeSourceShiftId && (
+                <span>Venta en overtime · turno anterior: {overtimeSourceShiftId}</span>
+              )}
               {registers.length === 0 && !loading && (
                 <p role="alert">No hay cajas con turno abierto.</p>
               )}
@@ -1168,7 +1129,7 @@ export function LiveMembershipCheckout({
                   <button
                     type="button"
                     onClick={() => submit('cash')}
-                    disabled={loading || submitting || !version || !shift || amountInvalid}
+                    disabled={loading || submitting || !version || !canSubmitCashSale || amountInvalid}
                   >
                     Cobrar en efectivo
                   </button>

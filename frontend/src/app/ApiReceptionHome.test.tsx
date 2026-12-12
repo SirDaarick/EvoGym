@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithQuery as render } from '@/test/renderWithQuery';
@@ -30,7 +30,7 @@ describe('live reception cash checkout', () => {
     expect(await screen.findByRole('button', { name: 'Seleccionar Bottle' }, { timeout: 5000 })).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Seleccionar Protein scoop' })).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Suplementos' }));
-    expect(await screen.findByText('~30 scoops disponibles', {}, { timeout: 5000 })).toBeVisible();
+    expect(await screen.findByText('30 scoops', {}, { timeout: 5000 })).toBeVisible();
     await userEvent.click(screen.getByRole('button', { name: 'Seleccionar Protein scoop' }));
     await userEvent.click(screen.getByRole('button', { name: 'Revisar cobro' }));
     await userEvent.click(screen.getByRole('radio', { name: method === 'cash' ? 'Efectivo' : 'Tarjeta' }));
@@ -93,7 +93,7 @@ describe('live reception cash checkout', () => {
     expect(sessionStorage.getItem('evogym:product-sale:actor')).toBeNull();
   }, 15000);
 
-  it('distinguishes same-named registers by branch', async () => {
+  it('distinguishes same-named registers by branch in the header selector', async () => {
     const request = vi.fn(async (path: string) => {
       if (path === '/api/v1/registers/product-sale-intent') return new Response('null');
       if (path.endsWith('/product-sale-intent')) return new Response('{}');
@@ -105,11 +105,138 @@ describe('live reception cash checkout', () => {
       if (path.startsWith('/api/v1/inventory/branches/')) return new Response(JSON.stringify({ items: [], total: 0 }));
       throw new Error(path);
     });
-    render(<ApiReceptionHome request={request} actorId="actor" />);
-    expect(await screen.findByRole('option', { name: 'Norte · Caja · front' })).toBeVisible();
-    expect(screen.getByRole('option', { name: 'Sur · Caja · front' })).toBeVisible();
-    expect(screen.getByLabelText('Caja')).toHaveValue('');
+    render(<><div id="reception-register-slot" /><ApiReceptionHome request={request} actorId="actor" /></>);
+    const slot = document.getElementById('reception-register-slot')!;
+    expect(await within(slot).findByRole('option', { name: 'Norte · Caja · front' })).toBeVisible();
+    expect(within(slot).getByRole('option', { name: 'Sur · Caja · front' })).toBeVisible();
+    expect(within(slot).getByLabelText('Caja')).toHaveValue('');
   });
+
+  it('hides the register selector and auto-selects when only one register exists', async () => {
+    const request = vi.fn(async (path: string) => {
+      if (path === '/api/v1/registers/product-sale-intent') return new Response('null');
+      if (path.endsWith('/product-sale-intent')) return new Response('{}');
+      if (path === '/api/v1/registers') return new Response(JSON.stringify([{ id: 'register', branch_id: 'branch', code: 'front', name: 'Front', status: 'active', has_open_shift: true }]));
+      if (path === '/api/v1/inventory/branches') return new Response(JSON.stringify([{ id: 'branch', name: 'Central' }]));
+      if (path.startsWith('/api/v1/inventory/branches/')) return new Response(JSON.stringify({ items: [{ product_id: 'product', name: 'Water', price_minor: 500, quantity: 5, initialized: true, is_active: true }], total: 1 }));
+      throw new Error(path);
+    });
+    render(<><div id="reception-register-slot" /><ApiReceptionHome request={request} actorId="actor" /></>);
+    expect(await screen.findByRole('button', { name: 'Seleccionar Water' }, { timeout: 5000 })).toBeVisible();
+    expect(screen.queryByLabelText('Caja')).not.toBeInTheDocument();
+  });
+
+  it('resets the cart when the header register changes', async () => {
+    const request = vi.fn(async (path: string) => {
+      if (path === '/api/v1/registers/product-sale-intent') return new Response('null');
+      if (path.endsWith('/product-sale-intent')) return new Response('{}');
+      if (path === '/api/v1/registers') return new Response(JSON.stringify([
+        { id: 'a', branch_id: 'a', code: 'front', name: 'Caja', status: 'active', has_open_shift: true },
+        { id: 'b', branch_id: 'b', code: 'front', name: 'Caja', status: 'active', has_open_shift: true },
+      ]));
+      if (path === '/api/v1/inventory/branches') return new Response(JSON.stringify([{ id: 'a', name: 'Norte' }, { id: 'b', name: 'Sur' }]));
+      if (path.startsWith('/api/v1/inventory/branches/')) return new Response(JSON.stringify({ items: [{ product_id: 'product', name: 'Water', price_minor: 500, quantity: 5, initialized: true, is_active: true }], total: 1 }));
+      throw new Error(path);
+    });
+    render(<><div id="reception-register-slot" /><ApiReceptionHome request={request} actorId="actor" /></>);
+    const slot = document.getElementById('reception-register-slot')!;
+    await userEvent.selectOptions(await within(slot).findByLabelText('Caja'), 'a');
+    await userEvent.click(await screen.findByRole('button', { name: 'Seleccionar Water' }, { timeout: 5000 }));
+    expect(screen.queryByText('Sin productos seleccionados.')).not.toBeInTheDocument();
+    await userEvent.selectOptions(within(slot).getByLabelText('Caja'), 'b');
+    expect(await screen.findByText('Sin productos seleccionados.')).toBeVisible();
+  });
+
+  it('adjusts the current purchase with the square product controls and stock bounds', async () => {
+    const request = vi.fn(async (path: string) => {
+      if (path === '/api/v1/registers/product-sale-intent') return new Response('null');
+      if (path.endsWith('/product-sale-intent')) return new Response('{}');
+      if (path === '/api/v1/registers') return new Response(JSON.stringify([{ id: 'register', branch_id: 'branch', code: 'front', name: 'Front', status: 'active', has_open_shift: true }]));
+      if (path === '/api/v1/inventory/branches') return new Response(JSON.stringify([{ id: 'branch', name: 'Central' }]));
+      if (path.startsWith('/api/v1/inventory/branches/')) return new Response(JSON.stringify({ items: [{ product_id: 'product', name: 'Water', price_minor: 500, quantity: 5, initialized: true, is_active: true }], total: 1 }));
+      throw new Error(path);
+    });
+    render(<ApiReceptionHome request={request} actorId="actor" />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Seleccionar Water' }, { timeout: 5000 }));
+    const cart = document.querySelector('.cart-lines') as HTMLElement;
+    expect(within(cart).getByLabelText('Cantidad de Water en carrito')).toHaveTextContent('1');
+    const row = cart.querySelector('.cart-line-row') as HTMLElement;
+    const info = row.querySelector('.cart-line-info') as HTMLElement;
+    const total = row.querySelector('.cart-line-total') as HTMLElement;
+    const controls = within(row).getByLabelText('Cantidad de Water en carrito').closest('.quantity-controls') as HTMLElement;
+    expect(row.lastElementChild).toBe(controls);
+    expect(info.compareDocumentPosition(controls) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(total).toHaveTextContent('$5.00');
+    await userEvent.click(within(cart).getByRole('button', { name: 'Aumentar Water en carrito' }));
+    expect(within(cart).getByLabelText('Cantidad de Water en carrito')).toHaveTextContent('2');
+    for (let index = 0; index < 10; index += 1) await userEvent.click(within(cart).getByRole('button', { name: 'Aumentar Water en carrito' }));
+    expect(within(cart).getByLabelText('Cantidad de Water en carrito')).toHaveTextContent('5');
+    await userEvent.click(within(cart).getByRole('button', { name: 'Disminuir Water en carrito' }));
+    expect(within(cart).getByLabelText('Cantidad de Water en carrito')).toHaveTextContent('4');
+    await userEvent.click(within(cart).getByRole('button', { name: 'Quitar Water en carrito' }));
+    expect(screen.getByText('Sin productos seleccionados.')).toBeVisible();
+  });
+
+  it('searches members in an animated list and clears the assignment inline', async () => {
+    const request = vi.fn(async (path: string) => {
+      if (path === '/api/v1/registers/product-sale-intent') return new Response('null');
+      if (path.endsWith('/product-sale-intent')) return new Response('{}');
+      if (path === '/api/v1/registers') return new Response(JSON.stringify([{ id: 'register', branch_id: 'branch', code: 'front', name: 'Front', status: 'active', has_open_shift: true }]));
+      if (path === '/api/v1/inventory/branches') return new Response(JSON.stringify([{ id: 'branch', name: 'Central' }]));
+      if (path.startsWith('/api/v1/inventory/branches/')) return new Response(JSON.stringify({ items: [{ product_id: 'product', name: 'Water', price_minor: 500, quantity: 5, initialized: true, is_active: true }], total: 1 }));
+      if (path.startsWith('/api/v1/members?')) return new Response(JSON.stringify({ items: [{ id: 'm-1', full_name: 'John Doe', phone: '555' }], total: 1, page: 1, limit: 20, pages: 1 }));
+      throw new Error(path);
+    });
+    render(<ApiReceptionHome request={request} actorId="actor" />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Seleccionar Water' }, { timeout: 5000 }));
+    await userEvent.type(screen.getByRole('combobox', { name: 'Asignar socio' }), 'John');
+    expect(await screen.findByRole('listbox', { name: 'Resultados de socios' }, { timeout: 5000 })).toBeVisible();
+    await userEvent.keyboard('{ArrowDown}{Enter}');
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Asignar socio')).toHaveValue('John Doe');
+    const clear = screen.getByRole('button', { name: 'Desasignar socio' });
+    expect(clear).toHaveTextContent('×');
+    await userEvent.click(clear);
+    expect(screen.getByLabelText('Asignar socio')).toHaveValue('');
+  });
+
+
+
+  it('records actual cash and a pending transfer separately for an assigned member', async () => {
+    const request = vi.fn(async (path: string, init?: RequestInit) => {
+      if (path === '/api/v1/registers/product-sale-intent') return Response.json(null);
+      if (path.endsWith('/product-sale-intent')) return Response.json({});
+      if (path === '/api/v1/registers') return Response.json([{ id: 'register', branch_id: 'branch', code: 'front', name: 'Front', status: 'active', has_open_shift: true }]);
+      if (path === '/api/v1/inventory/branches') return Response.json([{ id: 'branch', name: 'Central' }]);
+      if (path.startsWith('/api/v1/inventory/branches/')) return Response.json({ items: [{ product_id: 'product', name: 'Water', price_minor: 500, quantity: 5, initialized: true, is_active: true }], total: 1 });
+      if (path.startsWith('/api/v1/members?')) return Response.json({ items: [{ id: 'm-1', full_name: 'John Doe', phone: '555' }], total: 1, page: 1, limit: 20, pages: 1 });
+      if (path.endsWith('/product-sales/resolve')) return Response.json({ status: 'completed', order_id: 'order', total_minor: 500 });
+      if (path.endsWith('/product-sales') && init?.method === 'POST') {
+        const transfer = { amount_minor: 300, method: 'transfer', status: 'pending' };
+        return Response.json({ order: { id: 'order', total_minor: 500 }, items: [], payment: transfer,
+          payments: [transfer, { amount_minor: 200, method: 'cash', status: 'confirmed' }] }, { status: 201 });
+      }
+      throw new Error(path);
+    });
+    render(<ApiReceptionHome request={request} actorId="actor" />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Seleccionar Water' }));
+    await userEvent.type(screen.getByRole('combobox', { name: 'Asignar socio' }), 'John');
+    await userEvent.click(await screen.findByRole('option', { name: /John Doe/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Revisar cobro' }));
+    await userEvent.click(screen.getByRole('radio', { name: 'Transferencia' }));
+    await userEvent.type(screen.getByLabelText('Monto de la transferencia (MXN)'), '3');
+    await userEvent.type(screen.getByLabelText('Efectivo recibido (MXN)'), '2');
+    await userEvent.type(screen.getByLabelText('Referencia bancaria (opcional)'), 'SPEI-42');
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar compra pendiente' }));
+    await waitFor(() => expect(request.mock.calls.some(([path, init]) =>
+      path.endsWith('/product-sales') && init?.method === 'POST')).toBe(true));
+    const posted = request.mock.calls.find(([path, init]) => path.endsWith('/product-sales') && init?.method === 'POST');
+    expect(JSON.parse(String(posted?.[1]?.body))).toEqual({
+      member_id: 'm-1', items: [{ product_id: 'product', quantity: 1 }], expected_total_minor: 500,
+      cash_amount_minor: 200, transfer_amount_minor: 300, transfer_reference: 'SPEI-42',
+    });
+    expect(await screen.findByText(/Transferencia de \$3\.00 pendiente de revisión/)).toBeVisible();
+  }, 15000);
 
   it.each([403, 409])('unlocks a first-attempt %s rejection so the cart can be corrected', async status => {
     const request = vi.fn(async (path: string) => {
@@ -339,13 +466,13 @@ describe('live reception cash checkout', () => {
     const itemRadio = await screen.findByRole('radio', { name: /Seleccionar Water/ });
     await userEvent.click(itemRadio);
 
-    await userEvent.click(screen.getByRole('button', { name: 'Siguiente →' }));
+    await userEvent.click(screen.getByRole('button', { name: /^Continuar · \$5\.00 MXN/ }));
 
     const reasonInput = screen.getByPlaceholderText(/Ej. Producto dañado/);
     await userEvent.type(reasonInput, 'Defective product');
 
     const initialFetchCount = inventoryFetchedCount;
-    await userEvent.click(screen.getByRole('button', { name: 'Confirmar devolución' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Confirmar devolución · $5.00 MXN' }));
 
     expect(await screen.findByText(/Devolución registrada por \$5\.00 MXN/)).toBeVisible();
     expect(inventoryFetchedCount).toBeGreaterThan(initialFetchCount);
@@ -383,5 +510,138 @@ it('opens guantes and casilleros modals from operational shortcuts in live mode'
     await userEvent.click(casillerosBtn);
 
     expect(await screen.findByRole('heading', { name: 'Casilleros' })).toBeVisible();
+  });
+
+  it('registers product merma through 2-step catalog modal, syncs quantities, and surfaces API errors', async () => {
+    let inventoryFetchedCount = 0;
+    let wasteAttempts = 0;
+    const wasteRequests: Array<{ body: unknown; idempotencyKey: string | null }> = [];
+    let currentWaterStock = 5;
+
+    const request = vi.fn(async (path: string, init?: RequestInit) => {
+      if (path === '/api/v1/registers/product-sale-intent') return new Response('null');
+      if (path === '/api/v1/registers') {
+        return new Response(JSON.stringify([{ id: 'reg-1', branch_id: 'branch-1', code: 'front', name: 'Front', status: 'active', has_open_shift: true }]));
+      }
+      if (path === '/api/v1/inventory/branches') {
+        return new Response(JSON.stringify([{ id: 'branch-1', code: 'MAIN', name: 'Central' }]));
+      }
+      if (path.startsWith('/api/v1/inventory/branches/branch-1/stock')) {
+        inventoryFetchedCount += 1;
+        return new Response(JSON.stringify({
+          items: [
+            {
+              product_id: 'prod-1',
+              code: 'P001',
+              name: 'Water',
+              category: 'Bebidas',
+              price_minor: 1500,
+              cost_minor: 800,
+              is_active: true,
+              unit: 'piece',
+              initialized: true,
+              opening_quantity: currentWaterStock,
+              restocked_quantity: 0,
+              waste_quantity: 0,
+              quantity: currentWaterStock,
+              initialized_at: '2026-10-31T00:00:00Z',
+            },
+            {
+              product_id: 'prod-2',
+              code: 'P002',
+              name: 'Electrolyte',
+              category: 'Bebidas',
+              price_minor: 2500,
+              cost_minor: 1200,
+              is_active: true,
+              unit: 'piece',
+              initialized: true,
+              opening_quantity: 4,
+              restocked_quantity: 0,
+              waste_quantity: 0,
+              quantity: 4,
+              initialized_at: '2026-10-31T00:00:00Z',
+            },
+          ],
+          total: 2,
+        }));
+      }
+      if (path === '/api/v1/inventory/branches/branch-1/waste' && init?.method === 'POST') {
+        wasteAttempts += 1;
+        const headers = init.headers as Record<string, string> | undefined;
+        wasteRequests.push({
+          body: JSON.parse(String(init.body ?? '{}')),
+          idempotencyKey: headers?.['Idempotency-Key'] ?? headers?.['idempotency-key'] ?? null,
+        });
+        if (wasteAttempts === 1) {
+          return new Response(JSON.stringify({ detail: 'Stock insuficiente para Water.' }), { status: 409 });
+        }
+        currentWaterStock -= 1;
+        return new Response(JSON.stringify({
+          items: [
+            {
+              id: 'mov-waste-1',
+              branch_id: 'branch-1',
+              product_id: 'prod-1',
+              kind: 'waste',
+              quantity: 1,
+              reason: 'Botella aplastada en almacén',
+              recorded_by: 'actor',
+              idempotency_key: 'w:abc:0',
+              recorded_at: '2026-10-31T01:00:00Z',
+              on_hand_quantity: currentWaterStock,
+            },
+          ],
+        }), { status: 201 });
+      }
+      throw new Error(path);
+    });
+
+    render(<ApiReceptionHome request={request} actorId="actor" />);
+
+    const mermaBtn = await screen.findByRole('button', { name: 'Merma' });
+    await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Seleccionar Water' })).toBeEnabled());
+    expect(mermaBtn).toBeDisabled();
+    expect(screen.queryByText('Para registrar merma, selecciona primero los productos en el catálogo.')).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Seleccionar Water' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Seleccionar Water' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Seleccionar Electrolyte' }));
+    expect(mermaBtn).toBeEnabled();
+
+    await userEvent.click(mermaBtn);
+    expect(await screen.findByText(/Paso 1 de 2/)).toBeVisible();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Disminuir merma de Water' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Quitar Electrolyte de merma' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Continuar' }));
+
+    expect(await screen.findByText(/Paso 2 de 2/)).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: 'Confirmar merma' }));
+    expect(screen.getByText('Escribe el motivo u observaciones de la merma.')).toBeVisible();
+    expect(wasteAttempts).toBe(0);
+
+    await userEvent.type(screen.getByLabelText('Motivo u observaciones *'), 'Botella aplastada en almacén');
+    await userEvent.click(screen.getByRole('button', { name: 'Confirmar merma' }));
+
+    expect(await screen.findByText('Stock insuficiente para Water.')).toBeVisible();
+    expect(screen.getByRole('dialog')).toBeVisible();
+
+    const fetchCountBeforeConfirm = inventoryFetchedCount;
+    await userEvent.click(screen.getByRole('button', { name: 'Confirmar merma' }));
+
+    expect(await screen.findByText('Merma registrada: 1 unidad(es) descontada(s) del inventario.')).toBeVisible();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await vi.waitFor(() => expect(inventoryFetchedCount).toBeGreaterThan(fetchCountBeforeConfirm));
+
+    expect(wasteRequests[1].idempotencyKey).toBeTruthy();
+    expect(wasteRequests[1].idempotencyKey).not.toBe(wasteRequests[0].idempotencyKey);
+    expect(wasteRequests[1].body).toEqual({
+      items: [{ product_id: 'prod-1', quantity: 1 }],
+      reason: 'Botella aplastada en almacén',
+    });
+
+    expect(within(document.querySelector('.cart-lines') as HTMLElement).getByLabelText('Cantidad de Water en carrito')).toHaveTextContent('1');
+    expect(within(document.querySelector('.cart-lines') as HTMLElement).getByLabelText('Cantidad de Electrolyte en carrito')).toHaveTextContent('1');
   });
 });

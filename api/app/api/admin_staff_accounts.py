@@ -8,7 +8,7 @@ from app.auth import staff_accounts as service
 from app.auth.schemas import (
     AdminBranchPage, AdminRosterProfilePage, ReceptionStationCreateRequest, ReceptionStationIssued,
     ReceptionStationPage, ResolveProductSaleIntentRequest, StaffAccountLinkRequest, StaffAccountLinkResult,
-    StaffAccountPage,
+    StaffAccountPage, StaffBranchesPage, StaffBranchesRequest,
 )
 
 router = APIRouter(prefix="/api/v1/admin/staff-accounts", tags=["admin staff accounts"])
@@ -29,6 +29,16 @@ def get_staff_product_sale_intent(staff_id: UUID, principal: AdminDep, *, factor
 @router.post("/{staff_id}/product-sale-intent/resolve")
 def resolve_staff_product_sale_intent(staff_id: UUID, body: ResolveProductSaleIntentRequest, principal: AdminDep, *, factory: SessionFactoryDep):
     return service.resolve_staff_product_sale_intent(factory, principal, staff_id, body)
+
+
+@router.get("/{staff_id}/branches", response_model=StaffBranchesPage)
+def get_staff_branches(staff_id: UUID, principal: AdminDep, *, factory: SessionFactoryDep):
+    return service.get_staff_branches(factory, principal, staff_id)
+
+
+@router.put("/{staff_id}/branches", response_model=StaffBranchesPage)
+def set_staff_branches(staff_id: UUID, payload: StaffBranchesRequest, principal: AdminDep, *, factory: SessionFactoryDep):
+    return service.set_staff_branches(factory, principal, staff_id, payload)
 
 
 @router.get("/reception-stations", response_model=ReceptionStationPage)

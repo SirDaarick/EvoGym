@@ -29,6 +29,20 @@ Authenticated member-service staff and administrators can read `GET /api/v1/memb
 - Cash membership sales use `POST /api/v1/registers/{register_id}/membership-sales`. After a cut, a sale may cite the latest closed `source_shift_id`; its seller and source shift remain historical attribution, while proceeds go to the successor open shift or remain pending until it opens. The register lock serializes posting, opening, and closing.
 - Example: if an opening count of 1,000 already includes 200 pending overtime cash, expected cash remains 1,000 with no later drawer movements, not 1,200. This API slice handles membership cash sales only; it is not a general financial-history/reporting or discrepancy-attribution system.
 
+### Owner occupancy capacity
+
+Administrators can edit each branch's capacity from the owner's Attendance screen. `PUT /api/v1/owner/attendance/capacity` accepts `{"branch_id": "<branch-uuid>", "gym_capacity": 50}`; capacity must be a JSON integer from 1 to 100,000. Success returns the saved branch ID and capacity. Invalid bodies return 422; unauthorized callers or unavailable branches return 403. Attendance and Overview read the same saved value. Opening Attendance from Overview carries the displayed branch and date range; choosing an Attendance date preset changes the dates but keeps that branch. This setting only changes occupancy reporting; it never blocks check-ins.
+
+Overview also carries `branch_id`, `from`, and `to` into Finance collections and the alerts center. An inherited range scopes dated overview alerts and discrepancy reports. Pending collections, rental cancellations, purchase-cost alerts, and unresolved sync flags are not date-limited by this navigation; security alerts do not inherit the branch or date filter.
+
+`GET /api/v1/inventory/branches/{branch_id}/movements` returns the recorded `amount_minor` for sales and refund-linked movements, including refunds whose items were discarded. These amounts are unsigned; the Owner Inventory report subtracts refunds. An ordinary waste or unlinked movement has a null amount. The report flags missing historical amounts instead of estimating them from current catalog prices.
+
+`POST /api/v1/registers/{register_id}/product-returns` records an eligible product refund using the actual `payout_method`: `cash`, `card` or `transfer`. Cash refunds are limited to the recorded cash available in that register. Card and transfer payouts are recorded only after completing them outside the API; this endpoint does not move bank funds.
+
+Online product sale intent, checkout, and resolution accept `transfer_amount_minor` and optional `transfer_reference` for sales assigned to a member on an open shift. Send `cash_amount_minor` only for the cash collected; a transfer defaults cash to zero. The transfer appears separately as pending and only the remainder not covered by cash, credit, or the pending transfer becomes collectible debt at checkout.
+
+Apply migration `0068_branch_gym_capacity` before running this API version. Existing branches retain the previous default of 50 and their records are preserved. A downgrade drops the capacity setting, so save configured values before any explicitly authorized rollback; no production migration or rollback is performed automatically.
+
 Run the deterministic in-process suite from the repository root:
 
 ```powershell

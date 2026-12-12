@@ -67,6 +67,19 @@ describe('LiveMembershipCheckout rental debts', () => {
     expect(api.receivables.mock.calls[0].slice(1)).toEqual([member.id, register.branch_id]);
   });
 
+  it('registers only the stated rental transfer amount and keeps it pending', async () => {
+    api.repay.mockResolvedValueOnce({ ...repayResult('transfer', 10000, 25000), status: 'pending' });
+    await openRentalCheckout(0);
+    fireEvent.change(screen.getByLabelText('Monto a abonar (MXN)'), { target: { value: '100' } });
+    fireEvent.click(screen.getByRole('radio', { name: 'Transferencia' }));
+    confirmCard();
+
+    await waitFor(() => expect(api.repay).toHaveBeenCalledTimes(1));
+    expect(api.repay.mock.calls[0][2]).toEqual({ register_id: register.id, method: 'transfer', amount_minor: 10000 });
+    expect(await screen.findByRole('status')).toHaveTextContent('Transferencia de $100.00 pendiente de revisión');
+    expect(screen.queryByText(/Adeudo liquidado/)).not.toBeInTheDocument();
+  });
+
   it('pays a rental fully from saldo a favor with a single credit call', async () => {
     api.repay.mockResolvedValueOnce(repayResult('credit', 25000, 0));
     await openRentalCheckout(90000);

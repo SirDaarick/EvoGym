@@ -15,6 +15,7 @@ Este documento centraliza **todas las tareas pendientes, correcciones de segurid
 | **Fase 4** | Módulos Funcionales y Conexión de Pantallas | Medio-Alto (completitud operativa del gimnasio) | ✅ **Completado** |
 | **Fase 5** | Local-First y Modo Contingencia (Offline) | Alto (operación continua sin internet) | ✅ **Completado** |
 | **Fase 6** | Pruebas Integrales y Certificación de Producción | Alto (certificación final de release y resiliencia) | ✅ **Completado** |
+| **Fase 7** | Pendientes del Primer Despliegue (Hostinger VPS) | Alto (operación en producción) | 🟡 **En curso** |
 
 ---
 
@@ -213,6 +214,35 @@ Este documento centraliza **todas las tareas pendientes, correcciones de segurid
 
 - [x] **T6.4 — Hardening de Seguridad, Rate Limiting y Despliegue (BK-076)**
   - **Resultado:** Endpoints de autenticación, sesión y emparejamiento móvil (`/pair`, `/sessions`, `/first-change`) protegidos por `_AuthRateLimiter` y limitador de tamaño de cuerpo `_AuthBodyLimitMiddleware`. Middleware `_SecurityHeadersMiddleware` inyectando encabezados HSTS (`max-age=63072000; includeSubDomains`), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff` y `Referrer-Policy: strict-origin-when-cross-origin`. Suite de pruebas dedicada en `api/tests/test_security_headers.py`. Auditorías de dependencias ejecutadas con mitigación de vulnerabilidades de alto impacto en frontend.
+
+---
+
+## 🚀 Fase 7: Pendientes del Primer Despliegue (Hostinger VPS)
+> **Objetivo:** Cerrar lo que quedó abierto al levantar el VPS de producción el 2026-12-09.
+> **Estado del VPS:** firewall, Docker, repo en `/opt/evogym`, base migrada a `0072`, API sana, respaldo diario local y cuenta de dueño de prueba creada. Caddy aún apagado (sin dominio).
+
+- [ ] **T7.1 — Rediseñar la página de aprobación de dispositivo del Admin**
+  - **Archivos:** `frontend/src/features/auth/AdminDeviceApprovalPage.tsx`.
+  - **Detalle:** Hoy es HTML sin estilos, en inglés y con un carácter roto (`Approvingâ€¦`). Debe usar el diseño de EvoGym (mismo layout que el login), textos en español y estados claros de aprobado, enlace inválido o vencido.
+
+- [ ] **T7.2 — Dominio, HTTPS y Cloudflare Pages**
+  - **Detalle:** Registrar el dominio, apuntar `api.` al VPS, configurar `API_DOMAIN` y `EVOGYM_ADMIN_RECOVERY_BASE_URL=https://app.<dominio>/admin` en `.env.production`, encender Caddy y publicar el frontend en Pages (`docs/deploy.md`).
+
+- [ ] **T7.3 — Correo SMTP para aprobaciones y recuperación**
+  - **Detalle:** Mientras no exista, los enlaces salen en el log de la API (`operator_log`).
+
+- [ ] **T7.4 — Respaldos fuera del servidor**
+  - **Detalle:** `/usr/local/bin/evogym-backup` guarda 14 días en `/opt/evogym-backups`, en el mismo disco. Copiarlos fuera del VPS (por ejemplo, Cloudflare R2).
+
+- [ ] **T7.5 — Hacer privado el repositorio**
+  - **Detalle:** Hoy es público. Al hacerlo privado, dar al VPS una deploy key de solo lectura para `git pull`.
+
+- [ ] **T7.6 — Entregar la cuenta de dueño al cliente**
+  - **Detalle:** La cuenta actual es de prueba. Si la base solo tiene datos de prueba, recrearla vacía y correr `bootstrap_owner --production` con el correo del cliente.
+
+- [ ] **T7.7 — Alta de sucursales desde el panel del dueño y arranque desde cero**
+  - **Detalle:** No existe pantalla ni endpoint para crear sucursales; en desarrollo las crea `seed_dev.py`. En producción la sucursal `EvoGym` (`code=evogym`) se insertó a mano con SQL. Agregar alta/edición de sucursales para el dueño y un asistente de primer uso (sucursal → caja → planes → personal) para empezar con una base vacía.
+  - **Nota:** `VITE_BRANCH_ID` se incrusta al compilar el frontend; con varias sucursales la recepción debería elegirla en lugar de depender de esa variable.
 
 ---
 

@@ -200,3 +200,17 @@ def test_mercadopago_checkout_client_deterministic_preview():
     assert pref.init_point.startswith("https://mpago.la/pos_")
     assert pref.amount_minor == 65000
     assert pref.external_reference == "ref_test_01"
+
+
+def test_member_payment_link_refuses_placeholder_outside_dev(db_session, monkeypatch):
+    from types import SimpleNamespace
+    import app.gimi.dispatcher as dispatcher_module
+    monkeypatch.setattr(dispatcher_module, "get_settings", lambda: SimpleNamespace(
+        mercado_pago_configured=False, point_mock_allowed=False, mercado_pago_access_token=None))
+    member = db_session.query(Member).filter_by(member_number="1001").one()
+    decision = JevRouteDecision(tool_name="member_generate_payment_link", confidence=0.94,
+                                is_ambiguous=False, required_threshold=0.85)
+    res = GimiDispatcher().dispatch(db_session, decision, GimiActor(role=GimiRole.MEMBER, member_id=member.id),
+                                    raw_params={"purpose": "renewal"})
+    assert res.status == DispatchStatus.EXECUTION_ERROR
+    assert "mpago.la" not in res.summary_for_llm

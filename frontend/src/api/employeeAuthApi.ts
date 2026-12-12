@@ -27,7 +27,8 @@ type Options = { apiOrigin?: string; fetchImpl?: FetchImpl };
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function origin(apiOrigin?: string): string {
-  const configured = apiOrigin ?? import.meta.env?.VITE_API_BASE_URL;
+  // Same-origin default, as in production behind the Pages proxy.
+  const configured = apiOrigin ?? (import.meta.env?.VITE_API_BASE_URL || (typeof window !== 'undefined' ? window.location.origin : undefined));
   if (!configured) throw new EmployeeAuthError();
   let parsed: URL;
   try { parsed = new URL(configured); } catch { throw new EmployeeAuthError(); }

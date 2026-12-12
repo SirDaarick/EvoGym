@@ -41,7 +41,6 @@ const sampleMembers: Member[] = [
     name: 'Marco Silva',
     phone: '5550000005',
     creditMinor: 0,
-    demoScenario: 'expiry-today',
     joinedOn: '2026-08-09',
     membership: { planName: 'Gym estudiante', startsOn: '2026-09-09', endsOn: '2026-10-08' },
   },

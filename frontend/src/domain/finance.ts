@@ -79,6 +79,38 @@ export function getFinanceComparison(current: number, previous: number): { delta
   return { deltaMinor, deltaPercent: previous === 0 ? null : (deltaMinor / Math.abs(previous)) * 100, comparable: previous !== 0 };
 }
 
+/** Totals and per-source breakdown for rows already limited to a valid range; rows that would overflow become issues. */
+export function summarizeFinanceRows(candidates: FinanceRow[], range: FinanceDateRange, issues: FinanceProjectionIssue[] = []): FinanceProjection {
+  const sorted = [...candidates].sort((a, b) => a.dateKey.localeCompare(b.dateKey) || a.recordedAt.localeCompare(b.recordedAt) || a.id.localeCompare(b.id));
+  const totals: FinanceTotals = { grossMinor: 0, refundsMinor: 0, netMinor: 0, extrasMinor: 0, expensesMinor: 0, balanceMinor: 0, pendingMinor: 0 };
+  const rows: FinanceRow[] = [];
+  for (const row of sorted) {
+    const next = { ...totals };
+    if (row.subtype === 'collection' && row.amountMinor > 0) next.grossMinor += row.amountMinor;
+    if (row.subtype === 'refund') next.refundsMinor += Math.abs(row.amountMinor);
+    if (row.subtype === 'extra') next.extrasMinor += row.amountMinor;
+    if (row.subtype === 'expense') next.expensesMinor += Math.abs(row.amountMinor);
+    if (row.subtype === 'pending') next.pendingMinor += row.amountMinor;
+    next.netMinor = next.grossMinor - next.refundsMinor;
+    next.balanceMinor = next.netMinor + next.extrasMinor - next.expensesMinor;
+    if (Object.values(next).some(value => !Number.isSafeInteger(value))) {
+      issues.push({ id: row.id, sourceFamily: row.sourceFamily, reason: 'total-overflow' });
+      continue;
+    }
+    Object.assign(totals, next);
+    rows.push(row);
+  }
+  const bySource = new Map<FinanceSourceFamily, FinanceSourceTotal>();
+  for (const row of rows) {
+    if (row.subtype !== 'collection' && row.subtype !== 'refund') continue;
+    const total = bySource.get(row.sourceFamily) ?? { sourceFamily: row.sourceFamily, amountMinor: 0, count: 0 };
+    total.amountMinor += row.amountMinor;
+    total.count++;
+    bySource.set(row.sourceFamily, total);
+  }
+  return { range, rangeValid: true, rows, totals, bySource: [...bySource.values()].sort((a, b) => b.amountMinor - a.amountMinor), issues };
+}
+
 export function getFinanceTimeBins(rows: FinanceRow[], range: FinanceDateRange): FinanceTimeBin[] {
   if (!isValidFinanceRange(range)) return [];
   const length = dayNumber(range.to) - dayNumber(range.from) + 1;

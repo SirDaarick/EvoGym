@@ -1,140 +1,113 @@
 import { formatMoney } from '@/shared/formatters/money';
+import { GYM_TIME_ZONE, localDateKey } from '@/shared/formatters/date';
 import { membershipHistory, membershipRenewalStreak } from '@/domain/membership';
 import { openAttendance } from '@/domain/attendance';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { flexRender, getCoreRowModel, useReactTable } from '@tanstack/react-table';
 import type { ColumnDef } from '@tanstack/react-table';
 import type { AttendanceVisit, GloveItem, GloveRentalRecord, LockerItem, LockerRentalRecord, MembershipPayment, Member, PaymentMethod, Role, Sale, SupplementSale } from '../../domain/models';
-import type { MemberPurchasePage, MemberReloadResponse, MemberSummary } from '../../api/memberReadsApi';
+import type { MemberPurchase, MemberPurchasePage, MemberReloadResponse, MemberSummary } from '../../api/memberReadsApi';
 import type { AuthenticatedRequest } from '../../api/membershipCheckoutApi';
 import type { MemberNoteDTO } from '../../api/membersApi';
-import { addMemberNote } from '../../demo/memberNotes';
-import { getMemberHabits } from '../../demo/memberAnalyticsSelector';
-import { useDemo } from '../../demo/DemoProvider';
-
-function useOptionalDemo() {
-  try {
-    return useDemo();
-  } catch {
-    return null;
-  }
-}
+import { getMemberHabits } from '../../domain/memberAnalytics';
 import { getSelectedStaff } from '../staff/staffStore';
 import { getMemberStatusInfo, rentalStatus } from './memberDetailUtils';
 import { Badge, Button, EmptyState, Panel, TableRegion } from '../../shared/ui';
-import { AttendanceCalendar } from '../attendance/AttendanceCalendar';
 import './MemberDetail.css';
 
-type Purchase = { id: string; date: string; product: string; amount: number; method: PaymentMethod | null; status: string };
+type Purchase = { id: string; date: string; product: string; amount: number; method: PaymentMethod | null; status: string;
+  collectableMinor?: number; breakdown?: MemberPurchase['payment_breakdown'] };
+const purchaseMethodLabels = { cash: 'Efectivo', card: 'Tarjeta', transfer: 'Transferencia', credit: 'Saldo a favor' };
+const purchasePaymentStatuses = {
+  confirmed: 'Confirmado', pending: 'Pendiente de revisión', accepted: 'Aceptada',
+  partially_accepted: 'Aceptada parcialmente', rejected: 'Rechazada', failed: 'Fallido',
+};
 type MembershipRow = { id: string; planName: string; date: string; current: boolean; period?: boolean };
 
 function ReadOnlyMemberNotes({ note }: { note: string | null }) {
   return <Panel><div className="member-notes-header"><div className="member-notes-title-wrap"><h2>Nota</h2></div></div>{note?.trim() ? <p className="member-note-body">{note}</p> : <EmptyState title="Sin notas registradas">Todavía no hay notas para este socio.</EmptyState>}</Panel>;
 }
 
-function LiveAttendanceCalendar({ memberId, now, request }: { memberId: string; now: string; request: AuthenticatedRequest }) {
-  const [month, setMonth] = useState(now.slice(0, 7));
-  const [visits, setVisits] = useState<{ id: string; occurred_at: string; access_reason: string }[]>([]);
-  const [error, setError] = useState('');
+type CalendarEntry = { id: string; occurred_at: string; access_reason?: string };
+const calendarMonth = new Intl.DateTimeFormat('es-MX', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+const calendarTime = new Intl.DateTimeFormat('es-MX', { timeStyle: 'short', timeZone: GYM_TIME_ZONE });
+
+function RecordAttendanceCalendar({ memberId, now, visits, request }: { memberId: string; now: string; visits: AttendanceVisit[]; request?: AuthenticatedRequest }) {
+  const today = localDateKey(now) || now.slice(0, 10);
+  const [month, setMonth] = useState(today.slice(0, 7));
+  const [entriesFromApi, setEntriesFromApi] = useState<CalendarEntry[] | null>();
   const [selected, setSelected] = useState('');
-  useEffect(() => {
-    const [year, monthNumber] = month.split('-');
-    if (!year || !monthNumber) return;
-    let cancelled = false;
-    setError('');
-    void request(`/api/v1/members/${encodeURIComponent(memberId)}/check-ins?month=${Number(monthNumber)}&year=${Number(year)}`)
-      .then(response => { if (!response.ok) throw new Error(); return response.json(); })
-      .then(data => { if (!cancelled && Array.isArray(data)) setVisits(data); })
-      .catch(() => { if (!cancelled) { setVisits([]); setError('No se pudo cargar la asistencia.'); } });
-    return () => { cancelled = true; };
-  }, [memberId, month, request]);
   const [year, monthNumber] = month.split('-').map(Number);
-  const days = Number.isFinite(year) && Number.isFinite(monthNumber) ? new Date(Date.UTC(year, monthNumber, 0)).getUTCDate() : 0;
-  const firstDay = days ? (new Date(Date.UTC(year, monthNumber - 1, 1)).getUTCDay() + 6) % 7 : 0;
-  const dates = visits.reduce<Record<string, number>>((counts, visit) => {
-    const key = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(visit.occurred_at));
-    counts[key] = (counts[key] ?? 0) + 1;
-    return counts;
-  }, {});
-  return <div>
-    <label>Mes de asistencia <input type="month" value={month} onChange={event => setMonth(event.target.value)} /></label>
-    {error ? <p role="alert">{error}</p> : <div role="grid" aria-label="Calendario de asistencias" style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', gap: 4 }}>
-      {['L', 'M', 'M', 'J', 'V', 'S', 'D'].map((day, index) => <span key={index}>{day}</span>)}
-      {Array.from({ length: firstDay }, (_, index) => <span key={`blank-${index}`} />)}
-      {Array.from({ length: days }, (_, index) => {
-        const key = `${month}-${String(index + 1).padStart(2, '0')}`;
-        return <button type="button" key={key} aria-label={`${key}: ${dates[key] ?? 0} asistencias`} aria-pressed={selected === key} onClick={() => setSelected(key)}>{index + 1}{dates[key] ? ' •' : ''}</button>;
-      })}
-    </div>}
-    {!error && (visits.length ? <ul>{visits.filter(visit => !selected || new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(visit.occurred_at)) === selected).map(visit => <li key={visit.id}>
-      <time dateTime={visit.occurred_at}>{new Intl.DateTimeFormat('es-MX', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Mexico_City' }).format(new Date(visit.occurred_at))}</time> · {visit.access_reason}
-    </li>)}</ul> : <p>Sin asistencias en este mes.</p>)}
-  </div>;
-}
+  useEffect(() => {
+    if (!request) return;
+    let cancelled = false;
+    void request(`/api/v1/members/${encodeURIComponent(memberId)}/check-ins?month=${monthNumber}&year=${year}`)
+      .then(response => { if (!response.ok) throw new Error(); return response.json(); })
+      .then(data => { if (!cancelled) setEntriesFromApi(Array.isArray(data) ? data : null); })
+      .catch(() => { if (!cancelled) setEntriesFromApi(null); });
+    return () => { cancelled = true; };
+  }, [memberId, month, monthNumber, request, year]);
 
-function MemberNotes({ member, now }: { member: Member; now: string }) {
-  const demo = useOptionalDemo();
-  const selectedStaff = getSelectedStaff();
-  const activeStaff = selectedStaff || { id: 'recep-1', name: 'Valeria M.' };
-  const [noteBody, setNoteBody] = useState('');
-  const [isAddingNote, setIsAddingNote] = useState(false);
-  const notes = (demo?.state.memberNotes ?? []).filter(note => note.memberId === member.id);
+  function selectMonth(next: string) {
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(next) || next < '0100-01' || next > today.slice(0, 7) || next === month) return;
+    setEntriesFromApi(undefined);
+    setSelected('');
+    setMonth(next);
+  }
 
-  return (
-    <Panel>
-      <div className="member-notes-header">
-        <div className="member-notes-title-wrap">
-          <h2>Nota</h2>
-          <span className="member-notes-counter" aria-label={`${notes.length} notas`}>
-            {notes.length}
-          </span>
-        </div>
-        <Button variant="secondary" className="member-notes-toggle-btn" onClick={() => setIsAddingNote(prev => !prev)}>
-          {isAddingNote ? 'Cancelar' : '+ Agregar nota'}
-        </Button>
+  function moveMonth(offset: number) {
+    selectMonth(new Date(Date.UTC(year, monthNumber - 1 + offset, 1)).toISOString().slice(0, 7));
+  }
+
+  const start = new Date(Date.UTC(year, monthNumber - 1, 1));
+  const days = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate();
+  const firstDay = (start.getUTCDay() + 6) % 7;
+  const entries = request ? entriesFromApi : visits.map(visit => ({ id: visit.id, occurred_at: visit.observedCheckIn }));
+  const byDay = new Map<string, CalendarEntry[]>();
+  for (const entry of entries ?? []) {
+    const date = localDateKey(entry.occurred_at);
+    if (!date.startsWith(`${month}-`)) continue;
+    const group = byDay.get(date) ?? [];
+    group.push(entry);
+    byDay.set(date, group);
+  }
+  const count = [...byDay.values()].reduce((total, group) => total + group.length, 0);
+  const dayEntries = byDay.get(selected) ?? [];
+  return <div className="record-calendar">
+    <div className="record-calendar-nav">
+      <Button variant="secondary" aria-label="Mes anterior" disabled={month === '0100-01'} onClick={() => moveMonth(-1)}>‹</Button>
+      <h3 aria-live="polite">{calendarMonth.format(start)}</h3>
+      <Button variant="secondary" aria-label="Mes siguiente" disabled={month >= today.slice(0, 7)} onClick={() => moveMonth(1)}>›</Button>
+    </div>
+    <label className="record-calendar-jump">Ir a mes <input type="month" min="0100-01" max={today.slice(0, 7)} value={month} onChange={event => selectMonth(event.target.value)} /></label>
+    {entries === null ? <p role="alert">No se pudo cargar la asistencia de este mes.</p> : <>
+      {entries === undefined && <p role="status">Cargando asistencias…</p>}
+      <div className="record-calendar-days" role="group" aria-label="Calendario de asistencias" aria-busy={entries === undefined}>
+        {['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'].map(day => <span key={day}>{day}</span>)}
+        {Array.from({ length: firstDay }, (_, index) => <span key={`blank-${index}`} aria-hidden="true" />)}
+        {Array.from({ length: days }, (_, index) => {
+          const date = `${month}-${String(index + 1).padStart(2, '0')}`;
+          const total = byDay.get(date)?.length ?? 0;
+          return <button type="button" key={date} className={total ? 'has-visit' : undefined}
+            aria-label={entries === undefined ? date : `${date}: ${total} ${total === 1 ? 'asistencia' : 'asistencias'}`}
+            aria-current={date === today ? 'date' : undefined} aria-pressed={selected === date}
+            disabled={entries === undefined || date > today} onClick={() => setSelected(date)}>{index + 1}</button>;
+        })}
       </div>
-      {isAddingNote && (
-        <form className="member-note-form" onSubmit={event => {
-          event.preventDefault();
-          if (!noteBody.trim()) return;
-          const note = { memberId: member.id, body: noteBody.trim(), authorId: activeStaff.id, authorName: activeStaff.name, createdAt: now };
-          demo?.update(current => ({ ...current, memberNotes: addMemberNote(current.memberNotes ?? [], note) }));
-          setNoteBody('');
-          setIsAddingNote(false);
-        }}>
-          <div className="member-note-author-info">
-            Registrando como: <strong>{activeStaff.name}</strong>
-          </div>
-          <textarea id="member-note" aria-label="Nueva nota" value={noteBody} onChange={event => setNoteBody(event.target.value)} maxLength={1000} placeholder="Escribe la nota para el socio..." />
-          <p className="muted">Las notas se guardan solo en el estado en memoria.</p>
-          <div className="flow">
-            <Button type="submit" disabled={!noteBody.trim()}>Guardar nota</Button>
-            <Button type="button" variant="secondary" onClick={() => { setNoteBody(''); setIsAddingNote(false); }}>Cancelar</Button>
-          </div>
-        </form>
-      )}
-      {notes.length ? (
-        <div className="member-notes-list">
-          {notes.map(note => (
-            <article key={note.id} className="member-note-card">
-              <div className="member-note-header">
-                <div className="member-note-author">
-                  <span className="member-note-author-avatar" aria-hidden="true">
-                    {note.authorName.slice(0, 2).toUpperCase()}
-                  </span>
-                  <strong>{note.id === 'sample-note-demo-001' ? `${note.authorName}` : note.authorName}</strong>
-                </div>
-                <time dateTime={note.createdAt}>
-                  {new Intl.DateTimeFormat('es-MX', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Mexico_City' }).format(new Date(note.createdAt))}
-                </time>
-              </div>
-              <p className="member-note-body">{note.body}</p>
-            </article>
-          ))}
-        </div>
-      ) : <EmptyState title="Sin notas registradas">Todavía no hay notas para este socio.</EmptyState>}
-    </Panel>
-  );
+      {entries !== undefined && <p className="record-calendar-summary muted">
+        {count ? `${byDay.size} ${byDay.size === 1 ? 'día' : 'días'} con asistencia · ${count} ${count === 1 ? 'entrada' : 'entradas'}` : 'Sin asistencias en este mes.'}
+      </p>}
+      {selected && <div className="record-calendar-detail" aria-live="polite">
+        <strong>{new Intl.DateTimeFormat('es-MX', { dateStyle: 'full', timeZone: 'UTC' }).format(new Date(`${selected}T00:00:00Z`))}</strong>
+        {dayEntries.length ? <ul className="clean-list">
+          {[...dayEntries].sort((a, b) => Date.parse(a.occurred_at) - Date.parse(b.occurred_at)).map(entry => <li key={entry.id}>
+            <time dateTime={entry.occurred_at}>{calendarTime.format(new Date(entry.occurred_at))}</time>
+            {entry.access_reason && <span>{entry.access_reason}</span>}
+          </li>)}
+        </ul> : <p className="muted">Sin entradas registradas este día.</p>}
+      </div>}
+    </>}
+  </div>;
 }
 
 function LiveAdminNotes({
@@ -229,9 +202,25 @@ function LiveAdminNotes({
   );
 }
 
-function RentalCard({ title, code, expiresAt, now, assigned }: { title: string; code?: string; expiresAt?: string | null; now: string; assigned: boolean | null }) {
+function RentalCard({
+  title,
+  code,
+  expiresAt,
+  now,
+  assigned,
+  onAction,
+  actionLabel,
+}: {
+  title: string;
+  code?: string;
+  expiresAt?: string | null;
+  now: string;
+  assigned: boolean | null;
+  onAction?: () => void;
+  actionLabel?: string;
+}) {
   const status = assigned === null ? 'unavailable' : assigned ? (title === 'Guantes' ? 'active' : rentalStatus(expiresAt, now)) : 'none';
-  const labels = { unavailable: 'No disponible', none: 'Sin asignación', active: 'Renta activa', overdue: 'Vencida · días 1–14', 'eviction-status': 'Estado de desalojo · más de 14 días vencida' };
+  const labels = { unavailable: 'No disponible en esta integración', none: 'Sin asignación', active: 'Renta activa', overdue: 'Vencida · días 1–14', 'eviction-status': 'Estado de desalojo · más de 14 días vencida' };
   return (
     <div className={`member-rental member-rental-${status}`}>
       <div className="member-rental-header">
@@ -252,22 +241,29 @@ function RentalCard({ title, code, expiresAt, now, assigned }: { title: string; 
         </div>
         <div className="member-rental-title-group">
           <h3>{title}</h3>
-          <Badge tone={status === 'active' ? 'success' : status === 'overdue' ? 'warning' : status === 'eviction-status' ? 'error' : 'neutral'}>
-            {labels[status]}
-          </Badge>
+          <div className="member-rental-status">
+            <Badge tone={status === 'active' ? 'success' : status === 'overdue' ? 'warning' : status === 'eviction-status' ? 'error' : 'neutral'}>
+              {labels[status]}
+            </Badge>
+            {onAction && actionLabel && (
+              <Button variant="secondary" className="button-sm" onClick={onAction}>
+                {actionLabel}
+              </Button>
+            )}
+          </div>
         </div>
       </div>
-      <div className="member-rental-body">
-        <p className="member-rental-code-text">{assigned === null ? 'No disponible en esta integración' : code ? `Identificador ${code}` : 'Sin identificador asignado'}</p>
+      {assigned && <div className="member-rental-body">
+        <p className="member-rental-code-text">{code ? `Identificador ${code}` : 'Sin identificador registrado'}</p>
         {title === 'Casillero' && (
           <p className="member-rental-expiry-text">
-            Vencimiento: {assigned === null ? 'No disponible en esta integración' : expiresAt ? new Intl.DateTimeFormat('es-MX', { dateStyle: 'medium', timeZone: 'America/Mexico_City' }).format(new Date(expiresAt)) : 'No registrado'}
+            Vencimiento: {expiresAt ? new Intl.DateTimeFormat('es-MX', { dateStyle: 'medium', timeZone: GYM_TIME_ZONE }).format(new Date(expiresAt)) : 'No registrado'}
           </p>
         )}
         {status === 'eviction-status' && (
           <p className="member-rental-eviction-text">Superó 14 días desde el vencimiento registrado; no confirma que el desalojo se haya ejecutado.</p>
         )}
-      </div>
+      </div>}
     </div>
   );
 }
@@ -284,6 +280,7 @@ export function MemberDetailSections({
   supplementSales,
   sales = [],
   role = 'RECEPTION',
+  balanceCard,
   reloadState,
   onPayDebt,
   liveNotes,
@@ -293,6 +290,8 @@ export function MemberDetailSections({
   noteError,
   liveApi = false,
   apiRequest,
+  onOpenLockerModal,
+  onOpenGloveModal,
 }: {
   member: Member;
   now: string;
@@ -305,6 +304,7 @@ export function MemberDetailSections({
   supplementSales: SupplementSale[];
   sales?: Sale[];
   role?: Role | 'ADMIN';
+  balanceCard?: ReactNode;
   reloadState?: MemberReloadResponse;
   onPayDebt?: (orderId?: string) => void;
   liveNotes?: string | null;
@@ -314,27 +314,32 @@ export function MemberDetailSections({
   noteError?: string;
   liveApi?: boolean;
   apiRequest?: AuthenticatedRequest;
+  onOpenLockerModal?: (options?: { action?: 'assign' | 'renew'; lockerId?: string }) => void;
+  onOpenGloveModal?: (options?: { action?: 'rent' | 'return'; gloveId?: string }) => void;
 }) {
-  const [purchasePage, setPurchasePage] = useState<MemberPurchasePage | null>(null);
   const [page, setPage] = useState(1);
-  const [purchaseError, setPurchaseError] = useState('');
+  const purchaseKey = `${member.id}:${page}`;
+  const [purchaseResult, setPurchaseResult] = useState<{ key: string; data: MemberPurchasePage | null }>();
+  const purchasePage = purchaseResult?.key === purchaseKey ? purchaseResult.data : undefined;
   useEffect(() => {
     if (!liveApi || !apiRequest) return;
     let cancelled = false;
-    setPurchaseError('');
     void apiRequest(`/api/v1/members/${encodeURIComponent(member.id)}/purchases?page=${page}&page_size=20`)
       .then(response => { if (!response.ok) throw new Error(); return response.json() as Promise<MemberPurchasePage>; })
-      .then(data => { if (!cancelled && Array.isArray(data.items)) setPurchasePage(data); })
-      .catch(() => { if (!cancelled) { setPurchasePage(null); setPurchaseError('No se pudo cargar el historial de compras.'); } });
+      .then(data => { if (!cancelled) setPurchaseResult({ key: purchaseKey, data: Array.isArray(data.items) ? data : null }); })
+      .catch(() => { if (!cancelled) setPurchaseResult({ key: purchaseKey, data: null }); });
     return () => { cancelled = true; };
-  }, [apiRequest, liveApi, member.id, page]);
+  }, [apiRequest, liveApi, member.id, page, purchaseKey]);
   const memberPayments = useMemo(() => membershipHistory(payments, member.id), [payments, member.id]);
   const streak = liveApi ? null : membershipRenewalStreak(payments, member.id);
   const today = now.slice(0, 10);
   const membershipIsCurrent = Boolean(member.membership && member.membership.startsOn <= today && member.membership.endsOn >= today);
   const glove = gloves.find(item => item.assignedMemberId === member.id);
   const locker = lockers.find(item => item.assignedMemberId === member.id);
-  const purchases = useMemo<Purchase[]>(() => liveApi && purchasePage ? purchasePage.items.map(item => ({ id: item.id, date: item.created_at, product: item.description, amount: item.amount_minor, method: item.method, status: item.status === 'paid' ? 'Pagado' : 'Pendiente' })) : [
+  const purchases = useMemo<Purchase[]>(() => liveApi ? (purchasePage?.items ?? []).map(item => ({
+    id: item.id, date: item.created_at, product: item.description, amount: item.amount_minor, method: item.method,
+    status: item.status === 'paid' ? 'Pagado' : 'Pendiente', collectableMinor: item.collectable_minor, breakdown: item.payment_breakdown,
+  })) : [
     ...payments.map(p => ({ id: p.id, date: p.recordedAt, product: `Membresía · ${p.planName}`, amount: p.amountMinor, method: p.method, status: p.status === 'paid' ? 'Pagado' : 'Pendiente' })),
     ...gloveRentals.filter(r => r.memberId === member.id).map(r => ({ id: r.id, date: r.rentedAt, product: `Renta de guantes · ${gloves.find(g => g.id === r.gloveId)?.code ?? r.gloveId}`, amount: r.priceMinor, method: r.method, status: r.status === 'paid' ? 'Pagado' : 'Pendiente' })),
     ...lockerRentals.filter(r => r.memberId === member.id).map(r => ({ id: r.id, date: r.rentedAt, product: `Renta de casillero · ${lockers.find(l => l.id === r.lockerId)?.code ?? r.lockerId}`, amount: r.priceMinor, method: r.method, status: r.status === 'paid' ? 'Pagado' : 'Pendiente' })),
@@ -343,11 +348,11 @@ export function MemberDetailSections({
   const columns = useMemo<ColumnDef<Purchase>[]>(() => [
     {
       accessorKey: 'date',
-      header: 'Fecha',
+      header: 'Fecha y hora',
       cell: info => (
-        <span className="member-purchase-date">
-          {new Intl.DateTimeFormat('es-MX', { dateStyle: 'medium', timeZone: 'America/Mexico_City' }).format(new Date(String(info.getValue())))}
-        </span>
+        <time className="member-purchase-date" dateTime={String(info.getValue())}>
+          {new Intl.DateTimeFormat('es-MX', { dateStyle: 'medium', timeStyle: 'short', hourCycle: 'h23', timeZone: 'America/Mexico_City' }).format(new Date(String(info.getValue())))}
+        </time>
       ),
     },
     {
@@ -369,10 +374,10 @@ export function MemberDetailSections({
       header: 'Método',
       cell: info => {
         const method = info.getValue() as PaymentMethod | null;
-        const labels: Record<string, string> = { cash: 'Efectivo', card: 'Tarjeta', transfer: 'Transferencia', credit: 'Saldo a favor' };
+        const mixed = new Set(info.row.original.breakdown?.map(part => part.method)).size > 1;
         return (
           <span className={`member-method-badge method-${method}`}>
-              {method ? labels[method] ?? method : '—'}
+              {mixed ? 'Mixto' : method ? purchaseMethodLabels[method] ?? method : '—'}
           </span>
         );
       },
@@ -380,7 +385,26 @@ export function MemberDetailSections({
     {
       accessorKey: 'status',
       header: 'Estado',
-      cell: info => <Badge tone={info.getValue() === 'Pagado' ? 'success' : 'warning'}>{String(info.getValue())}</Badge>,
+      cell: ({ row, getValue }) => {
+        const { id, collectableMinor, breakdown } = row.original;
+        return <>
+          <Badge tone={getValue() === 'Pagado' ? 'success' : 'warning'}>{String(getValue())}</Badge>
+          {collectableMinor !== undefined && <details>
+            <summary>Ver pagos y adeudo</summary>
+            <p className="muted">Folio: #{id.replaceAll('-', '').slice(0, 8).toUpperCase()}</p>
+            {Boolean(breakdown?.length) && <ul className="clean-list">
+              {breakdown?.map(part => <li key={part.id}>
+                {purchaseMethodLabels[part.method]} · {purchasePaymentStatuses[part.status]} · {
+                  part.status === 'partially_accepted'
+                    ? `${formatMoney(part.settled_amount_minor)} de ${formatMoney(part.declared_amount_minor)}`
+                    : formatMoney(part.declared_amount_minor)
+                } MXN
+              </li>)}
+            </ul>}
+            <p>Por cobrar de esta compra: {formatMoney(collectableMinor)} MXN</p>
+          </details>}
+        </>;
+      },
     },
   ], []);
   const table = useReactTable({ data: purchases, columns, getCoreRowModel: getCoreRowModel() });
@@ -403,12 +427,68 @@ export function MemberDetailSections({
     () => purchases.filter(p => p.status === 'Pagado').reduce((sum, p) => sum + p.amount, 0),
     [purchases]
   );
-  const activePeriod = reloadState?.active_periods?.[0];
+  const activePeriod = reloadState?.active_periods?.find(period => period.is_current) ?? reloadState?.active_periods?.[0];
   const hasActivePeriod = Boolean(activePeriod);
+
+  const purchaseHistory = <div className="member-detail-purchases">
+    <Panel>
+      <div className="member-purchases-header">
+        <h2>Historial de compras</h2>
+        {purchases.length > 0 && (
+          <span className="member-purchases-count-pill">
+            {purchasePage ? purchasePage.total : purchases.length} {(purchasePage?.total ?? purchases.length) === 1 ? 'operación' : 'operaciones'}
+          </span>
+        )}
+      </div>
+      {liveApi && (!apiRequest || purchasePage === null) ? (
+        <p role="alert">No se pudo cargar el historial de compras.</p>
+      ) : liveApi && purchasePage === undefined ? (
+        <p role="status">Cargando historial de compras…</p>
+      ) : purchases.length ? (
+        <TableRegion label="Historial de compras">
+          <div className="member-purchase-table-scroll">
+            <table className="member-detail-table">
+              <caption>Operaciones atribuidas al socio</caption>
+              <thead>
+                {table.getHeaderGroups().map(group => (
+                  <tr key={group.id}>
+                    {group.headers.map(header => (
+                      <th key={header.id} scope="col">
+                        {flexRender(header.column.columnDef.header, header.getContext())}
+                      </th>
+                    ))}
+                  </tr>
+                ))}
+              </thead>
+              <tbody>
+                {table.getRowModel().rows.map(row => (
+                  <tr key={row.id}>
+                    {row.getVisibleCells().map(cell => (
+                      <td key={cell.id}>
+                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </TableRegion>
+      ) : (
+        <p className="muted">Sin compras registradas</p>
+      )}
+      {liveApi && (page > 1 || (purchasePage && purchasePage.total > purchasePage.page_size)) && <div className="flow">
+        <Button variant="secondary" disabled={page <= 1} onClick={() => setPage(current => current - 1)}>Anterior</Button>
+        <span>Página {page}</span>
+        <Button variant="secondary" disabled={!purchasePage || page * purchasePage.page_size >= purchasePage.total} onClick={() => setPage(current => current + 1)}>Siguiente</Button>
+      </div>}
+    </Panel>
+  </div>;
 
   return <section className="member-detail-sections">
         <div className="member-detail-columns">
       <div className="member-detail-left-column">
+        {balanceCard && <div className="member-record-balance">{balanceCard}</div>}
         <div className="member-detail-membership">
           <Panel>
             <div className="member-membership-heading">
@@ -431,7 +511,7 @@ export function MemberDetailSections({
                   </strong>
                 </div>
                 <Badge tone={activePeriod ? (activePeriod.access_status === 'eligible' ? 'success' : activePeriod.access_status === 'branch_restricted' ? 'warning' : 'error') : (membershipIsCurrent ? 'success' : 'neutral')}>
-                  {activePeriod ? (activePeriod.access_status === 'eligible' ? 'Elegible' : activePeriod.access_status === 'branch_restricted' ? 'Restringido a otra sucursal' : activePeriod.access_status === 'restricted_unpaid' ? 'Restringido por adeudo' : activePeriod.access_status) : (membershipIsCurrent ? 'Vigente' : 'Inactiva')}
+                  {activePeriod ? (activePeriod.access_status === 'eligible' ? (activePeriod.is_current ? 'Elegible' : 'Sin membresía vigente') : activePeriod.access_status === 'branch_restricted' ? 'Restringido a otra sucursal' : activePeriod.access_status === 'restricted_unpaid' ? 'Restringido por adeudo' : activePeriod.access_status) : (membershipIsCurrent ? 'Vigente' : 'Inactiva')}
                 </Badge>
               </div>
               {(activePeriod || (membershipIsCurrent && member.membership)) && (
@@ -454,7 +534,7 @@ export function MemberDetailSections({
               )}
             </div>
 
-            <TableRegion label={liveApi ? 'Períodos de membresía' : 'Historial de membresías'}>
+            {membershipRows.length > 0 && <TableRegion label={liveApi ? 'Períodos de membresía' : 'Historial de membresías'}>
               <div className="member-membership-table-scroll">
                 <table className="member-detail-table">
                   <caption>{liveApi ? 'Períodos activos informados por la API; no representa el historial completo de pagos.' : 'Pago de membresías atribuidas al socio; la membresía actual muestra el período vigente registrado y las demás fechas son fechas de pago.'}</caption>
@@ -483,11 +563,9 @@ export function MemberDetailSections({
                   </tbody>
                 </table>
               </div>
-            </TableRegion>
+            </TableRegion>}
             {!membershipRows.length && (
-              <EmptyState title={liveApi ? 'Historial de pagos no disponible' : 'Sin membresías registradas.'}>
-                {liveApi ? 'La API informa períodos activos, no el historial completo de membresías.' : 'No hay una membresía actual ni pagos atribuidos al socio.'}
-              </EmptyState>
+              <p className="muted">{liveApi ? 'No hay períodos activos disponibles. Consulta las operaciones registradas en el historial de compras.' : 'Sin membresías registradas.'}</p>
             )}
             {reloadState?.class_samples?.length ? (
               <div className="member-class-samples" style={{ marginTop: '1rem' }}>
@@ -515,19 +593,29 @@ export function MemberDetailSections({
             ) : null}
           </Panel>
         </div>
-        <div className="member-detail-rentals"><Panel><h2>{liveApi ? 'Rentas' : 'Rentas actuales'}</h2><div className="member-rental-grid">
-      <RentalCard title="Guantes" code={glove?.code} now={now} assigned={glove ? true : (liveApi ? null : false)} />
-      <RentalCard title="Casillero" code={locker?.code} expiresAt={locker?.expiresAt} now={now} assigned={locker ? true : (liveApi ? null : false)} />
-      </div></Panel></div>
+        <div className="member-detail-notes">
+          {liveApi ? (
+            <LiveAdminNotes
+              notes={liveNotesList ?? []}
+              onAddNote={onAddLiveNote}
+              submitting={noteSubmitting}
+              error={noteError}
+            />
+          ) : (
+            <ReadOnlyMemberNotes note={liveNotes ?? null} />
+          )}
+        </div>
       </div>
       <div className="member-detail-right-column">
         <div className="member-detail-attendance">
           <Panel>
             <h2>Asistencia previa</h2>
-            {liveApi ? (apiRequest ? <LiveAttendanceCalendar memberId={member.id} now={now} request={apiRequest} /> : <EmptyState title="Frecuencia histórica no disponible">No se pudo cargar la asistencia.</EmptyState>) : <AttendanceCalendar visits={visits} now={now} label="Asistencia previa" showIllustrativeDisclaimer={false} />}
+            {liveApi && !apiRequest ? <p className="muted">No se pudo cargar la asistencia.</p> : (
+              <RecordAttendanceCalendar key={member.id} memberId={member.id} now={now} visits={visits} request={liveApi ? apiRequest : undefined} />
+            )}
             {reloadState?.recent_visits?.length ? (
-              <div className="member-recent-visits" style={{ marginTop: '1rem' }}>
-                <h3>{liveApi ? 'Últimas visitas (máximo 12)' : 'Visitas recientes'}</h3>
+              <details className="member-recent-visits">
+                <summary>{liveApi ? 'Últimas visitas (máximo 12)' : 'Visitas recientes'}</summary>
                 <ul className="clean-list flow-gap-sm">
                   {reloadState.recent_visits.map(visit => (
                     <li key={visit.id} style={{ display: 'flex', justifyContent: 'space-between' }}>
@@ -543,24 +631,29 @@ export function MemberDetailSections({
                     </li>
                   ))}
                 </ul>
-              </div>
+              </details>
             ) : null}
           </Panel>
         </div>
-        <div className="member-detail-notes">
-          {liveApi ? (
-              <LiveAdminNotes
-                notes={liveNotesList ?? []}
-                onAddNote={onAddLiveNote}
-                submitting={noteSubmitting}
-                error={noteError}
-              />
-          ) : (
-            <MemberNotes member={member} now={now} />
-          )}
+        <div className="member-detail-rentals">
+          <Panel>
+            <h2>Rentas actuales</h2>
+            <div className="member-rental-grid">
+              <RentalCard title="Guantes" code={glove?.code} now={now}
+                assigned={glove ? true : (liveApi ? null : false)}
+                onAction={onOpenGloveModal ? () => onOpenGloveModal({ action: glove ? 'return' : 'rent', gloveId: glove?.id }) : undefined}
+                actionLabel={glove ? 'Devolver' : 'Rentar'} />
+              <RentalCard title="Casillero" code={locker?.code} expiresAt={locker?.expiresAt} now={now}
+                assigned={locker ? true : (liveApi ? null : false)}
+                onAction={onOpenLockerModal ? () => onOpenLockerModal({ action: locker ? 'renew' : 'assign', lockerId: locker?.id }) : undefined}
+                actionLabel={locker ? 'Renovar' : 'Rentar'} />
+            </div>
+          </Panel>
         </div>
       </div>
     </div>
+    {purchaseHistory}
+    {role === 'OWNER' && reloadState?.financial.debts.length ? <Panel><h2>Adeudos pendientes</h2><TableRegion label="Adeudos pendientes"><div className="member-purchase-table-scroll"><table className="member-detail-table"><thead><tr><th scope="col">Pedido</th><th scope="col">Fecha</th><th scope="col">Adeudo</th><th scope="col">Saldo restante</th>{onPayDebt && <th scope="col">Acción</th>}</tr></thead><tbody>{reloadState.financial.debts.map(debt => <tr key={debt.debt_id}><td>{debt.order_id}</td><td>{new Intl.DateTimeFormat('es-MX', { dateStyle: 'medium', timeZone: 'America/Mexico_City' }).format(new Date(debt.created_at))}</td><td>{formatMoney(debt.initial_outstanding_minor)} MXN</td><td>{formatMoney(debt.remaining_balance_minor)} MXN</td>{onPayDebt && <td><Button variant="secondary" className="button-sm" type="button" onClick={() => onPayDebt(debt.order_id)}>Abonar pedido</Button></td>}</tr>)}</tbody></table></div></TableRegion></Panel> : null}
     {!liveApi && <div className="member-detail-habits">
       <Panel>
         <div className="member-habits-header">
@@ -658,60 +751,6 @@ export function MemberDetailSections({
         )}
       </Panel>
     </div>}
-    {role === 'OWNER' && reloadState?.financial.debts.length ? <Panel><h2>Adeudos pendientes</h2><TableRegion label="Adeudos pendientes"><table className="member-detail-table"><thead><tr><th scope="col">Pedido</th><th scope="col">Fecha</th><th scope="col">Adeudo</th><th scope="col">Saldo restante</th>{onPayDebt && <th scope="col">Acción</th>}</tr></thead><tbody>{reloadState.financial.debts.map(debt => <tr key={debt.debt_id}><td>{debt.order_id}</td><td>{new Intl.DateTimeFormat('es-MX', { dateStyle: 'medium', timeZone: 'America/Mexico_City' }).format(new Date(debt.created_at))}</td><td>{formatMoney(debt.initial_outstanding_minor)} MXN</td><td>{formatMoney(debt.remaining_balance_minor)} MXN</td>{onPayDebt && <td><Button variant="secondary" className="button-sm" type="button" onClick={() => onPayDebt(debt.order_id)}>Abonar pedido</Button></td>}</tr>)}</tbody></table></TableRegion></Panel> : null}
-    <div className="member-detail-purchases">
-      <Panel>
-        <div className="member-purchases-header">
-          <h2>Historial de compras</h2>
-          {purchases.length > 0 && (
-            <span className="member-purchases-count-pill" aria-label={`${purchases.length} operaciones`}>
-              {purchases.length} {purchases.length === 1 ? 'operación' : 'operaciones'}
-            </span>
-          )}
-        </div>
-        {purchaseError && <p role="alert">{purchaseError}</p>}
-        {purchases.length ? (
-          <TableRegion label="Historial de compras">
-            <div className="member-purchase-table-scroll">
-              <table className="member-detail-table">
-                <caption>Operaciones atribuidas al socio</caption>
-                <thead>
-                  {table.getHeaderGroups().map(group => (
-                    <tr key={group.id}>
-                      {group.headers.map(header => (
-                        <th key={header.id} scope="col">
-                          {flexRender(header.column.columnDef.header, header.getContext())}
-                        </th>
-                      ))}
-                    </tr>
-                  ))}
-                </thead>
-                <tbody>
-                  {table.getRowModel().rows.map(row => (
-                    <tr key={row.id}>
-                      {row.getVisibleCells().map(cell => (
-                        <td key={cell.id}>
-                          {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </TableRegion>
-        ) : liveApi ? (
-          <EmptyState title="Sin compras registradas">No hay operaciones atribuibles a este socio.</EmptyState>
-        ) : (
-          <EmptyState title="Sin compras registradas">No hay operaciones atribuibles a este socio.</EmptyState>
-        )}
-        {liveApi && purchasePage && purchasePage.total > purchasePage.page_size && <div className="flow">
-          <Button variant="secondary" disabled={page <= 1} onClick={() => setPage(current => current - 1)}>Anterior</Button>
-          <span>Página {page}</span>
-          <Button variant="secondary" disabled={page * purchasePage.page_size >= purchasePage.total} onClick={() => setPage(current => current + 1)}>Siguiente</Button>
-        </div>}
-      </Panel>
-    </div>
   </section>;
 }
 
@@ -729,11 +768,14 @@ export function MemberCounterView({
   role = 'RECEPTION',
   reloadState,
   summary,
+  balanceCard,
   onPayDebt,
   liveNotesList,
   onAddLiveNote,
   noteSubmitting,
   noteError,
+  onOpenLockerModal,
+  onOpenGloveModal,
 }: {
   member: Member;
   now: string;
@@ -748,13 +790,15 @@ export function MemberCounterView({
   role?: Role | 'ADMIN';
   reloadState?: MemberReloadResponse;
   summary?: MemberSummary | null;
+  balanceCard?: ReactNode;
   onPayDebt?: (orderId?: string) => void;
   liveNotesList?: MemberNoteDTO[];
   onAddLiveNote?: (body: string) => Promise<void>;
   noteSubmitting?: boolean;
   noteError?: string;
+  onOpenLockerModal?: (options?: { action?: 'assign' | 'renew'; lockerId?: string }) => void;
+  onOpenGloveModal?: (options?: { action?: 'rent' | 'return'; gloveId?: string }) => void;
 }) {
-  const demo = useOptionalDemo();
   const selectedStaff = getSelectedStaff();
   const activeStaff = selectedStaff || { id: 'recep-1', name: 'Valeria M.' };
   const [noteBody, setNoteBody] = useState('');
@@ -772,7 +816,7 @@ export function MemberCounterView({
     }));
   }, [liveNotesList, summary?.latest_note]);
 
-  const allNotes = liveNoteItems ?? (demo?.state.memberNotes ?? []).filter(note => note.memberId === member.id);
+  const allNotes = liveNoteItems ?? [];
   const latestNote = allNotes[0] ?? (summary?.latest_note?.body ? {
     id: summary.latest_note.id,
     memberId: member.id,
@@ -783,7 +827,6 @@ export function MemberCounterView({
   } : null);
 
   const statusInfo = getMemberStatusInfo(member, now);
-  const streak = useMemo(() => membershipRenewalStreak(payments, member.id), [payments, member.id]);
   const today = now.slice(0, 10);
   const membershipIsCurrent = Boolean(
     member.membership &&
@@ -797,18 +840,25 @@ export function MemberCounterView({
   );
   const hasPendingBalance = pendingPayments.length > 0 || pendingRentals.length > 0;
   const isExpired = statusInfo.status === 'expired' || statusInfo.status === 'inactive';
-  const isExpiryToday = statusInfo.provisional || member.demoScenario === 'expiry-today';
+  const isExpiryToday = statusInfo.provisional;
 
-  const activePeriod = reloadState?.active_periods?.[0];
+  const activePeriod = reloadState?.active_periods?.find(period => period.is_current) ?? reloadState?.active_periods?.[0];
   const isAdmin = role === 'OWNER' || role === 'ADMIN';
-  const effectiveHasPendingBalance = summary?.financial.has_pending_balance ?? (reloadState ? reloadState.financial.has_pending_balance : hasPendingBalance);
+  const effectiveHasPendingBalance = summary?.financial?.has_pending_balance ?? (reloadState ? reloadState.financial.has_pending_balance : hasPendingBalance);
 
   const reloadLastVisit = reloadState?.recent_visits?.[0];
 
-  const latestPayment = useMemo(() => {
-    if (!payments.length) return null;
-    return [...payments].sort((a, b) => b.recordedAt.localeCompare(a.recordedAt))[0];
-  }, [payments]);
+  // Access verdict shown at check-in: one tone drives the badge and the card accent.
+  const accessTone = activePeriod
+    ? (activePeriod.access_status === 'eligible' ? 'success' : activePeriod.access_status === 'branch_restricted' ? 'warning' : 'error')
+    : statusInfo.tone;
+  const endsOn = activePeriod?.ends_on ?? member.membership?.endsOn ?? null;
+  const daysLeft = summary?.membership?.days_remaining
+    ?? (endsOn ? Math.round((Date.parse(endsOn.slice(0, 10)) - Date.parse(today)) / 86400000) : null);
+  const plural = (count: number) => `${count} ${count === 1 ? 'día' : 'días'}`;
+  const daysLeftLabel = daysLeft === null || !Number.isFinite(daysLeft)
+    ? null
+    : daysLeft > 0 ? `Quedan ${plural(daysLeft)}` : daysLeft === 0 ? 'Vence hoy' : `Venció hace ${plural(-daysLeft)}`;
 
   const openVisit = visits.find(openAttendance);
   const sortedVisits = useMemo(
@@ -860,38 +910,20 @@ export function MemberCounterView({
   const handleSaveNote = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!noteBody.trim() || noteSubmitting) return;
-    if (onAddLiveNote) {
-      try {
-        await onAddLiveNote(noteBody.trim());
-        setNoteBody('');
-        setIsAddingNote(false);
-      } catch {
-        // Handled by noteError prop
-      }
-      return;
-    }
-    if (demo) {
-      const newNote = {
-        memberId: member.id,
-        body: noteBody.trim(),
-        authorId: activeStaff.id,
-        authorName: activeStaff.name,
-        createdAt: now,
-      };
-      demo.update(current => ({
-        ...current,
-        memberNotes: addMemberNote(current.memberNotes ?? [], newNote),
-      }));
+    if (!onAddLiveNote) return;
+    try {
+      await onAddLiveNote(noteBody.trim());
       setNoteBody('');
       setIsAddingNote(false);
+    } catch {
+      // Handled by noteError prop
     }
   };
 
   return (
     <section className="member-counter-view" aria-label="Vista operativa de mostrador">
-            <div className="member-counter-grid">
-        {/* Card 1: Membresía & Cobranza */}
-        <div className="counter-card counter-card-membership">
+      <div className="member-counter-summary">
+        <div className="counter-card counter-card-membership" data-tone={accessTone}>
           <div className="counter-card-header">
             <div className="counter-card-title-group">
               <span className="counter-card-icon" aria-hidden="true">
@@ -902,8 +934,8 @@ export function MemberCounterView({
               </span>
               <h2>Membresía</h2>
             </div>
-            <Badge tone={activePeriod ? (activePeriod.access_status === 'eligible' ? 'success' : activePeriod.access_status === 'branch_restricted' ? 'warning' : 'error') : statusInfo.tone}>
-              {activePeriod ? (activePeriod.access_status === 'eligible' ? 'Elegible' : activePeriod.access_status === 'branch_restricted' ? 'Restringido a otra sucursal' : activePeriod.access_status === 'restricted_unpaid' ? 'Restringido por adeudo' : activePeriod.access_status) : statusInfo.badgeLabel}
+            <Badge tone={accessTone}>
+               {activePeriod ? (activePeriod.access_status === 'eligible' ? (activePeriod.is_current ? 'Elegible' : 'Sin membresía vigente') : activePeriod.access_status === 'branch_restricted' ? 'Restringido a otra sucursal' : activePeriod.access_status === 'restricted_unpaid' ? 'Restringido por adeudo' : activePeriod.access_status) : statusInfo.badgeLabel}
             </Badge>
           </div>
 
@@ -912,25 +944,13 @@ export function MemberCounterView({
               <strong className="counter-plan-title">
                 {activePeriod ? activePeriod.plan_name : (membershipIsCurrent && member.membership ? member.membership.planName : (member.membership?.planName ?? 'Sin membresía activa'))}
               </strong>
-              {(activePeriod || member.membership) && (
-                <span className="counter-plan-dates muted">
-                  📅 Vigencia: {activePeriod ? `${activePeriod.starts_on} al ${activePeriod.ends_on}` : `${member.membership!.startsOn} al ${member.membership!.endsOn}`}
+              {endsOn && (
+                <span className="counter-plan-dates">
+                  Vence {endsOn.slice(0, 10).split('-').reverse().join('/')}
+                  {daysLeftLabel && <strong className="counter-plan-days"> · {daysLeftLabel}</strong>}
                 </span>
               )}
             </div>
-
-            <div className="counter-streak-badge">
-              <span>🔥 Racha: <strong>{streak} {streak === 1 ? 'mes' : 'meses'}</strong></span>
-            </div>
-
-            {latestPayment && (
-              <div className="counter-last-payment-row">
-                <span className="counter-last-payment-label muted">Último cobro:</span>
-                <Badge tone={latestPayment.status === 'paid' ? 'success' : 'warning'}>
-                  {latestPayment.status === 'paid' ? 'Pagado' : 'Pendiente'}
-                </Badge>
-              </div>
-            )}
 
             <div className="counter-billing-section">
               {isExpired && !activePeriod ? (
@@ -941,7 +961,7 @@ export function MemberCounterView({
                 <div className="counter-billing-alert is-warning" role="alert">
                   ⏳ Vence hoy — Ofrecer renovación
                 </div>
-              ) : effectiveHasPendingBalance ? (
+              ) : effectiveHasPendingBalance ? !balanceCard && (
                 <div className="counter-billing-alert is-warning" role="alert" data-testid="balance-warning-alert">
                   <span>
                     ⚠️ Saldo pendiente registrado
@@ -956,7 +976,7 @@ export function MemberCounterView({
                       type="button"
                       className="counter-card-link-btn"
                       style={{ marginLeft: '8px' }}
-                      onClick={() => onPayDebt(summary?.financial.unpaid_order_id ?? undefined)}
+                      onClick={() => onPayDebt(summary?.financial?.unpaid_order_id ?? undefined)}
                     >
                       Abonar en caja ›
                     </button>
@@ -973,6 +993,9 @@ export function MemberCounterView({
 
         </div>
 
+        {balanceCard}
+      </div>
+      <div className="member-counter-grid">
         {/* Card 2: Asistencia & Pauta Humana */}
         <div className="counter-card counter-card-attendance">
           <div className="counter-card-header">
@@ -1054,25 +1077,41 @@ export function MemberCounterView({
                     </span>
                   </div>
                 </div>
-                <Badge
-                  tone={
-                    effectiveLockerState === 'active'
-                      ? 'success'
+                <div className="counter-rental-actions">
+                  <Badge
+                    tone={
+                      effectiveLockerState === 'active'
+                        ? 'success'
+                        : effectiveLockerState === 'overdue'
+                          ? 'warning'
+                          : effectiveLockerState === 'eviction-status'
+                            ? 'error'
+                            : 'neutral'
+                    }
+                  >
+                    {effectiveLockerState === 'active'
+                      ? 'Activo'
                       : effectiveLockerState === 'overdue'
-                        ? 'warning'
+                        ? 'Vencido'
                         : effectiveLockerState === 'eviction-status'
-                          ? 'error'
-                          : 'neutral'
-                  }
-                >
-                  {effectiveLockerState === 'active'
-                    ? 'Activo'
-                    : effectiveLockerState === 'overdue'
-                      ? 'Vencido'
-                      : effectiveLockerState === 'eviction-status'
-                        ? 'Desalojo'
-                        : 'Sin renta'}
-                </Badge>
+                          ? 'Desalojo'
+                          : 'Sin renta'}
+                  </Badge>
+                  {onOpenLockerModal && (
+                    <Button
+                      variant="secondary"
+                      className="button-sm"
+                      onClick={() =>
+                        onOpenLockerModal({
+                          action: effectiveLockerState !== 'none' ? 'renew' : 'assign',
+                          lockerId: locker?.id ?? summary?.rentals?.active_locker?.asset_id,
+                        })
+                      }
+                    >
+                      {effectiveLockerState !== 'none' ? 'Renovar' : 'Rentar'}
+                    </Button>
+                  )}
+                </div>
               </div>
 
               <div className="counter-rental-row">
@@ -1085,9 +1124,25 @@ export function MemberCounterView({
                     </span>
                   </div>
                 </div>
-                <Badge tone={effectiveGloveActive ? 'success' : 'neutral'}>
-                  {effectiveGloveActive ? 'Activo' : 'Sin renta'}
-                </Badge>
+                <div className="counter-rental-actions">
+                  <Badge tone={effectiveGloveActive ? 'success' : 'neutral'}>
+                    {effectiveGloveActive ? 'Activo' : 'Sin renta'}
+                  </Badge>
+                  {onOpenGloveModal && (
+                    <Button
+                      variant="secondary"
+                      className="button-sm"
+                      onClick={() =>
+                        onOpenGloveModal({
+                          action: effectiveGloveActive ? 'return' : 'rent',
+                          gloveId: glove?.id ?? summary?.rentals?.active_gloves?.asset_id,
+                        })
+                      }
+                    >
+                      {effectiveGloveActive ? 'Devolver' : 'Rentar'}
+                    </Button>
+                  )}
+                </div>
               </div>
             </div>
 

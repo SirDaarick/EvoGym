@@ -9,6 +9,7 @@ from uuid import UUID
 from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError
 
+from app.auth.authorization import AuthorizationDenied, Permission, authorize
 from app.credit.queries import CreditConflictError
 from app.errors import HttpStatusError, http_errors, session_factory
 from app.rentals import queries as q
@@ -181,16 +182,24 @@ def read_card_attempt(factory, settings, injected_client, principal, attempt_id:
         return q.card_attempt_dto(attempt)
 
 
-def review_rental_transfer(factory, principal, payment_id: UUID, status, idempotency_key: str):
+def review_rental_transfer(factory, principal, payment_id: UUID, payload, idempotency_key: str):
     _admin(principal)
     with http_errors(*_ERRORS), session_factory(factory).begin() as session:
+        branch_id = q.rental_transfer_branch(session, payment_id)
+        if branch_id is None:
+            raise RentalNotFoundError("Rental transfer payment not found.")
+        try:
+            authorize(session, principal.staff_id, Permission.TRANSFER_REVIEW, branch_id)
+        except AuthorizationDenied as exc:
+            raise RentalAccessDenied("Transfer review is not authorized for this branch.") from exc
         payment, rental_id, _replayed = q.review_rental_transfer(
             session, payment_id=payment_id, actor_id=principal.staff_id,
-            status=status, idempotency_key=idempotency_key,
+            status=payload.status, idempotency_key=idempotency_key, received_amount_minor=payload.received_amount_minor,
         )
         return RentalTransferReviewDTO(
             payment_id=payment.id, rental_id=rental_id, status=payment.status,
             amount_minor=payment.amount_minor,
+            declared_amount_minor=payment.declared_transfer_minor or payment.amount_minor,
         )
 
 

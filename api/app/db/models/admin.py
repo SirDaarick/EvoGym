@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Index, String, UniqueConstraint, Uuid, event, func, text
+from sqlalchemy import BigInteger, Boolean, CheckConstraint, DateTime, ForeignKey, Index, String, UniqueConstraint, Uuid, event, func, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -26,6 +26,25 @@ class AdminPasswordCredential(Base):
     is_owner: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
     failed_attempts: Mapped[int] = mapped_column(nullable=False, default=0, server_default="0")
     locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    totp_secret_encrypted: Mapped[str | None] = mapped_column(String(512))
+    totp_pending_secret_encrypted: Mapped[str | None] = mapped_column(String(512))
+    totp_enabled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    totp_last_used_step: Mapped[int | None] = mapped_column(BigInteger)
+
+
+class AdminTotpBackupCode(Base):
+    """Single-use hashed TOTP recovery backup codes for an Admin/Owner."""
+
+    __tablename__ = "admin_totp_backup_codes"
+    __table_args__ = (
+        UniqueConstraint("staff_id", "code_digest", name="uq_admin_totp_backup_staff_digest"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    staff_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("staff_users.id", ondelete="CASCADE"), nullable=False)
+    code_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class AdminAuthEvent(Base):

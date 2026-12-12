@@ -4,7 +4,7 @@ import { selectTheme } from '../shared/theme';
 import { Button } from '../shared/ui';
 import logo from '../assets/evogym-logo-128.webp';
 
-export type ShellIconName = 'home' | 'overview' | 'alerts' | 'attendance' | 'expenses' | 'members' | 'sales' | 'shifts' | 'inventory' | 'staff' | 'history' | 'plans' | 'gimi' | 'profile' | 'components';
+export type ShellIconName = 'home' | 'overview' | 'alerts' | 'attendance' | 'expenses' | 'members' | 'sales' | 'shifts' | 'inventory' | 'staff' | 'history' | 'plans' | 'gimi' | 'profile' | 'switch' | 'logout' | 'components';
 
 export interface ProductNavigationItem {
   label: string;
@@ -29,11 +29,23 @@ const navIcons: Record<ShellIconName, ReactNode> = {
   plans: <><rect x="4" y="3" width="16" height="18" rx="2" /><path d="M8 8h8M8 12h8M8 16h5" /></>,
   gimi: <><path d="M12 2a2 2 0 0 1 2 2v2a2 2 0 0 1-2 2 2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM4 11a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v7a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4v-7z" /><circle cx="9" cy="14" r="1" /><circle cx="15" cy="14" r="1" /><path d="M9 18h6" /></>,
   profile: <><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></>,
+  switch: <><path d="M16 3l4 4-4 4M20 7H8M8 21l-4-4 4-4M4 17h12" /></>,
+  logout: <><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" /></>,
   components: <><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" /></>,
 };
 
 function NavIcon({ name }: { name: ShellIconName }) {
   return <svg className="sidebar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{navIcons[name]}</svg>;
+}
+
+function PinIcon({ pinned }: { pinned: boolean }) {
+  return <svg width="16" height="16" viewBox="0 0 24 24" fill={pinned ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 17v5" /><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" /></svg>;
+}
+
+const PIN_STORAGE_KEY = 'evogym:sidebar-pinned';
+
+function initialPinned() {
+  try { return window.localStorage.getItem(PIN_STORAGE_KEY) === 'true'; } catch { return false; }
 }
 
 function SunIcon() {
@@ -67,7 +79,7 @@ export function ApplicationShell({ items, brandTo = '/', caption = 'Acceso verif
 }) {
   const location = useLocation();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
-  const [sidebarPinned, setSidebarPinned] = useState(false);
+  const [sidebarPinned, setSidebarPinned] = useState(initialPinned);
   const [sidebarHovered, setSidebarHovered] = useState(false);
   const [sidebarFocused, setSidebarFocused] = useState(false);
   const [dark, setDark] = useState(initialDarkMode);
@@ -132,6 +144,12 @@ export function ApplicationShell({ items, brandTo = '/', caption = 'Acceso verif
     return () => observer.disconnect();
   }, []);
 
+  function togglePinned() {
+    const next = !sidebarPinned;
+    setSidebarPinned(next);
+    try { window.localStorage.setItem(PIN_STORAGE_KEY, String(next)); } catch { /* Pin stays for this page only. */ }
+  }
+
   function toggleTheme() {
     const next = !dark;
     setDark(next);
@@ -159,7 +177,7 @@ export function ApplicationShell({ items, brandTo = '/', caption = 'Acceso verif
     if (dx > 0 && start.x >= 24 && start.x <= 48) setMobileNavOpen(true);
   }
 
-  return <div className="app-shell" data-testid="application-shell" onTouchStart={startTouch} onTouchCancel={() => { touchStart.current = null; }} onTouchEnd={endTouch}>
+  return <div className="app-shell" data-testid="application-shell" data-sidebar-pinned={sidebarPinned} onTouchStart={startTouch} onTouchCancel={() => { touchStart.current = null; }} onTouchEnd={endTouch}>
     <a href="#main-content" className="skip-link" inert={mobileNavOpen}>Ir al contenido</a>
     {mobileNavOpen && <div className="mobile-nav-backdrop" aria-hidden="true" onClick={closeMobileNav} />}
     <aside ref={sidebarElement} className="sidebar" aria-label={mobileNavOpen ? 'Navegación principal' : 'Barra lateral'} role={mobileNavOpen ? 'dialog' : undefined} aria-modal={mobileNavOpen ? true : undefined} data-mobile-open={mobileNavOpen} data-expanded={sidebarExpanded} onClickCapture={event => {
@@ -185,7 +203,7 @@ export function ApplicationShell({ items, brandTo = '/', caption = 'Acceso verif
     }} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setSidebarFocused(false); }}>
       <div className="sidebar-head"><Link className="brand" to={brandTo} title="EvoGym"><img src={logo} alt="EvoGym" width={128} height={124} /><span aria-hidden="true">EvoGym</span></Link>
         <button ref={mobileNavClose} className="mobile-nav-close" type="button" tabIndex={mobileNavOpen ? 0 : -1} aria-label="Cerrar navegación" onClick={closeMobileNav}>×</button>
-        <button className="sidebar-toggle" type="button" aria-label={sidebarPinned ? 'Liberar barra lateral' : 'Fijar barra lateral'} aria-pressed={sidebarPinned} aria-expanded={sidebarExpanded} onClick={() => setSidebarPinned(value => !value)} title={sidebarPinned ? 'Liberar barra lateral' : 'Fijar barra lateral'}><span aria-hidden="true">{sidebarPinned ? '‹' : '›'}</span></button></div>
+        <button className="sidebar-toggle" type="button" aria-label={sidebarPinned ? 'Liberar barra lateral' : 'Fijar barra lateral'} aria-pressed={sidebarPinned} aria-expanded={sidebarExpanded} onClick={togglePinned} title={sidebarPinned ? 'Liberar barra lateral' : 'Fijar barra lateral'}><PinIcon pinned={sidebarPinned} /></button></div>
       <p className="sidebar-caption">{caption}</p>
       <nav aria-label="Navegación principal">{items.map(item => item.to
         ? <NavLink key={item.label} to={item.to} aria-label={item.label} title={item.label} onClick={() => setMobileNavOpen(false)}>{item.icon && <NavIcon name={item.icon} />}<span className="sidebar-label" aria-hidden="true">{item.label}</span></NavLink>

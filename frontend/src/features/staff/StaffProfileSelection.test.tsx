@@ -151,8 +151,8 @@ describe('live StaffProfileSelection', () => {
     expect(screen.queryByRole('button', { name: /Ana Perez/ })).not.toBeInTheDocument();
   });
 
-  it('hides local demo entry unless the explicit demo flag is enabled', async () => {
-    vi.stubEnv('VITE_DEMO_MODE', 'false');
+  it('never offers a local demo entry', async () => {
+    vi.stubEnv('VITE_DEMO_MODE', 'true');
     const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
       const path = new URL(String(input)).pathname;
       if (path === '/api/v1/auth/refresh') return response(401);
@@ -162,7 +162,7 @@ describe('live StaffProfileSelection', () => {
     renderSelector(fetchImpl);
     expect(await screen.findByRole('heading', { name: 'Inicia sesión' })).toBeInTheDocument();
     expect(screen.queryByText(/No hay perfiles disponibles/)).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Modo Demo/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Modo Demo\b/ })).not.toBeInTheDocument();
   });
 
   it('shows Admin an unlinked roster card as disabled discovery, never as a PIN entry', async () => {

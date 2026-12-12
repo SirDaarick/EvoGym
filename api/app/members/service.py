@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from typing import Protocol
 from uuid import UUID
 
-from app.errors import HttpStatusError
+from app.errors import HttpStatusError, PublicDomainError
 from app.memberships.eligibility import evaluate_membership_access
 from app.members import queries as q, read_queries as rq
 from app.members.queries import DuplicateMemberNumberError
@@ -68,6 +68,8 @@ def _to_eligibility_dto(record) -> MemberEligibilityDTO:
 
 def _to_member_detail_dto(member, is_admin: bool, pending_balance_minor: int = 0) -> MemberDetailDTO:
     notes = member.notes if is_admin else None
+    derived = getattr(member, "membership_status", None)
+    effective_status = derived if (derived in ("expired", "inactive") and member.status == "active") else member.status
     return MemberDetailDTO(
         id=str(member.id),
         member_number=member.member_number,
@@ -79,12 +81,14 @@ def _to_member_detail_dto(member, is_admin: bool, pending_balance_minor: int = 0
         emergency_contact_name=member.emergency_contact_name,
         emergency_contact_phone=member.emergency_contact_phone,
         notes=notes,
-        status=member.status,
+        status=effective_status,
         joined_on=member.joined_on,
         credit_balance_minor=member.credit_balance_minor,
         photo_url=member.photo_url,
         pending_balance_minor=pending_balance_minor,
         has_pending_balance=pending_balance_minor > 0,
+        membership_ends_on=getattr(member, "membership_ends_on", None),
+        membership_status=derived or member.status,
     )
 
 
@@ -114,10 +118,33 @@ def resolve_caller_branch(session, principal: Principal, query_branch_id: UUID |
     return UUID("00000000-0000-0000-0000-000000000001")
 
 
-def list_members(factory, *, page, limit, search, status, sort_by, sort_dir) -> MemberListResponseDTO:
+def list_members(
+    factory,
+    *,
+    principal,
+    page,
+    limit,
+    search,
+    status,
+    sort_by,
+    sort_dir,
+    membership_status: str | None = None,
+) -> MemberListResponseDTO:
     with factory() as session:
+        from app.db.models.authorization import Branch
+
+        branch_id = resolve_caller_branch(session, principal, None, None)
+        branch = session.get(Branch, branch_id)
         result = q.list_members(
-            session, page=page, limit=limit, search=search, status=status, sort_by=sort_by, sort_dir=sort_dir,
+            session,
+            page=page,
+            limit=limit,
+            search=search,
+            status=status,
+            membership_status=membership_status,
+            sort_by=sort_by,
+            sort_dir=sort_dir,
+            branch_timezone=branch.timezone if branch else "America/Mexico_City",
         )
         return MemberListResponseDTO(
             items=[
@@ -127,7 +154,7 @@ def list_members(factory, *, page, limit, search, status, sort_by, sort_dir) -> 
                     full_name=item.full_name,
                     preferred_name=item.preferred_name,
                     phone=item.phone,
-                    status=item.status,
+                    status=getattr(item, "membership_status", item.status),
                     joined_on=item.joined_on,
                     credit_balance_minor=item.credit_balance_minor,
                     emergency_contact_name=item.emergency_contact_name,
@@ -158,8 +185,22 @@ def create_member(factory, principal: Principal, payload) -> MemberDetailDTO:
 
 def get_member(factory, principal: Principal, member_id: UUID) -> MemberDetailDTO:
     with factory() as session:
+        from zoneinfo import ZoneInfo
+        from app.db.models.authorization import Branch
+        from app.db.models.memberships import MembershipPeriod
+        from sqlalchemy import func, select
+
         member = _require_member(session, member_id)
         pending_balance_minor = q.get_member_pending_balance_minor(session, member.id)
+        branch_id = resolve_caller_branch(session, principal, None, None)
+        branch = session.get(Branch, branch_id)
+        branch_tz = branch.timezone if branch else "America/Mexico_City"
+        today = datetime.now(ZoneInfo(branch_tz)).date()
+        max_ends_on = session.scalar(
+            select(func.max(MembershipPeriod.ends_on)).where(MembershipPeriod.member_id == member.id)
+        )
+        member.membership_ends_on = max_ends_on
+        member.membership_status = q._derive_membership_status(member.status, max_ends_on, today)
         return _to_member_detail_dto(member, principal.is_admin, pending_balance_minor)
 
 
@@ -272,8 +313,10 @@ def member_summary(factory, principal: Principal, member_id: UUID, branch_id, x_
             "financial": {"has_pending_balance": bool(debts) or rental_debt > 0, "pending_balance_minor": sum(x.remaining for x in debts) + rental_debt,
                           "unpaid_order_id": debts[0].order_id if debts else None},
             "rentals": {"active_locker": {"code": locker[1].code, "expires_at": locker[0].ends_on,
-                "status": "expired" if locker[0].ends_on and locker[0].ends_on <= today else "active"} if locker else None,
-                "active_gloves": {"code": gloves[1].code, "returned": False} if gloves else None},
+                "status": "expired" if locker[0].ends_on and locker[0].ends_on <= today else "active",
+                "rental_id": str(locker[0].id), "asset_id": str(locker[1].id)} if locker else None,
+                "active_gloves": {"code": gloves[1].code, "returned": False,
+                "rental_id": str(gloves[0].id), "asset_id": str(gloves[1].id)} if gloves else None},
             "habits": {"weekly_visits": weekly, "attendance_tier": "risk" if at_risk else "high" if weekly >= 3 else "normal",
                 "greeting_prompt": "Reincorporación: Preguntar cómo ha estado tras varios días sin entrenar." if at_risk else
                     "Socio habitual: Saludo ágil y desear excelente entrenamiento." if weekly >= 3 else "Saludar cordialmente al socio.",
@@ -284,7 +327,7 @@ def member_summary(factory, principal: Principal, member_id: UUID, branch_id, x_
 
 
 def member_check_in_history(factory, principal: Principal, member_id: UUID, *, month, year, branch_id,
-                            x_branch_id, x_organization_id) -> list[dict]:
+                            x_branch_id, x_organization_id, with_debt: bool = False) -> list[dict]:
     start = datetime(year, month, 1, tzinfo=timezone.utc)
     end = datetime(year + (month == 12), month % 12 + 1, 1, tzinfo=timezone.utc)
     with factory() as session:
@@ -292,8 +335,17 @@ def member_check_in_history(factory, principal: Principal, member_id: UUID, *, m
         member = rq.get_member_reload_data(session, member_id, principal.is_admin, branch, x_organization_id, 1)
         if member is None:
             raise _not_found()
+        if with_debt:
+            start, end = rq.branch_month_bounds(session, branch, year, month)
+        visits = rq.list_check_ins_between(session, member_id, branch, start, end)
+        if with_debt:
+            return [
+                {"id": v.id, "occurred_at": v.occurred_at if v.occurred_at.tzinfo else v.occurred_at.replace(tzinfo=timezone.utc)}
+                for v in visits
+                if rq.is_debt_entry(v.access_warnings)
+            ]
         return [{"id": v.id, "branch_id": v.branch_id, "occurred_at": v.occurred_at, "access_reason": v.access_reason}
-                for v in rq.list_check_ins_between(session, member_id, branch, start, end)]
+                for v in visits]
 
 
 def reload_member(factory, principal: Principal, member_id: UUID, *, visit_limit, branch_id, x_branch_id,
@@ -306,4 +358,6 @@ def reload_member(factory, principal: Principal, member_id: UUID, *, visit_limit
         )
         if reload_dto is None:
             raise _not_found()
+        if reload_dto.financial.has_pending_balance:
+            reload_dto.financial.debt_entry_count = rq.count_debt_entries(session, member_id, caller_branch_id)
         return reload_dto

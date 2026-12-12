@@ -19,6 +19,7 @@ from app.observability.request_id import RequestIdMiddleware
 from app.observability.security import OperationalSecurityLogStore
 from app.db.session import create_session_factory
 from app.api.admin_auth import router as admin_auth_router
+from app.api.admin_totp import router as admin_totp_router
 from app.api.staff_credentials import router as staff_credentials_router
 from app.api.reception_auth import router as reception_auth_router
 from app.api.admin_sessions import router as admin_sessions_router
@@ -209,6 +210,61 @@ class _DevelopmentRecoveryDelivery:
         logging.getLogger("evogym.api").info("[DEV AUTH] Security notice for %s on %s", email, category)
 
 
+class _OperatorLogDelivery:
+    """Production delivery without an email provider: the server operator reads links from the API log.
+
+    shortcut: whoever can read the container log can approve owner devices; replace with an email provider.
+    """
+
+    _logger = logging.getLogger("evogym.api.operator")
+
+    def enqueue_recovery_link(self, email: str, link: str):
+        self._logger.warning("[OPERATOR AUTH] Password recovery link for %s: %s", email, link)
+
+    def enqueue_admin_device_approval(self, email: str, link: str):
+        self._logger.warning("[OPERATOR AUTH] Admin device approval link for %s: %s", email, link)
+
+    def enqueue_admin_security_notice(self, email: str, category: str):
+        self._logger.warning("[OPERATOR AUTH] Admin session replaced for %s on %s", email, category)
+
+
+class _SmtpDelivery:
+    """Production delivery by email (STARTTLS). Links go only to the verified recovery address."""
+
+    def __init__(self, settings: Settings):
+        if not settings.smtp_host or not settings.smtp_from:
+            raise RuntimeError("EVOGYM_ADMIN_APPROVAL_DELIVERY=smtp requires EVOGYM_SMTP_HOST and EVOGYM_SMTP_FROM.")
+        self._settings = settings
+
+    def _send(self, to: str, subject: str, text: str) -> None:
+        import smtplib
+        import ssl
+        from email.message import EmailMessage
+        message = EmailMessage()
+        message["From"], message["To"], message["Subject"] = self._settings.smtp_from, to, subject
+        message.set_content(text)
+        with smtplib.SMTP(self._settings.smtp_host, self._settings.smtp_port, timeout=10) as client:
+            # Default context verifies the server certificate and hostname; bare starttls() does not.
+            client.starttls(context=ssl.create_default_context())
+            if self._settings.smtp_username and self._settings.smtp_password:
+                client.login(self._settings.smtp_username, self._settings.smtp_password.get_secret_value())
+            client.send_message(message)
+
+    def enqueue_recovery_link(self, email: str, link: str):
+        self._send(email, "EvoGym: restablecer contraseña",
+                   f"Para restablecer tu contraseña de EvoGym abre este enlace (vence en 30 minutos):\n\n{link}\n\n"
+                   "Si no lo solicitaste, ignora este correo.")
+
+    def enqueue_admin_device_approval(self, email: str, link: str):
+        self._send(email, "EvoGym: aprobar inicio de sesión",
+                   f"Se intentó iniciar sesión como administrador en un equipo nuevo. Si fuiste tú, aprueba el acceso "
+                   f"abriendo este enlace (vence en 30 minutos):\n\n{link}\n\nSi no fuiste tú, cambia tu contraseña.")
+
+    def enqueue_admin_security_notice(self, email: str, category: str):
+        self._send(email, "EvoGym: nueva sesión de administrador",
+                   "Se abrió una nueva sesión de administrador y la anterior se cerró. Si no fuiste tú, cambia tu contraseña.")
+
+
 def create_app(settings: Settings | None = None, *, recovery_delivery=None) -> FastAPI:
     configuration = settings or get_settings()
     docs_url = "/docs" if configuration.docs_enabled else None
@@ -275,12 +331,17 @@ def create_app(settings: Settings | None = None, *, recovery_delivery=None) -> F
     application.state.session_factory = None
     if recovery_delivery is None and configuration.environment == "development":
         recovery_delivery = _DevelopmentRecoveryDelivery(application)
+    elif recovery_delivery is None and configuration.admin_approval_delivery == "operator_log":
+        recovery_delivery = _OperatorLogDelivery()
+    elif recovery_delivery is None and configuration.admin_approval_delivery == "smtp":
+        recovery_delivery = _SmtpDelivery(configuration)
     application.state.recovery_delivery = recovery_delivery
     application.state.auth_rate_limiter = _AuthRateLimiter()
     application.state.password_hash_capacity = BoundedSemaphore(configuration.auth_max_concurrent_hashes or 2)
     install_safe_logging(logging.getLogger("evogym.api"))
     application.include_router(build_health_router(readiness_probe))
     application.include_router(admin_auth_router)
+    application.include_router(admin_totp_router)
     application.include_router(staff_credentials_router)
     application.include_router(reception_auth_router)
     application.include_router(admin_sessions_router)
@@ -302,8 +363,9 @@ def create_app(settings: Settings | None = None, *, recovery_delivery=None) -> F
     application.include_router(pending_money_router)
     from app.api.owner_overview import router as owner_overview_router
     application.include_router(owner_overview_router)
-    from app.api.owner_history import router as owner_history_router
+    from app.api.owner_history import finance_router as owner_finance_router, router as owner_history_router
     application.include_router(owner_history_router)
+    application.include_router(owner_finance_router)
     from app.api.owner_attendance import router as owner_attendance_router
     application.include_router(owner_attendance_router)
     application.include_router(membership_access_router)
@@ -315,6 +377,8 @@ def create_app(settings: Settings | None = None, *, recovery_delivery=None) -> F
     application.include_router(sync_router)
     from app.api.whatsapp_webhook import router as whatsapp_webhook_router
     application.include_router(whatsapp_webhook_router)
+    from app.api.mercadopago_webhook import router as mercadopago_webhook_router
+    application.include_router(mercadopago_webhook_router)
     from app.api.owner_gimi import router as owner_gimi_router
     application.include_router(owner_gimi_router)
     install_error_handlers(application)

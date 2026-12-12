@@ -7,7 +7,7 @@ from datetime import datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
 
 EVENT_ID_PATTERN = r"^[A-Z]+-[A-Z0-9]{2,8}-[0-9]{5,}$"
 MAX_SAFE_INTEGER = 2**53 - 1  # JS Number.MAX_SAFE_INTEGER; both canonicalizers must agree on this bound
@@ -57,6 +57,8 @@ class CheckInPayload(_Strict):
     period_id: UUID
     branch_id: UUID
     local_access_decision: Literal["valid", "valid_with_outstanding_balance", "denied"]
+    online_idempotency_key: str | None = Field(default=None, min_length=1, max_length=128, pattern=IDEMPOTENCY_KEY_PATTERN)
+    confirm_outstanding_balance: StrictBool = False
 
 
 class CashSaleItem(_Strict):
@@ -88,8 +90,15 @@ class ShiftOpenPayload(_Strict):
 class ArqueoClosePayload(_Strict):
     shift_ref: str = Field(min_length=1, max_length=64)
     denomination_counts: list[DenominationCount] = Field(default_factory=list)
+    counted_cash_minor: int | None = Field(default=None, ge=0)  # manual total; mutually exclusive with denomination_counts
     voucher_count: int = Field(default=0, ge=0)
     closing_notes: str | None = Field(default=None, max_length=2000)
+
+    @model_validator(mode="after")
+    def _one_count_source(self):
+        if self.counted_cash_minor is not None and self.denomination_counts:
+            raise ValueError("send either denomination_counts or counted_cash_minor, not both")
+        return self
 
 
 _PAYLOADS: dict[str, type[_Strict]] = {

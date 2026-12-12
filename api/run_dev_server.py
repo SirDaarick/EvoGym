@@ -38,5 +38,5 @@ app = create_app(settings, recovery_delivery=delivery)
 delivery.app = app
 
 if __name__ == "__main__":
-    port = int(os.environ.get("PORT", 8080))
+    port = int(os.environ.get("PORT", 8005))
     uvicorn.run(app, host="127.0.0.1", port=port, log_level="info")

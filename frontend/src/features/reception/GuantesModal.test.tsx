@@ -1,6 +1,7 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
+import { renderWithQuery } from '@/test/renderWithQuery';
 import { GuantesModal } from './GuantesModal';
 
 const branchId = 'branch-001';
@@ -36,7 +37,7 @@ function makeRequest(assets: unknown[], rentals: unknown[], extra?: (url: string
 }
 
 function renderModal(apiRequest: ReturnType<typeof makeRequest>, props: Record<string, unknown> = {}) {
-  return render(
+  return renderWithQuery(
     <GuantesModal isOpen onClose={vi.fn()} apiRequest={apiRequest} branchId={branchId} registerId={registerId} {...props} />
   );
 }
@@ -53,7 +54,7 @@ function postBody(apiRequest: ReturnType<typeof makeRequest>, urlPart: string) {
 }
 
 describe('GuantesModal (live only)', () => {
-  it('renders server gloves with available and rented states and no demo data', async () => {
+  it('renders server gloves with available and rented states', async () => {
     const request = makeRequest(
       [glove(), glove({ id: 'asset-2', code: '#02', color: 'Negro', ounces: 14, active_rental_id: 'rental-1' })],
       [rental()]
@@ -67,10 +68,23 @@ describe('GuantesModal (live only)', () => {
     expect(screen.getAllByRole('button').filter(b => b.classList.contains('guante-card'))).toHaveLength(2);
   });
 
+  it('flags only the glove rentals the server marks overdue', async () => {
+    const request = makeRequest(
+      [glove(), glove({ id: 'asset-2', code: '#02', active_rental_id: 'rental-1' }),
+        glove({ id: 'asset-3', code: '#03', active_rental_id: 'rental-3' })],
+      [rental({ overdue: true }), rental({ id: 'rental-3', asset_id: 'asset-3', overdue: false })]
+    );
+    renderModal(request);
+
+    await screen.findByText('#01 · Rojo · 12 oz');
+    expect(screen.getAllByText('Sin devolver (de otro día)')).toHaveLength(1);
+    expect(screen.getByText('#02 · Rojo · 12 oz').closest('button')).toHaveTextContent('Sin devolver');
+  });
+
   it('does not render when closed and closes with button and Escape', async () => {
     const onClose = vi.fn();
     const request = makeRequest([glove()], []);
-    const { rerender } = render(
+    const { rerender } = renderWithQuery(
       <GuantesModal isOpen onClose={onClose} apiRequest={request} branchId={branchId} registerId={registerId} />
     );
     await userEvent.click(screen.getByRole('button', { name: 'Cerrar modal de guantes' }));
@@ -305,5 +319,81 @@ describe('GuantesModal saldo a favor', () => {
     expect(await screen.findByText(/Puedes agregarlo desde el perfil del socio/)).toBeInTheDocument();
     expect(postBody(request, '/api/v1/rentals/gloves')).toMatchObject({ components: [{ method: 'cash', amount_minor: 2500 }] });
     expect(postBody(request, '/member-credit-deposits')).toEqual({ member_id: 'member-9', amount_minor: 500 });
+  });
+});
+
+describe('GuantesModal shared member picker', () => {
+  const memberUrls = (request: ReturnType<typeof makeRequest>) =>
+    request.mock.calls.map(([url]) => String(url)).filter(url => url.startsWith('/api/v1/members?'));
+
+  it('filters the one directory page loaded on focus without a per-term search', async () => {
+    const request = makeRequest([glove()], []);
+    renderModal(request);
+    await screen.findByText('#01 · Rojo · 12 oz');
+
+    const input = screen.getByRole('combobox', { name: 'Buscar socio activo' });
+    await userEvent.click(input);
+    await userEvent.type(input, 'Mariana');
+    expect(await screen.findByText('Mariana López')).toBeVisible();
+    expect(memberUrls(request)).toEqual(['/api/v1/members?page=1&limit=100']);
+  });
+
+  it('assigns the keyboard-selected member and keeps the rental payload', async () => {
+    const request = makeRequest([glove()], [], (url, init) =>
+      url === '/api/v1/rentals/gloves' && init?.method === 'POST'
+        ? new Response(JSON.stringify(rental({ id: 'new', asset_id: 'asset-1', member_id: 'member-9', member_name: 'Mariana López' })), { status: 201 })
+        : undefined
+    );
+    renderModal(request);
+    await screen.findByText('#01 · Rojo · 12 oz');
+
+    await userEvent.type(screen.getByRole('combobox', { name: 'Buscar socio activo' }), 'Mariana');
+    await screen.findByText('Mariana López');
+    await userEvent.keyboard('{ArrowDown}{Enter}');
+
+    expect(screen.getByText('Socio asignado:')).toBeVisible();
+    expect(screen.getByText('Mariana López')).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: /revisar cobro|proceder al cobro/i }));
+    await userEvent.click(screen.getByRole('radio', { name: 'Efectivo' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Confirmar cobro y entregar' }));
+
+    await screen.findByText('Renta confirmada');
+    expect(postBody(request, '/api/v1/rentals/gloves')).toMatchObject({
+      member_id: 'member-9', asset_id: 'asset-1', expected_total_minor: 2500,
+    });
+  });
+
+  it('closes only the results on the first Escape and the modal on the second', async () => {
+    const onClose = vi.fn();
+    const request = makeRequest([glove()], []);
+    renderWithQuery(
+      <GuantesModal isOpen onClose={onClose} apiRequest={request} branchId={branchId} registerId={registerId} />
+    );
+    await screen.findByText('#01 · Rojo · 12 oz');
+
+    await userEvent.type(screen.getByRole('combobox', { name: 'Buscar socio activo' }), 'Mariana');
+    await screen.findByText('Mariana López');
+    await userEvent.keyboard('{Escape}');
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.queryByText('Mariana López')).not.toBeInTheDocument();
+
+    await userEvent.keyboard('{Escape}');
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the initial member assigned and reads the authoritative credit detail', async () => {
+    const request = makeRequest([glove()], [], (url) =>
+      url === '/api/v1/members/member-7'
+        ? new Response(JSON.stringify({ id: 'member-7', credit_balance_minor: 5000 }), { status: 200 })
+        : undefined
+    );
+    renderModal(request, { initialMemberId: 'member-7', initialMemberName: 'Lucía Ramos', initialMemberPhone: '5550001111' });
+    await screen.findByText('#01 · Rojo · 12 oz');
+
+    expect(screen.getByText('Lucía Ramos')).toBeVisible();
+    expect(screen.getByText('Tel: 5550001111')).toBeVisible();
+    expect(screen.queryByRole('combobox', { name: 'Buscar socio activo' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /revisar cobro|proceder al cobro/i }));
+    expect(await screen.findByLabelText('Usar saldo a favor')).toBeVisible();
   });
 });

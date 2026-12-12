@@ -86,7 +86,7 @@ def get_member_debt(session: Session, member_id: UUID) -> tuple[bool, int, datet
         select(MembershipDebtPayment).where(MembershipDebtPayment.debt_id.in_(debt_ids))
     ).all()
     payments_sum = sum(p.amount_minor for p in payments)
-    total_initial = sum(d.initial_outstanding_minor for d in debts)
+    total_initial = sum(d.principal_minor for d in debts)
     latest_dt = max(
         [d.created_at for d in debts] + ([p.created_at for p in payments] if payments else [])
     )

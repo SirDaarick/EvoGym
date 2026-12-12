@@ -1,11 +1,16 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import {
   checkKnowledgeExpiry,
   answerGimiQuery,
   INITIAL_KNOWLEDGE_VAULT,
+  saveStoredKnowledgeVault,
+  searchVault,
 } from './gimiStore';
-import { createDemoState } from '../../demo/adapter';
+import { createEmptyState } from '../../domain/emptyState';
 import type { KnowledgeItem } from '../../domain/gimi';
+
+// Fixed clock so the seeded vault promotion (expires 2026-10-15) is still active.
+const createState = () => ({ ...createEmptyState(), demoClock: '2026-10-08T12:00:00-06:00' });
 
 describe('gimiStore & logic engine', () => {
   it('correctly calculates expiration status and days remaining', () => {
@@ -48,7 +53,7 @@ describe('gimiStore & logic engine', () => {
   });
 
   it('answers promotion queries with active promotions and ignores expired ones', () => {
-    const state = createDemoState();
+    const state = createState();
     const result = answerGimiQuery('¿Hay alguna promoción o descuento?', 'RECEPTION', state);
 
     expect(result.content).toContain('promociones vigentes');
@@ -59,7 +64,7 @@ describe('gimiStore & logic engine', () => {
   });
 
   it('provides tailored business metrics for OWNER and front-desk guidance for RECEPTION', () => {
-    const state = createDemoState();
+    const state = createState();
 
     const ownerResult = answerGimiQuery('¿Cómo van los socios y la asistencia?', 'OWNER', state);
     expect(ownerResult.content).toContain('Métricas de Dirección EvoGym');
@@ -72,7 +77,7 @@ describe('gimiStore & logic engine', () => {
   });
 
   it('answers questions about gloves, lockers, inventory and cash drawer correctly', () => {
-    const state = createDemoState();
+    const state = createState();
 
     // Gloves & lockers
     const rentalsResult = answerGimiQuery('¿Cuánto cuesta la renta de casilleros y guantes?', 'RECEPTION', state);
@@ -88,5 +93,39 @@ describe('gimiStore & logic engine', () => {
     const cashResult = answerGimiQuery('¿Cómo registro un gasto en la caja del turno?', 'RECEPTION', state);
     expect(cashResult.content).toContain('Procedimiento de Caja y Turnos');
     expect(cashResult.content).toContain('Gasto');
+  });
+
+  describe('answers from the knowledge vault', () => {
+    afterEach(() => sessionStorage.clear());
+
+    it('answers questions without a dedicated branch from matching vault items', () => {
+      const result = answerGimiQuery('¿A qué hora es el sparring de los sábados?', 'RECEPTION', createState());
+      expect(result.content).toContain('Horarios de clases de Box y Sparring guiado');
+      expect(result.content).toContain('Sábados 10:00 AM a 12:00 PM');
+    });
+
+    it('says the vault has no answer instead of inventing one', () => {
+      const result = answerGimiQuery('¿Se permiten mascotas?', 'RECEPTION', createState());
+      expect(result.content).toContain('No encontré información sobre eso en la bóveda');
+    });
+
+    it('reflects vault edits in prices instead of hardcoded tariffs', () => {
+      const edited = INITIAL_KNOWLEDGE_VAULT.map(item =>
+        item.id === 'vault-04' ? { ...item, content: 'Gym Mensual: $650 MXN.' } : item
+      );
+      saveStoredKnowledgeVault(edited);
+      const result = answerGimiQuery('¿Cuál es el precio de la membresía?', 'RECEPTION', createState());
+      expect(result.content).toContain('$650 MXN');
+      expect(result.content).not.toContain('$500 MXN');
+
+      saveStoredKnowledgeVault([]);
+      const empty = answerGimiQuery('¿Cuál es el precio de la membresía?', 'RECEPTION', createState());
+      expect(empty.content).toContain('No hay tarifas vigentes registradas en la bóveda');
+    });
+
+    it('ranks vault items by shared topic words and ignores filler-only queries', () => {
+      expect(searchVault('guantes de 16oz', INITIAL_KNOWLEDGE_VAULT)[0].id).toBe('vault-03');
+      expect(searchVault('¿que hay?', INITIAL_KNOWLEDGE_VAULT)).toEqual([]);
+    });
   });
 });

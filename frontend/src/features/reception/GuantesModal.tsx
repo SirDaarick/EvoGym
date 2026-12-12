@@ -1,12 +1,11 @@
-import { isComposing } from '../../shared/isComposing';
-import { useIsDarkMode } from '../../shared/theme';
 import { formatMoney } from '@/shared/formatters/money';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import type { GloveItem } from '../../domain/models';
 import { Button, FormField, Notice, useFieldErrors } from '../../shared/ui';
-import AnimatedList from '../catalog/react-bits/AnimatedList';
 import SwipeToast from '../catalog/react-bits/SwipeToast';
 import { CurrentPurchaseCard, type CheckoutPaymentBreakdown } from './CurrentPurchaseCard';
+import { LiveMemberPicker } from './home/LiveMemberPicker';
+import type { SearchMember } from './home/useMemberSearch';
 import type { AuthenticatedRequest } from '../../api/inventoryApi';
 import { getMember } from '../../api/membersApi';
 import { depositMemberCredit } from '../../api/memberCreditApi';
@@ -30,7 +29,7 @@ import {
   type DepositEndErrors,
 } from './rentalPayments';
 
-/** Live-only: rentals are server-backed (no demo fallback). */
+/** Rentals are server-backed. */
 export interface GuantesModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -38,12 +37,13 @@ export interface GuantesModalProps {
   branchId: string;
   registerId?: string;
   isAdmin?: boolean;
-}
-
-interface MemberSearchResult {
-  id: string;
-  full_name: string;
-  phone: string;
+  hasOpenShift?: boolean;
+  initialGloveId?: string | null;
+  initialMemberId?: string | null;
+  initialMemberName?: string | null;
+  initialMemberPhone?: string | null;
+  initialAction?: 'rent' | 'return' | null;
+  onSuccess?: () => void;
 }
 
 export function GuantesModal({
@@ -53,12 +53,18 @@ export function GuantesModal({
   registerId,
   branchId,
   isAdmin = false,
+  hasOpenShift,
+  initialGloveId,
+  initialMemberId,
+  initialMemberName,
+  initialMemberPhone,
+  initialAction,
+  onSuccess,
 }: GuantesModalProps) {
 
   // Live state
   const [liveAssets, setLiveAssets] = useState<RentalAssetDTO[]>([]);
   const [liveRentals, setLiveRentals] = useState<RentalDTO[]>([]);
-  const [liveMembers, setLiveMembers] = useState<MemberSearchResult[]>([]);
   const [selectedLiveMember, setSelectedLiveMember] = useState<{ id: string; name: string; phone?: string } | null>(null);
 
   // Admin controls state
@@ -77,8 +83,8 @@ export function GuantesModal({
   const [depositReason, setDepositReason] = useState('');
   const [depositErrors, setDepositErrors] = useState<DepositEndErrors>({});
 
-  const [selectedGloveId, setSelectedGloveId] = useState<string>('glove-01');
-  const [assignedMemberId, setAssignedMemberId] = useState<string | null>(null);
+  const [selectedGloveId, setSelectedGloveId] = useState<string>(initialGloveId || 'glove-01');
+  const [assignedMemberId, setAssignedMemberId] = useState<string | null>(initialMemberId ?? null);
 
   // Saldo a favor of the selected member; unknown balance simply hides the tick.
   const [memberCreditMinor, setMemberCreditMinor] = useState(0);
@@ -93,20 +99,12 @@ export function GuantesModal({
     return () => { active = false; };
   }, [assignedMemberId, apiRequest]);
 
-  const [memberQuery, setMemberQuery] = useState('');
-  const [isSearchOpen, setIsSearchOpen] = useState(false);
-  const [selectedMemberIndex, setSelectedMemberIndex] = useState(-1);
-  const memberSearchContainerRef = useRef<HTMLDivElement>(null);
-  const memberInputRef = useRef<HTMLInputElement>(null);
-
   const [toast, setToast] = useState<{
     open: boolean;
     title: string;
     description: string;
     type: 'success' | 'error' | 'warning';
   } | null>(null);
-
-  const dark = useIsDarkMode();
 
   const refreshLive = useCallback(async () => {
     try {
@@ -118,6 +116,9 @@ export function GuantesModal({
       setLiveRentals(rentalsPage.items);
       if (assetsPage.items.length > 0) {
         setSelectedGloveId(current => {
+          if (initialGloveId && assetsPage.items.some(a => a.id === initialGloveId)) {
+            return initialGloveId;
+          }
           if (assetsPage.items.some(a => a.id === current)) return current;
           return assetsPage.items[0].id;
         });
@@ -125,41 +126,13 @@ export function GuantesModal({
     } catch {
       // In live mode, error handling retained
     }
-  }, [apiRequest, branchId]);
+  }, [apiRequest, branchId, initialGloveId]);
 
   useEffect(() => {
     if (isOpen) {
       void refreshLive();
     }
   }, [isOpen, refreshLive]);
-
-  // Live member search
-  useEffect(() => {
-    if (!isOpen) return;
-    const q = memberQuery.trim();
-    if (q.length < 2) {
-      setLiveMembers([]);
-      return;
-    }
-    let active = true;
-    const timer = setTimeout(async () => {
-      try {
-        const params = new URLSearchParams({ page: '1', limit: '20', search: q });
-        const res = await apiRequest(`/api/v1/members?${params}`);
-        if (!res.ok) return;
-        const data = (await res.json()) as { items?: MemberSearchResult[] };
-        if (active && Array.isArray(data.items)) {
-          setLiveMembers(data.items);
-        }
-      } catch {
-        if (active) setLiveMembers([]);
-      }
-    }, 250);
-    return () => {
-      active = false;
-      clearTimeout(timer);
-    };
-  }, [isOpen, apiRequest, memberQuery]);
 
   // Handle escape key
   useEffect(() => {
@@ -173,28 +146,18 @@ export function GuantesModal({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
 
-  // Handle outside click for member search combobox
-  useEffect(() => {
-    function handleClickOutside(event: MouseEvent | PointerEvent) {
-      if (memberSearchContainerRef.current && !memberSearchContainerRef.current.contains(event.target as Node)) {
-        setIsSearchOpen(false);
-      }
-    }
-    document.addEventListener('pointerdown', handleClickOutside);
-    return () => {
-      document.removeEventListener('pointerdown', handleClickOutside);
-    };
-  }, []);
-
   // Reset state when opening
   useEffect(() => {
     if (isOpen) {
-      setAssignedMemberId(null);
-      setSelectedLiveMember(null);
+      setAssignedMemberId(initialMemberId ?? null);
+      setSelectedLiveMember(initialMemberId ? { id: initialMemberId, name: initialMemberName || 'Socio', phone: initialMemberPhone || undefined } : null);
       setToast(null);
       setIsAdminMode(false);
+      if (initialGloveId) {
+        setSelectedGloveId(initialGloveId);
+      }
     }
-  }, [isOpen]);
+  }, [isOpen, initialMemberId, initialMemberName, initialMemberPhone, initialGloveId]);
 
   if (!isOpen) return null;
 
@@ -230,33 +193,14 @@ export function GuantesModal({
 
   const assignedMember = selectedLiveMember;
 
+  function handleAssignMember(member: SearchMember) {
+    setAssignedMemberId(member.id);
+    setSelectedLiveMember({ id: member.id, name: member.full_name, phone: member.phone });
+  }
 
-  const flatActiveMembers = liveMembers.map(m => ({ id: m.id, name: m.full_name, phone: m.phone }));
-
-  const memberGroups =
-    liveMembers.length > 0
-      ? [
-          {
-            label: 'Socios encontrados',
-            items: liveMembers.map(m => ({
-              id: m.id,
-              title: m.full_name,
-              description: 'Socio del gimnasio',
-              meta: m.phone || undefined,
-              member: { id: m.id, name: m.full_name, phone: m.phone },
-            })),
-          },
-        ]
-      : [];
-
-  function handleAssignMember(memberId: string, memberObj?: { id: string; name: string; phone?: string }) {
-    setAssignedMemberId(memberId);
-    if (memberObj) {
-      setSelectedLiveMember(memberObj);
-    }
-    setIsSearchOpen(false);
-    setMemberQuery('');
-    setSelectedMemberIndex(-1);
+  function clearAssignedMember() {
+    setAssignedMemberId(null);
+    setSelectedLiveMember(null);
   }
 
   function selectGlove(id: string) {
@@ -315,6 +259,7 @@ export function GuantesModal({
         }
       }
       await refreshLive();
+      onSuccess?.();
       const memberName = assignedMember?.name ?? 'socio';
       setAssignedMemberId(null);
       setSelectedLiveMember(null);
@@ -355,6 +300,7 @@ export function GuantesModal({
     try {
       await apiReturnGlove(apiRequest, selectedGlove.rentalId, crypto.randomUUID(), built.body);
       await refreshLive();
+      onSuccess?.();
       setDepositRefundPesos(null);
       setDepositReason('');
       setToast({
@@ -494,7 +440,7 @@ export function GuantesModal({
             <h2 id="guantes-modal-title">Guantes</h2>
             <p className="muted">Control de préstamo y renta de guantes de entrenamiento</p>
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <div className="guantes-modal-header-actions">
             {isAdmin && (
               <Button
                 variant="secondary"
@@ -546,6 +492,9 @@ export function GuantesModal({
                   <span className="guante-card-client">
                     {isAvailable ? 'Disponible' : glove.assignedMemberName || 'Prestado'}
                   </span>
+                  {glove.rentalId && liveRentals.find(r => r.id === glove.rentalId)?.overdue && (
+                    <span className="guante-card-overdue">Sin devolver (de otro día)</span>
+                  )}
                   <span className="guante-card-price">{formatMoney(glove.priceMinor)} MXN</span>
                 </button>
               );
@@ -553,7 +502,7 @@ export function GuantesModal({
           </div>
 
           {/* Right Sidebar */}
-          {selectedGlove && (
+          {selectedGlove ? (
             <div className="guantes-sidebar-column">
               {isAdminMode ? (
                 /* Admin Panel */
@@ -701,110 +650,24 @@ export function GuantesModal({
                   confirmActionLabel="Confirmar cobro y entregar"
                   step1ActionLabel={`Proceder al cobro · ${formatMoney(selectedGlove.priceMinor)} MXN →`}
                   step1ActionDisabled={!assignedMemberId}
-                  useLiveCardIntent
+                  hasOpenShift={hasOpenShift}
                   statusMessage={depositNotice(depositMinor)}
                   statusType="warning"
                   allowCredit
                   assignedMember={assignedMember ? { id: assignedMember.id, name: assignedMember.name, phone: assignedMember.phone, creditMinor: memberCreditMinor } : null}
-                  onAssignMemberClick={() => setIsSearchOpen(true)}
                   onConfirmPayment={handleConfirmRental}
                 >
-                  {/* Step 1: Member Assignment */}
                   <div className="modal-cart-section">
-                    <h3 className="modal-cart-section-title">Asignar a socio</h3>
                     {!assignedMember ? (
-                      <div className="cart-member-search" ref={memberSearchContainerRef}>
-                        <div className="field">
-                          <label htmlFor="guantes-assign-member-input">Buscar socio activo</label>
-                          <div className="cart-member-search-input-wrap">
-                            <input
-                              ref={memberInputRef}
-                              id="guantes-assign-member-input"
-                              type="text"
-                              role="combobox"
-                              aria-label="Buscar socio activo"
-                              aria-expanded={isSearchOpen}
-                              aria-autocomplete="list"
-                              autoComplete="off"
-                              placeholder="Buscar por nombre o teléfono..."
-                              value={memberQuery}
-                              onFocus={() => setIsSearchOpen(true)}
-                              onChange={e => {
-                                setMemberQuery(e.target.value);
-                                setIsSearchOpen(true);
-                                setSelectedMemberIndex(-1);
-                              }}
-                              onKeyDown={e => {
-                                if (isComposing(e.nativeEvent)) return;
-                                if (e.key === 'Escape') {
-                                  setIsSearchOpen(false);
-                                } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-                                  e.preventDefault();
-                                  setIsSearchOpen(true);
-                                  const count = flatActiveMembers.length;
-                                  if (count > 0) {
-                                    const next =
-                                      selectedMemberIndex < 0
-                                        ? e.key === 'ArrowDown' ? 0 : count - 1
-                                        : (selectedMemberIndex + (e.key === 'ArrowDown' ? 1 : -1) + count) % count;
-                                    setSelectedMemberIndex(next);
-                                  }
-                                } else if (e.key === 'Enter') {
-                                  e.preventDefault();
-                                  if (selectedMemberIndex >= 0 && selectedMemberIndex < flatActiveMembers.length) {
-                                    const m = flatActiveMembers[selectedMemberIndex];
-                                    handleAssignMember(m.id, m);
-                                  }
-                                }
-                              }}
-                            />
-                            {memberQuery && (
-                              <button
-                                type="button"
-                                className="cart-search-clear-btn"
-                                aria-label="Limpiar búsqueda"
-                                onClick={() => {
-                                  setMemberQuery('');
-                                  memberInputRef.current?.focus();
-                                }}
-                              >
-                                ×
-                              </button>
-                            )}
-                          </div>
-                        </div>
-
-                        {/* Dropdown list */}
-                        {isSearchOpen && (
-                          <div className="cart-member-dropdown" onMouseDown={e => e.preventDefault()}>
-                            {flatActiveMembers.length > 0 ? (
-                              <AnimatedList
-                                id="guantes-member-item"
-                                listboxId="guantes-member-results"
-                                tabIndex={-1}
-                                groups={memberGroups}
-                                selectedIndex={selectedMemberIndex}
-                                onSelectedIndexChange={setSelectedMemberIndex}
-                                onItemSelect={(_item, index) => {
-                                  const m = flatActiveMembers[index];
-                                  if (m) handleAssignMember(m.id, m);
-                                }}
-                                theme={dark ? 'dark' : 'light'}
-                                accentColor="#FC6C06"
-                                frame={false}
-                                loop={false}
-                                animation="pop"
-                                width="100%"
-                                maxHeight={200}
-                              />
-                            ) : (
-                              <p className="cart-no-members-msg" role="status">
-                                No hay socios activos coincidentes.
-                              </p>
-                            )}
-                          </div>
-                        )}
-                      </div>
+                      <LiveMemberPicker
+                        request={apiRequest}
+                        member={null}
+                        locked={false}
+                        label="Buscar socio activo"
+                        placeholder="Buscar por nombre o teléfono..."
+                        onSelect={handleAssignMember}
+                        onClear={clearAssignedMember}
+                      />
                     ) : (
                       <div className="assigned-member-card">
                         <div className="assigned-member-info">
@@ -816,11 +679,7 @@ export function GuantesModal({
                           variant="secondary"
                           className="button-sm"
                           aria-label="Desasignar socio"
-                          onClick={() => {
-                            setAssignedMemberId(null);
-                            setSelectedLiveMember(null);
-                            setMemberQuery('');
-                          }}
+                          onClick={clearAssignedMember}
                         >
                           Desasignar
                         </Button>
@@ -828,25 +687,12 @@ export function GuantesModal({
                     )}
                   </div>
 
-                  {/* Step 1: Glove Specs */}
-                  <div className="modal-cart-section" style={{ marginTop: '8px' }}>
-                    <h3 className="modal-cart-section-title">Especificación de los guantes</h3>
+                  <div className="modal-cart-section">
+                    <h3 className="modal-cart-section-title">Detalle de la renta</h3>
                     <div className="guantes-spec-list">
                       <div className="guantes-spec-row">
-                        <span className="muted">Código:</span>
-                        <strong>{selectedGlove.code}</strong>
-                      </div>
-                      <div className="guantes-spec-row">
-                        <span className="muted">Color:</span>
-                        <strong>{selectedGlove.color}</strong>
-                      </div>
-                      <div className="guantes-spec-row">
-                        <span className="muted">Onzas:</span>
-                        <strong>{selectedGlove.ounces} oz</strong>
-                      </div>
-                      <div className="guantes-spec-row">
-                        <span className="muted">Estado:</span>
-                        <span className="guante-badge guante-badge-available">Disponible</span>
+                        <span className="muted">Guantes:</span>
+                        <strong>{selectedGlove.color} · {selectedGlove.ounces} oz</strong>
                       </div>
                       <div className="guantes-spec-row">
                         <span className="muted">Tarifa:</span>
@@ -862,20 +708,26 @@ export function GuantesModal({
                   </div>
                 </CurrentPurchaseCard>
               ) : (
-                /* Rented Glove Details and Return */
-                <>
-                  <div className="guantes-bento-card">
-                    <h3>Socio asignado</h3>
-                    <div className="guantes-assigned-details">
+                /* Rented glove: same panel shape as the purchase card, return action pinned in the footer. */
+                <section className="panel cart-checkout-panel current-purchase-card current-purchase-card--modal" aria-labelledby="glove-return-title">
+                  <div className="cart-header-top">
+                    <div className="cart-heading-row">
+                      <h2 id="glove-return-title">Guantes {selectedGlove.code}</h2>
+                      <span className="guante-badge guante-badge-rented">En uso</span>
+                    </div>
+                  </div>
+                  <div className="cart-scrollable-body">
+                    {selectedRental?.overdue && (
+                      <Notice tone="warning">Sin devolver desde otro día. Revisa con el socio antes de registrar la devolución.</Notice>
+                    )}
+                    <div className="guantes-spec-list op-detail-list">
                       <div className="guantes-spec-row">
-                        <span className="muted">Asignado a:</span>
-                        <strong>
-                          {selectedGlove.assignedMemberName || 'Socio'}
-                        </strong>
+                        <span className="muted">Socio:</span>
+                        <strong>{selectedGlove.assignedMemberName || 'Socio'}</strong>
                       </div>
                       {selectedGlove.assignedAt && (
                         <div className="guantes-spec-row">
-                          <span className="muted">Prestado el:</span>
+                          <span className="muted">Prestado a las:</span>
                           <span>
                             {new Date(selectedGlove.assignedAt).toLocaleTimeString('es-MX', {
                               hour: '2-digit',
@@ -885,73 +737,51 @@ export function GuantesModal({
                         </div>
                       )}
                       <div className="guantes-spec-row">
-                        <span className="muted">Estado:</span>
-                        <span className="guante-badge guante-badge-rented">En uso · Rentado</span>
+                        <span className="muted">Guantes:</span>
+                        <strong>{selectedGlove.color} · {selectedGlove.ounces} oz</strong>
+                      </div>
+                      <div className="guantes-spec-row">
+                        <span className="muted">Cobro:</span>
+                        <strong>
+                          {selectedGlove.paymentStatus === 'pending'
+                            ? `Transferencia pendiente · ${formatMoney(selectedGlove.priceMinor)} MXN`
+                            : `Pagado: ${
+                                selectedGlove.paymentMethod === 'card'
+                                  ? 'Tarjeta'
+                                  : selectedGlove.paymentMethod === 'transfer'
+                                  ? 'Transferencia'
+                                  : 'Efectivo'
+                              } · ${formatMoney(selectedGlove.priceMinor)} MXN`}
+                        </strong>
                       </div>
                     </div>
+
+                    {selectedRental && heldDeposit > 0 && (
+                      <DepositEndSection
+                        idPrefix="glove"
+                        rental={selectedRental}
+                        refundPesos={refundPesosValue}
+                        reason={depositReason}
+                        errors={depositErrors}
+                        onRefundChange={value => { setDepositRefundPesos(value); setDepositErrors({}); }}
+                        onReasonChange={value => { setDepositReason(value); setDepositErrors({}); }}
+                      />
+                    )}
                   </div>
-
-                  <div className="guantes-bento-card">
-                    <h3>Especificación de los guantes</h3>
-                    <div className="guantes-spec-list">
-                      <div className="guantes-spec-row">
-                        <span className="muted">Código:</span>
-                        <strong>{selectedGlove.code}</strong>
-                      </div>
-                      <div className="guantes-spec-row">
-                        <span className="muted">Color:</span>
-                        <strong>{selectedGlove.color}</strong>
-                      </div>
-                      <div className="guantes-spec-row">
-                        <span className="muted">Onzas:</span>
-                        <strong>{selectedGlove.ounces} oz</strong>
-                      </div>
-                      <div className="guantes-spec-row">
-                        <span className="muted">Estado:</span>
-                        <strong>En uso</strong>
-                      </div>
-                      <div className="guantes-spec-row">
-                        <span className="muted">Tarifa:</span>
-                        <strong>{formatMoney(selectedGlove.priceMinor)} MXN</strong>
-                      </div>
-                    </div>
-                  </div>
-
-                  {selectedRental && heldDeposit > 0 && (
-                    <DepositEndSection
-                      idPrefix="glove"
-                      rental={selectedRental}
-                      refundPesos={refundPesosValue}
-                      reason={depositReason}
-                      errors={depositErrors}
-                      onRefundChange={value => { setDepositRefundPesos(value); setDepositErrors({}); }}
-                      onReasonChange={value => { setDepositReason(value); setDepositErrors({}); }}
-                    />
-                  )}
-
-                  <div className="guantes-bento-card">
-                    <h3>Devolución</h3>
-                    <div className="guantes-payment-summary">
-                      <span className="guantes-summary-label">Resumen de cobro:</span>
-                      <strong>
-                        {selectedGlove.paymentStatus === 'pending'
-                          ? `Transferencia pendiente · ${formatMoney(selectedGlove.priceMinor)} MXN`
-                          : `Pagado: ${
-                              selectedGlove.paymentMethod === 'card'
-                                ? 'Tarjeta'
-                                : selectedGlove.paymentMethod === 'transfer'
-                                ? 'Transferencia'
-                                : 'Efectivo'
-                            } · ${formatMoney(selectedGlove.priceMinor)} MXN`}
-                      </strong>
-                    </div>
-
-                    <Button variant="primary" onClick={() => void handleReturnGlove()}>
+                  <div className="cart-card-footer">
+                    <Button variant="primary" className="cart-proceed-btn cart-primary-action-btn" onClick={() => void handleReturnGlove()}>
                       Marcar como devuelto
                     </Button>
                   </div>
-                </>
+                </section>
               )}
+            </div>
+          ) : (
+            <div className="guantes-sidebar-column">
+              <div className="op-sidebar-placeholder">
+                <strong>No hay guantes registrados</strong>
+                <span>Cuando se registren guantes aparecerán aquí para rentarlos.</span>
+              </div>
             </div>
           )}
         </div>

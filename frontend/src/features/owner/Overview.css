@@ -102,23 +102,47 @@
   }
 }
 
+.pulse-priorities {
+  margin: 12px 0 16px;
+  padding: 12px 14px;
+  border-inline-start: 3px solid var(--color-warning, #d68b19);
+}
+
+.pulse-priorities ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  padding: 0;
+  margin: 6px 0 0;
+  list-style: none;
+}
+
+.pulse-priorities a {
+  color: inherit;
+  text-decoration: underline;
+}
+
 /* Executive Pulse Metrics Grid */
 .pulse-metrics-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
   gap: 16px;
 }
 
-@media (max-width: 900px) {
-  .pulse-metrics-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
+a.pulse-metric-card {
+  color: inherit;
+  text-decoration: none;
+  transition: border-color 120ms ease;
 }
 
-@media (max-width: 540px) {
-  .pulse-metrics-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
+a.pulse-metric-card:hover,
+a.pulse-metric-card:focus-visible {
+  border-color: var(--color-primary, #fc6c06);
+}
+
+.pulse-metric-card .badge {
+  align-self: flex-start;
+  margin-top: 4px;
 }
 
 .pulse-metric-card {

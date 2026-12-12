@@ -1,6 +1,7 @@
 """Reloadable member read queries for operational profile projection (P2.3)."""
 from datetime import date, datetime, timedelta, timezone
 from uuid import UUID
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy import func, literal, select, union_all
 from sqlalchemy.orm import Session
@@ -26,7 +27,7 @@ from app.members.read_schemas import (
     MemberRentalDebtItemDTO,
     MemberVisitLogDTO,
 )
-from app.rentals.payments import charge_outstanding_minor, rental_outstanding_minor
+from app.rentals.payments import charge_collectable_minor, charge_outstanding_minor, charges_for_rental, rental_outstanding_minor
 from app.memberships.eligibility import MembershipAccessStatus, evaluate_membership_access
 
 _DEFAULT_ORG_ID = UUID("00000000-0000-0000-0000-000000000001")
@@ -48,6 +49,15 @@ def register_member_home_branch(member_id: UUID, branch_id: UUID) -> None:
 def register_period_branch(period_id: UUID, branch_id: UUID | None) -> None:
     """Register explicit branch restriction (or None for multi-branch) for a period."""
     _PERIOD_BRANCH_OVERRIDES[period_id] = branch_id
+
+
+def branch_today(session: Session, branch_id: UUID, now: datetime):
+    """Local calendar date of the branch (periods are [start, end) in branch time); UTC date if the zone is unusable."""
+    zone = session.scalar(select(Branch.timezone).where(Branch.id == branch_id))
+    try:
+        return now.astimezone(ZoneInfo(zone)).date()
+    except (ZoneInfoNotFoundError, ValueError, TypeError):
+        return now.astimezone(timezone.utc).date()
 
 
 def _ensure_utc(dt: datetime) -> datetime:
@@ -122,7 +132,7 @@ def get_member_reload_data(
 
     # 2. Active Membership Periods
     now_utc = datetime.now(timezone.utc)
-    today = now_utc.date()
+    today = branch_today(session, caller_branch_id, now_utc)
 
     period_rows = session.execute(
         select(MembershipPeriod, OrderItem, PlanVersion, Order)
@@ -157,23 +167,20 @@ def get_member_reload_data(
         else:
             # For multi-branch entitlements (period_branch_id is None), evaluate against order branch
             eval_branch = period_branch_id or (order.branch_id if order else caller_branch_id)
-            try:
-                decision = evaluate_membership_access(session, period.id, today, eval_branch)
-                if decision.status == MembershipAccessStatus.EXPIRED:
-                    access_status = "expired"
-                elif decision.status == MembershipAccessStatus.WRONG_BRANCH and period_branch_id is not None:
-                    access_status = "branch_restricted"
-                elif decision.status == MembershipAccessStatus.BLOCKED_MISSING_FUNDS:
-                    if decision.reason == "admin_payment_restriction":
-                        access_status = "restricted_admin"
-                    else:
-                        access_status = "restricted_unpaid"
-                elif decision.allowed:
-                    access_status = "eligible"
-                else:
+            decision = evaluate_membership_access(session, period.id, today, eval_branch)
+            if decision.status == MembershipAccessStatus.EXPIRED:
+                access_status = "expired"
+            elif decision.status == MembershipAccessStatus.WRONG_BRANCH and period_branch_id is not None:
+                access_status = "branch_restricted"
+            elif decision.status == MembershipAccessStatus.BLOCKED_MISSING_FUNDS:
+                access_status = "restricted_admin" if decision.reason == "admin_payment_restriction" else "restricted_unpaid"
+            elif decision.allowed:
+                if "outstanding_balance" in decision.warnings or decision.outstanding_minor > 0:
                     access_status = "restricted_unpaid"
-            except Exception:
-                access_status = "eligible" if is_current else "expired"
+                else:
+                    access_status = "eligible"
+            else:
+                access_status = "restricted_unpaid"
 
         plan_name = (
             item.description_snapshot
@@ -239,6 +246,7 @@ def get_member_reload_data(
     ).all()
 
     debt_items: list[MemberDebtItemDTO] = []
+    open_debt_dates: list[datetime] = []
     total_remaining_minor = 0
 
     for debt, order in debt_rows:
@@ -247,17 +255,19 @@ def get_member_reload_data(
                 MembershipDebtPayment.debt_id == debt.id
             )
         ) or 0
-        remaining = max(0, debt.initial_outstanding_minor - paid)
+        remaining = max(0, debt.principal_minor - paid)
         if remaining > 0:
             total_remaining_minor += remaining
             debt_branch_id = order.branch_id if order else caller_branch_id
+            if order is not None and debt_branch_id == caller_branch_id:
+                open_debt_dates.append(_ensure_utc(debt.created_at))
             debt_items.append(
                 MemberDebtItemDTO(
                     debt_id=debt.id,
                     order_id=debt.order_id,
                     branch_id=debt_branch_id,
                     currency="MXN",
-                    initial_outstanding_minor=debt.initial_outstanding_minor,
+                    initial_outstanding_minor=debt.principal_minor,
                     remaining_balance_minor=remaining,
                     created_at=_ensure_utc(debt.created_at),
                 )
@@ -272,7 +282,12 @@ def get_member_reload_data(
     rental_items: list[MemberRentalDebtItemDTO] = []
     rental_pending_minor = 0
     for rental, asset in rental_rows:
-        outstanding = rental_outstanding_minor(session, rental)
+        outstanding = 0
+        for charge in charges_for_rental(session, rental.id):
+            remaining = charge_outstanding_minor(session, charge)
+            outstanding += remaining
+            if remaining > 0 and rental.branch_id == caller_branch_id:
+                open_debt_dates.append(_ensure_utc(charge.created_at))
         if outstanding <= 0:
             continue
         rental_pending_minor += outstanding
@@ -287,10 +302,12 @@ def get_member_reload_data(
 
     has_pending_balance = total_remaining_minor > 0 or rental_pending_minor > 0
     credit_balance_minor = getattr(member, "credit_balance_minor", 0) or 0
+    oldest_pending_debt_at = min(open_debt_dates, default=None)
 
     if principal_is_admin:
         financial = MemberFinancialSummaryDTO(
             has_pending_balance=has_pending_balance,
+            oldest_pending_debt_at=oldest_pending_debt_at,
             credit_balance_minor=credit_balance_minor,
             total_pending_balance_minor=total_remaining_minor,
             currency="MXN",
@@ -299,9 +316,10 @@ def get_member_reload_data(
             rental_debts=rental_items,
         )
     else:
-        # D-012 Receptionist Projection: Boolean warning only, centavos and itemized debts hidden
+        # Reception sees the warning and branch-scoped age, not amounts or itemized debts.
         financial = MemberFinancialSummaryDTO(
             has_pending_balance=has_pending_balance,
+            oldest_pending_debt_at=oldest_pending_debt_at,
             credit_balance_minor=credit_balance_minor,
             total_pending_balance_minor=None,
             currency="MXN",
@@ -409,6 +427,21 @@ def list_purchase_events(session: Session, member_id: UUID, branch: UUID, from_d
     return total, rows
 
 
+def _purchase_tender(payment: Payment) -> dict:
+    status = payment.status
+    if payment.method == "transfer":
+        if status == "confirmed":
+            status = "partially_accepted" if payment.declared_transfer_minor is not None else "accepted"
+        elif status == "under_review":
+            status = "pending"
+    return {
+        "id": payment.id, "method": payment.method, "status": status,
+        "recorded_at": _ensure_utc(payment.received_at),
+        "declared_amount_minor": payment.declared_transfer_minor or payment.amount_minor,
+        "settled_amount_minor": payment.amount_minor if payment.status == "confirmed" else 0,
+    }
+
+
 def purchase_item(session: Session, row) -> dict:
     """Description/amount/method/status of one purchase event row."""
     if row.kind == "order":
@@ -416,30 +449,43 @@ def purchase_item(session: Session, row) -> dict:
         debt = session.scalar(select(MembershipDebt).where(MembershipDebt.order_id == order.id))
         paid = session.scalar(select(func.coalesce(func.sum(MembershipDebtPayment.amount_minor), 0))
                               .where(MembershipDebtPayment.debt_id == debt.id)) if debt else 0
-        status = "pending" if (debt and debt.initial_outstanding_minor > paid) or not order.payment or order.payment.status != "confirmed" else "paid"
-        return {"description": ", ".join(line.description_snapshot for line in order.items),
-                "amount_minor": order.total_minor, "method": order.payment.method if order.payment else None,
-                "status": status}
+        collectable = max(0, debt.principal_minor - int(paid)) if debt else 0
+        payment = order.payment
+        status = "pending" if collectable or not payment or payment.status not in {"confirmed", "rejected"} else "paid"
+        result = {"description": ", ".join(line.description_snapshot for line in order.items),
+                  "amount_minor": order.total_minor, "method": payment.method if payment else None,
+                  "status": status}
+        if debt is not None or (payment is not None and payment.method == "transfer"):
+            result["collectable_minor"] = collectable
+            result["payment_breakdown"] = [_purchase_tender(part) for part in
+                                           sorted(order.payments, key=lambda part: (part.received_at, part.id))]
+        return result
     if row.kind == "rental":
         charge = session.get(RentalCharge, row.id)
         rental = session.get(Rental, charge.rental_id)
         asset = session.get(RentalAsset, rental.asset_id)
-        payment = session.scalar(select(Payment).where(Payment.rental_charge_id == charge.id).order_by(Payment.received_at).limit(1))
+        payments = session.scalars(select(Payment).where(Payment.rental_charge_id == charge.id)
+                                   .order_by(Payment.received_at, Payment.id)).all()
+        breakdown = [_purchase_tender(payment) for payment in payments]
         return {"description": f"{rental.kind} · {asset.code}", "amount_minor": charge.amount_minor,
-                "method": payment.method if payment else None,
-                "status": "pending" if charge_outstanding_minor(session, charge) > 0 else "paid"}
+                "method": payments[0].method if payments else None,
+                "collectable_minor": 0 if rental.status == "cancelled" else charge_collectable_minor(session, charge),
+                "payment_breakdown": breakdown,
+                "status": "pending" if sum(part["settled_amount_minor"] for part in breakdown) < charge.amount_minor else "paid"}
     if row.kind == "rental_payment":
         receipt = session.get(RentalReceipt, row.id)
         return {"description": "Rental payment", "amount_minor": receipt.amount_minor,
                 "method": receipt.method, "status": "paid" if receipt.status == "confirmed" else "pending"}
     payment = session.get(MembershipDebtPayment, row.id)
-    return {"description": "Membership debt payment", "amount_minor": payment.amount_minor,
+    order = session.get(Order, payment.order_id)
+    description = "Product debt payment" if order and order.order_kind == "product" else "Membership debt payment"
+    return {"description": description, "amount_minor": payment.amount_minor,
             "method": "credit" if payment.credit_minor == payment.amount_minor else "cash", "status": "paid"}
 
 
 def summary_data(session: Session, member_id: UUID, branch: UUID, now: datetime) -> dict:
     """Raw rows for the member summary card; `rental_debt` is already summed."""
-    today = now.date()
+    today = branch_today(session, branch, now)
     period = session.execute(
         select(MembershipPeriod, OrderItem)
         .join(OrderItem, OrderItem.id == MembershipPeriod.order_item_id)
@@ -452,7 +498,7 @@ def summary_data(session: Session, member_id: UUID, branch: UUID, now: datetime)
         MembershipDebtPayment.debt_id,
         func.sum(MembershipDebtPayment.amount_minor).label("paid"),
     ).where(MembershipDebtPayment.member_id == member_id).group_by(MembershipDebtPayment.debt_id).subquery()
-    outstanding = MembershipDebt.initial_outstanding_minor - func.coalesce(repayments.c.paid, 0)
+    outstanding = MembershipDebt.principal_minor - func.coalesce(repayments.c.paid, 0)
     debts = session.execute(
         select(MembershipDebt.order_id, outstanding.label("remaining"))
         .join(Order, Order.id == MembershipDebt.order_id)
@@ -478,7 +524,8 @@ def summary_data(session: Session, member_id: UUID, branch: UUID, now: datetime)
         select(OrderItem.description_snapshot).join(Order, Order.id == OrderItem.order_id)
         .join(Payment, Payment.order_id == Order.id)
         .where(Order.member_id == member_id, Order.branch_id == branch, OrderItem.item_kind == "product",
-               Payment.status == "confirmed", Order.created_at >= now - timedelta(days=60), Order.created_at <= now)
+               Payment.is_primary.is_(True), Payment.status == "confirmed",
+               Order.created_at >= now - timedelta(days=60), Order.created_at <= now)
         .group_by(OrderItem.product_id, OrderItem.description_snapshot)
         .order_by(func.sum(OrderItem.quantity).desc(), OrderItem.description_snapshot).limit(1)
     )
@@ -490,6 +537,20 @@ def summary_data(session: Session, member_id: UUID, branch: UUID, now: datetime)
             "visit_count": visit_count, "last_visit": last_visit, "favorite": favorite, "note": note}
 
 
+def is_debt_entry(warnings: list[str] | None) -> bool:
+    return bool(warnings and "outstanding_balance" in warnings
+                and not any(warning.startswith("access_denied:") for warning in warnings))
+
+
+def count_debt_entries(session: Session, member_id: UUID, branch: UUID) -> int:
+    warnings = session.scalars(
+        select(MemberCheckIn.access_warnings)
+        .where(MemberCheckIn.member_id == member_id, MemberCheckIn.branch_id == branch)
+        .execution_options(yield_per=500)
+    )
+    return sum(is_debt_entry(row) for row in warnings)
+
+
 def list_check_ins_between(session: Session, member_id: UUID, branch: UUID, start: datetime, end: datetime):
     return session.scalars(
         select(MemberCheckIn)
@@ -497,3 +558,14 @@ def list_check_ins_between(session: Session, member_id: UUID, branch: UUID, star
                MemberCheckIn.occurred_at >= start, MemberCheckIn.occurred_at < end)
         .order_by(MemberCheckIn.occurred_at.desc(), MemberCheckIn.id.desc())
     ).all()
+
+
+def branch_month_bounds(session: Session, branch: UUID, year: int, month: int) -> tuple[datetime, datetime]:
+    name = session.scalar(select(Branch.timezone).where(Branch.id == branch))
+    try:
+        zone = ZoneInfo(name)
+    except (ZoneInfoNotFoundError, ValueError, TypeError):
+        zone = timezone.utc
+    start = datetime(year, month, 1, tzinfo=zone)
+    end = datetime(year + (month == 12), month % 12 + 1, 1, tzinfo=zone)
+    return start.astimezone(timezone.utc), end.astimezone(timezone.utc)

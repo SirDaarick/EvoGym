@@ -7,7 +7,6 @@ from app.errors import HttpStatusError, session_factory
 from app.finance import queries as q
 from app.finance.service import authorized_branches
 
-GYM_CAPACITY = 50  # same constant as owner_overview and the frontend selector
 DAY_NAMES = ("Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo")
 DAY_SHORT = ("Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom")
 
@@ -35,6 +34,21 @@ def _extreme(hours, picker):
         return None
     hour = picker(hours, key=hours.get)
     return {"hour": hour, "label": _hour_label(hour), "visits": hours[hour]}
+
+
+def set_gym_capacity(factory, principal, branch_id, gym_capacity: int):
+    """Store how many people one branch holds; organization admins only."""
+    if not principal.organization_admin:
+        raise HttpStatusError(403)
+    with session_factory(factory).begin() as session:
+        try:
+            branch = authorized_branches(session, principal, branch_id)[0]
+        except HttpStatusError as exc:
+            if exc.status == 404:
+                raise HttpStatusError(403) from None
+            raise
+        branch.gym_capacity = gym_capacity
+        return {"branch_id": branch.id, "gym_capacity": branch.gym_capacity}
 
 
 def owner_attendance(factory, principal, from_date, to_date, branch_id):
@@ -71,9 +85,9 @@ def owner_attendance(factory, principal, from_date, to_date, branch_id):
         busiest = max(days, key=days.get) if days else None
         return {
             "period": {"from": first, "to": last, "branch_id": branch.id, "timezone": str(zone)},
-            "gym_capacity": GYM_CAPACITY,
+            "gym_capacity": branch.gym_capacity,
             "live_occupancy_count": live,
-            "live_occupancy_percent": min(100, round(100 * live / GYM_CAPACITY)),
+            "live_occupancy_percent": min(100, round(100 * live / branch.gym_capacity)),
             "total_check_ins": total,
             "member_check_ins": len(checkins),
             "class_sample_check_ins": len(samples),

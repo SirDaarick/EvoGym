@@ -20,7 +20,7 @@ import { Badge } from '../../shared/ui';
 import {
   getMemberAnalytics,
   type MemberAnalyticsSummary,
-} from '../../demo/memberAnalyticsSelector';
+} from '../../domain/memberAnalytics';
 import './OwnerMemberAnalytics.css';
 
 interface OwnerMemberAnalyticsProps {

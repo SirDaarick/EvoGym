@@ -1,13 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { StaffProfile } from './staffStore';
-import {
-  generatePairingCode,
-  getActivePairingCodeForStaff,
-  useActiveDevices,
-  revokeDevice,
-  buildWhatsAppShareUrl,
-  type PairingCode,
-} from './devicePairingStore';
+import { buildWhatsAppShareUrl, type PairingCode } from './devicePairingStore';
 import { useOptionalAdminSession } from '../auth/AdminSessionProvider';
 import {
   issueAdminDevicePairingCode,
@@ -20,8 +12,9 @@ import './DevicePairingModal.css';
 
 export interface DevicePairingModalProps {
   isOpen: boolean;
-  staff: StaffProfile | null;
-  serverIdentity?: { staffId: string; staffName: string; staffLogin?: string; contextId: string };
+  /** Ignored; kept so existing callers passing `staff={null}` still compile. */
+  staff?: null;
+  serverIdentity: { staffId: string; staffName: string; contextId: string; staffLogin?: string };
   onClose: () => void;
 }
 
@@ -29,7 +22,6 @@ const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-
 
 export function DevicePairingModal({
   isOpen,
-  staff,
   serverIdentity,
   onClose,
 }: DevicePairingModalProps) {
@@ -44,30 +36,16 @@ export function DevicePairingModal({
   const [apiError, setApiError] = useState<string | null>(null);
   const operation = useRef(0);
 
-  const staffId = staff?.id ?? '';
-  const localDevices = useActiveDevices(serverIdentity ? '' : staffId);
+  const targetStaffId = UUID_REGEX.test(serverIdentity.staffId) ? serverIdentity.staffId : null;
 
-  const targetStaffId = serverIdentity
-    ? (UUID_REGEX.test(serverIdentity.staffId) ? serverIdentity.staffId : null)
-    : staff
-      ? ((staff as { staffUserId?: string }).staffUserId && UUID_REGEX.test((staff as { staffUserId?: string }).staffUserId!)
-        ? (staff as { staffUserId?: string }).staffUserId!
-        : UUID_REGEX.test(staff.id) ? staff.id : null)
-      : null;
-
-  const contextKey = `${serverIdentity ? 'server' : 'demo'}:${serverIdentity?.staffId ?? staffId}:${serverIdentity?.contextId ?? ''}:${adminSession?.status ?? 'no-session'}`;
+  const contextKey = `server:${serverIdentity.staffId}:${serverIdentity.contextId}:${adminSession?.status ?? 'no-session'}`;
   const contextRef = useRef({ isOpen, contextKey });
   contextRef.current = { isOpen, contextKey };
-  const isServerMode = serverIdentity !== undefined;
-  const isLive = isServerMode
-    ? Boolean(adminSession?.status === 'authenticated' && targetStaffId)
-    : Boolean(adminSession && adminSession.status === 'authenticated' && targetStaffId);
+  const isLive = Boolean(adminSession?.status === 'authenticated' && targetStaffId);
   const visiblePairingCode = pairingContext === contextKey ? pairingCode : null;
   const visibleDevices = devicesContext === contextKey ? liveDevices : [];
-  const staffName = serverIdentity?.staffName ?? staff?.name ?? '';
-  const staffInitials = serverIdentity
-    ? (serverIdentity.staffName.trim().split(/\s+/).slice(0, 2).map(part => part[0] ?? '').join('').toUpperCase() || '?')
-    : staff?.avatarInitials ?? '?';
+  const staffName = serverIdentity.staffName;
+  const staffInitials = serverIdentity.staffName.trim().split(/\s+/).slice(0, 2).map(part => part[0] ?? '').join('').toUpperCase() || '?';
   const requestIsCurrent = (token: number, requestContext: string) =>
     operation.current === token && contextRef.current.isOpen && contextRef.current.contextKey === requestContext;
 
@@ -125,43 +103,24 @@ export function DevicePairingModal({
     setRemainingSeconds(0);
     setCopied(false);
     setApiError(null);
-    if (!isOpen || (!staff && !serverIdentity)) {
-      setPairingCode(null);
-      setRemainingSeconds(0);
+    if (!isOpen) {
       return () => { operation.current += 1; };
     }
 
-    if (isServerMode) {
-      if (!targetStaffId) {
-        setApiError('No se puede gestionar el dispositivo: la cuenta vinculada no tiene un identificador válido.');
-      } else if (!adminSession || adminSession.status !== 'authenticated') {
-        setApiError('La sesión Admin no está disponible. Vuelve a iniciar sesión.');
-      } else {
-        setIsLoading(true);
-        void fetchLiveDevices(token, contextKey, targetStaffId).catch(() => {
-          if (requestIsCurrent(token, contextKey)) setApiError('No se pudo cargar la lista de dispositivos desde el servidor.');
-        }).finally(() => {
-          if (requestIsCurrent(token, contextKey)) setIsLoading(false);
-        });
-      }
-    } else if (isLive) {
-      void issueLiveCode();
-    } else if (staff) {
-      const existing = getActivePairingCodeForStaff(staff.id);
-      if (existing) {
-        setPairingCode(existing);
-        setPairingContext(contextKey);
-        const diffSecs = Math.max(0, Math.floor((existing.expiresAt - Date.now()) / 1000));
-        setRemainingSeconds(diffSecs);
-      } else {
-        const fresh = generatePairingCode(staff.id);
-        setPairingCode(fresh);
-        setPairingContext(contextKey);
-        setRemainingSeconds(600); // 10 minutes
-      }
+    if (!targetStaffId) {
+      setApiError('No se puede gestionar el dispositivo: la cuenta vinculada no tiene un identificador válido.');
+    } else if (!adminSession || adminSession.status !== 'authenticated') {
+      setApiError('La sesión Admin no está disponible. Vuelve a iniciar sesión.');
+    } else {
+      setIsLoading(true);
+      void fetchLiveDevices(token, contextKey, targetStaffId).catch(() => {
+        if (requestIsCurrent(token, contextKey)) setApiError('No se pudo cargar la lista de dispositivos desde el servidor.');
+      }).finally(() => {
+        if (requestIsCurrent(token, contextKey)) setIsLoading(false);
+      });
     }
     return () => { operation.current += 1; };
-  }, [isOpen, staff, serverIdentity, isServerMode, isLive, targetStaffId, adminSession, contextKey, issueLiveCode, fetchLiveDevices]);
+  }, [isOpen, serverIdentity, targetStaffId, adminSession, contextKey, fetchLiveDevices]);
 
   // Countdown timer
   useEffect(() => {
@@ -178,23 +137,15 @@ export function DevicePairingModal({
     return () => clearInterval(timer);
   }, [visiblePairingCode]);
 
-  if (!isOpen || (!staff && !serverIdentity)) return null;
+  if (!isOpen) return null;
 
   const handleGenerateNewCode = () => {
-    if (isServerMode) {
-      void issueLiveCode();
-    } else {
-      if (!staff) return;
-      const fresh = generatePairingCode(staff.id);
-      setPairingCode(fresh);
-      setPairingContext(contextKey);
-      setRemainingSeconds(600);
-    }
+    void issueLiveCode();
     setCopied(false);
   };
 
   const handleRevokeDevice = async (deviceId: string) => {
-    if (isServerMode && adminSession?.status === 'authenticated' && targetStaffId) {
+    if (adminSession?.status === 'authenticated' && targetStaffId) {
       if (!window.confirm('¿Desvincular este teléfono? Esto cierra las sesiones activas del empleado en ese teléfono. Las sesiones de recepción y Admin permanecen activas. Para reemplazarlo se necesita un nuevo código de vinculación.')) return;
       const requestContext = contextKey;
       const token = ++operation.current;
@@ -206,8 +157,6 @@ export function DevicePairingModal({
       } catch {
         if (requestIsCurrent(token, requestContext)) setApiError('No se confirmó la desvinculación o no se pudo actualizar la lista. Actualiza antes de volver a intentarlo.');
       }
-    } else if (!isServerMode) {
-      revokeDevice(deviceId);
     }
   };
 
@@ -235,17 +184,11 @@ export function DevicePairingModal({
   const timeFormatted = `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
   const isExpired = remainingSeconds <= 0;
 
-  const displayedDevices = isServerMode
-    ? visibleDevices.map(d => ({
-        id: d.id,
-        deviceName: d.device_name,
-        pairedAt: d.paired_at,
-      }))
-    : isLive ? visibleDevices.map(d => ({ id: d.id, deviceName: d.device_name, pairedAt: d.paired_at })) : localDevices.map(d => ({
-        id: d.id,
-        deviceName: d.deviceName,
-        pairedAt: d.pairedAt,
-      }));
+  const displayedDevices = visibleDevices.map(d => ({
+    id: d.id,
+    deviceName: d.device_name,
+    pairedAt: d.paired_at,
+  }));
 
   return (
     <div
@@ -270,7 +213,7 @@ export function DevicePairingModal({
             </h2>
             <div className="device-pairing-staff-badge">
               <span className="device-pairing-staff-avatar">{staffInitials}</span>
-              <span><strong>{staffName}</strong> · {serverIdentity?.staffLogin ? `Usuario: ${serverIdentity.staffLogin}` : (staff ? `${staff.role} · Turno ${staff.shift}` : 'Personal de recepción')}</span>
+              <span><strong>{staffName}</strong> · {serverIdentity.staffLogin ? `Usuario: ${serverIdentity.staffLogin}` : 'Personal de recepción'}</span>
             </div>
           </div>
           <button
@@ -295,7 +238,7 @@ export function DevicePairingModal({
             aria-live="polite"
           >
             {isLoading ? (
-              <span className="device-pairing-code-loading">{serverIdentity ? 'Cargando dispositivos...' : 'Generando código...'}</span>
+              <span className="device-pairing-code-loading">Cargando dispositivos...</span>
             ) : visiblePairingCode ? (
               <span className="device-pairing-code-digits">{visiblePairingCode.code}</span>
             ) : (
@@ -353,7 +296,7 @@ export function DevicePairingModal({
               type="button"
               variant="secondary"
               onClick={handleGenerateNewCode}
-              disabled={isLoading || (isServerMode && !isLive)}
+              disabled={isLoading || !isLive}
               title="Genera un nuevo código de 6 dígitos con vigencia"
             >
               🔄 Generar nuevo

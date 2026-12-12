@@ -8,8 +8,8 @@ import Stepper, { Step } from '../catalog/react-bits/Stepper';
 import { CashTenderCalculator } from '../payments/CashTenderCalculator';
 import { PendingBalanceModal } from './PendingBalanceModal';
 import { OvertimeSaleToggle, isShiftTransitionOrOvertime } from './OvertimeSaleToggle';
-import { PointPaymentModal, type PointVoucher } from './PointPaymentModal';
 import './CurrentPurchaseCard.css';
+import './ReceptionProductCheckout.css';
 
 export interface CheckoutPaymentBreakdown {
   mode: 'single' | 'mixed';
@@ -21,11 +21,12 @@ export interface CheckoutPaymentBreakdown {
   mixedMethod2?: PaymentMethod;
   mixedAmount2Minor?: number;
   isOvertime?: boolean;
-  cardVoucher?: PointVoucher;
   /** Part of the total paid from the member's saldo a favor. */
   creditAppliedMinor?: number;
   /** Cash tendered above what is due that the member leaves as saldo a favor instead of change. */
   changeToCreditMinor?: number;
+  transferAmountMinor?: number;
+  transferReference?: string;
 }
 
 export interface CurrentPurchaseCardProps {
@@ -35,6 +36,8 @@ export interface CurrentPurchaseCardProps {
   title?: string;
   step1Title?: string;
   step2Title?: string;
+  /** Live open-shift state; when set it decides overtime and the clock heuristic is ignored. */
+  hasOpenShift?: boolean;
   shiftWindow?: string;
   currentTime?: Date | string;
   assignedMember?: { id?: string; name: string; phone?: string; creditMinor?: number } | null;
@@ -58,7 +61,9 @@ export interface CurrentPurchaseCardProps {
   paymentMethod?: PaymentMethod;
   onPaymentMethodChange?: (method: PaymentMethod) => void;
   cashOnly?: boolean;
-  useLiveCardIntent?: boolean;
+  /** Allows combining two payment methods; defaults to true. */
+  allowMixed?: boolean;
+  disabledMethods?: PaymentMethod[];
 }
 
 const methodNames: Record<PaymentMethod, string> = {
@@ -96,6 +101,7 @@ export function CurrentPurchaseCard({
   step2Title = 'Cobro',
   shiftWindow,
   currentTime,
+  hasOpenShift,
   assignedMember = null,
   onAssignMemberClick,
   headerContent,
@@ -115,11 +121,14 @@ export function CurrentPurchaseCard({
   statusMessage,
   statusType = 'success',
   cashOnly = false,
-  useLiveCardIntent = false,
+  allowMixed = true,
+  disabledMethods = [],
   paymentMethod,
   onPaymentMethodChange,
 }: CurrentPurchaseCardProps) {
   const dark = useIsDarkMode();
+  // Reception home product checkout opts in through its existing className, so other consumers keep today's presentation.
+  const isProductCheckout = className.split(/\s+/).includes('reception-product-purchase');
   const [internalStep, setInternalStep] = useState(1);
   const currentStep = controlledStep ?? internalStep;
 
@@ -137,11 +146,11 @@ export function CurrentPurchaseCard({
   const [mixedAmount1, setMixedAmount1] = useState('');
   const [mixedAmount2, setMixedAmount2] = useState('');
   const [tenderedAmount, setTenderedAmount] = useState('');
+  const [transferTender, setTransferTender] = useState({ amount: '', cash: '', reference: '' });
   const [holdingMethod, setHoldingMethod] = useState<PaymentMethod | null>(null);
   const [isPendingModalOpen, setIsPendingModalOpen] = useState(false);
-  const [isPointModalOpen, setIsPointModalOpen] = useState(false);
   // Automatic Overtime classification: obligatory when selling during shift cut or transition
-  const isOvertime = isShiftTransitionOrOvertime(shiftWindow, currentTime);
+  const isOvertime = hasOpenShift === undefined ? isShiftTransitionOrOvertime(shiftWindow, currentTime) : !hasOpenShift;
   const [internalError, setInternalError] = useState<string | null>(null);
   const [useCredit, setUseCredit] = useState(false);
   const [leaveAsCredit, setLeaveAsCredit] = useState(false);
@@ -165,6 +174,7 @@ export function CurrentPurchaseCard({
   }, []);
 
   const toggleMixedMethod = (m: PaymentMethod) => {
+    if (!allowMixed) return;
     setSelectedMethods(prev => {
       if (prev.includes(m)) {
         return prev.length > 1 ? prev.filter(x => x !== m) : prev;
@@ -183,6 +193,7 @@ export function CurrentPurchaseCard({
   };
 
   const handleTilePointerDown = (m: PaymentMethod) => {
+    if (disabled || disabledMethods.includes(m) || !allowMixed) return;
     didLongPressRef.current[m] = false;
     setHoldingMethod(m);
     holdTimerRef.current[m] = window.setTimeout(() => {
@@ -201,12 +212,13 @@ export function CurrentPurchaseCard({
   };
 
   const handleTileClick = (m: PaymentMethod, e: React.MouseEvent) => {
+    if (disabled || disabledMethods.includes(m)) return;
     if (didLongPressRef.current[m]) {
       didLongPressRef.current[m] = false;
       return;
     }
 
-    if (e.ctrlKey || e.metaKey || e.shiftKey) {
+    if (allowMixed && (e.ctrlKey || e.metaKey || e.shiftKey)) {
       toggleMixedMethod(m);
       return;
     }
@@ -244,6 +256,7 @@ export function CurrentPurchaseCard({
     setMixedAmount1('');
     setMixedAmount2('');
     setTenderedAmount('');
+    setTransferTender({ amount: '', cash: '', reference: '' });
     setUseCredit(false);
     setLeaveAsCredit(false);
     setInternalError(null);
@@ -266,6 +279,10 @@ export function CurrentPurchaseCard({
   };
 
   const tenderedMinor = parseMoney(tenderedAmount);
+  const captureProductTransfer = isProductCheckout && selectedMethods.length === 1 && selectedMethods[0] === 'transfer';
+  const transferAmount = parseMoney(transferTender.amount);
+  const transferCash = transferTender.cash.trim() ? parseMoney(transferTender.cash) : 0;
+  const cashExcessMinor = tenderedMinor !== null && tenderedMinor > totalMinor ? tenderedMinor - totalMinor : 0;
 
   const calculateShortfall = (): number => {
     if (selectedMethods.length === 1 && selectedMethods[0] === 'cash') {
@@ -333,6 +350,26 @@ export function CurrentPurchaseCard({
     }
 
     const singleMethod = selectedMethods[0];
+    if (captureProductTransfer) {
+      if (!assignedMember?.id || isOvertime) {
+        setInternalError('Para registrar una transferencia necesitas un socio y un turno abierto.');
+        return;
+      }
+      if (transferAmount === null || transferAmount <= 0 || transferCash === null || transferCash + transferAmount > totalMinor) {
+        setInternalError('Captura el importe transferido y el efectivo recibido sin superar el total por cobrar.');
+        return;
+      }
+      const shortfall = totalMinor - transferAmount - transferCash;
+      if (shortfall > 0 && !forcePendingShortfall) {
+        setIsPendingModalOpen(true);
+        return;
+      }
+      onConfirmPayment?.({
+        mode: 'single', method: 'transfer', tenderedMinor: transferCash, transferAmountMinor: transferAmount,
+        transferReference: transferTender.reference.trim(), shortfallMinor: shortfall, isOvertime, creditAppliedMinor,
+      }, forcePendingShortfall);
+      return;
+    }
     if (singleMethod === 'cash') {
       const isTenderSpecified = tenderedAmount.trim() !== '';
       const tendered = isTenderSpecified ? (tenderedMinor ?? 0) : totalMinor;
@@ -364,25 +401,6 @@ export function CurrentPurchaseCard({
       return;
     }
 
-    if (singleMethod === 'card') {
-      if (useLiveCardIntent) {
-        onConfirmPayment?.(
-          {
-            mode: 'single',
-            method: 'card',
-            shortfallMinor: 0,
-            isOvertime,
-            creditAppliedMinor,
-            changeToCreditMinor: 0,
-          },
-          forcePendingShortfall
-        );
-        return;
-      }
-      setIsPointModalOpen(true);
-      return;
-    }
-
     onConfirmPayment?.(
       {
         mode: 'single',
@@ -396,9 +414,9 @@ export function CurrentPurchaseCard({
     );
   };
 
-  const shortfall = calculateShortfall();
+  const shortfall = captureProductTransfer ? Math.max(0, totalMinor - (transferAmount ?? 0) - (transferCash ?? 0)) : calculateShortfall();
   const coveredMinor =
-    selectedMethods.length === 2
+    captureProductTransfer ? (transferAmount ?? 0) + (transferCash ?? 0) : selectedMethods.length === 2
       ? (parseMoney(mixedAmount1) ?? 0) + (parseMoney(mixedAmount2) ?? 0)
       : (tenderedMinor ?? 0);
 
@@ -484,6 +502,7 @@ export function CurrentPurchaseCard({
             {!cashOnly && <div className="cart-overtime-toggle-slot" style={{ marginBottom: isOvertime ? '12px' : '0' }}>
               <OvertimeSaleToggle
                 isOvertime={isOvertime}
+                hasOpenShift={hasOpenShift}
                 shiftWindow={shiftWindow}
                 currentTime={currentTime}
               />
@@ -547,6 +566,7 @@ export function CurrentPurchaseCard({
                     role="radio"
                     aria-label={methodNames[m]}
                     aria-checked={isSelected}
+                    disabled={disabled || disabledMethods.includes(m)}
                     title={
                       isMixed
                         ? isM1Completed
@@ -554,7 +574,9 @@ export function CurrentPurchaseCard({
                           : isCurrentlyPaying
                           ? `${methodNames[m]} (Cobro en curso)`
                           : `${methodNames[m]} (Siguiente método)`
-                        : `${methodNames[m]} (Mantén presionado para pago mixto)`
+                        : allowMixed
+                        ? `${methodNames[m]} (Mantén presionado para pago mixto)`
+                        : methodNames[m]
                     }
                     className={tileClasses}
                     onPointerDown={() => handleTilePointerDown(m)}
@@ -586,7 +608,7 @@ export function CurrentPurchaseCard({
               })}
             </div>}
 
-            {selectedMethods.length === 1 && (
+            {allowMixed && selectedMethods.length === 1 && (
               <p className="cart-payment-methods-hint">
                 Mantén presionado otro método para combinar en pago mixto.
               </p>
@@ -596,7 +618,9 @@ export function CurrentPurchaseCard({
             {selectedMethods.length === 0 && !fullyCoveredByCredit && (
               <div className="cart-payment-context" style={{ marginTop: '12px' }}>
                 <Notice tone="neutral">
-                  Selecciona un método de cobro arriba para continuar. Mantén presionado un segundo método para combinar en pago mixto.
+                  {allowMixed
+                    ? 'Selecciona un método de cobro arriba para continuar. Mantén presionado un segundo método para combinar en pago mixto.'
+                    : 'Selecciona un método de cobro arriba para continuar.'}
                 </Notice>
               </div>
             )}
@@ -605,7 +629,7 @@ export function CurrentPurchaseCard({
               <div className="cart-payment-context">
                 <CashTenderCalculator totalMinor={totalMinor} value={tenderedAmount} onChange={setTenderedAmount} disabled={disabled} />
                 {tenderedMinor !== null && tenderedMinor < totalMinor && (
-                  <Notice tone="warning">
+                  <Notice tone={isProductCheckout ? (assignedMember ? 'neutral' : 'error') : 'warning'}>
                     {assignedMember ? (
                       <>Monto ingresado: <strong>{formatMoney(tenderedMinor)} MXN</strong>. Al pulsar cobrar se abrirá el modal para marcar el faltante de <strong>{formatMoney(totalMinor - tenderedMinor)} MXN</strong> como saldo pendiente a <strong>{assignedMember.name}</strong>.</>
                     ) : (
@@ -613,21 +637,48 @@ export function CurrentPurchaseCard({
                     )}
                   </Notice>
                 )}
-                {canLeaveCredit && tenderedMinor !== null && tenderedMinor > totalMinor && (
-                  <div className="cart-credit-box" role="radiogroup" aria-label="Qué hacer con el excedente">
-                    <label className="cart-credit-toggle">
-                      <input type="radio" name="overpay-choice" checked={!leaveAsCredit} onChange={() => setLeaveAsCredit(false)} />
-                      Dar cambio de {formatMoney(tenderedMinor - totalMinor)}
-                    </label>
-                    <label className="cart-credit-toggle">
-                      <input type="radio" name="overpay-choice" checked={leaveAsCredit} onChange={() => setLeaveAsCredit(true)} />
-                      Dejar {formatMoney(tenderedMinor - totalMinor)} como saldo a favor
-                    </label>
-                  </div>
+                {canLeaveCredit && cashExcessMinor > 0 && (
+                  isProductCheckout ? (
+                    <div className="reception-cash-excess" role="radiogroup" aria-label="Qué hacer con el excedente">
+                      <div className="reception-cash-excess-heading">
+                        <span>Excedente</span>
+                        <strong>{`${formatMoney(cashExcessMinor)} MXN`}</strong>
+                      </div>
+                      <div className="reception-cash-excess-options">
+                        <label className={`reception-cash-excess-option${leaveAsCredit ? '' : ' is-selected'}`}>
+                          <input type="radio" name="overpay-choice" checked={!leaveAsCredit} onChange={() => setLeaveAsCredit(false)} />
+                          <span>Dar cambio</span>{' '}
+                          <strong>{`${formatMoney(cashExcessMinor)} MXN`}</strong>
+                        </label>
+                        <label className={`reception-cash-excess-option${leaveAsCredit ? ' is-selected' : ''}`}>
+                          <input type="radio" name="overpay-choice" checked={leaveAsCredit} onChange={() => setLeaveAsCredit(true)} />
+                          <span>Saldo a favor</span>{' '}
+                          <strong>{`${formatMoney(cashExcessMinor)} MXN`}</strong>
+                        </label>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="cart-credit-box" role="radiogroup" aria-label="Qué hacer con el excedente">
+                      <label className="cart-credit-toggle">
+                        <input type="radio" name="overpay-choice" checked={!leaveAsCredit} onChange={() => setLeaveAsCredit(false)} />
+                        Dar cambio de {formatMoney(cashExcessMinor)}
+                      </label>
+                      <label className="cart-credit-toggle">
+                        <input type="radio" name="overpay-choice" checked={leaveAsCredit} onChange={() => setLeaveAsCredit(true)} />
+                        Dejar {formatMoney(cashExcessMinor)} como saldo a favor
+                      </label>
+                    </div>
+                  )
                 )}
-                <Notice tone="warning">
-                  Confirma solo después de recibir el efectivo. El registro local no procesa pagos ni calcula cambio bancario.
-                </Notice>
+                {isProductCheckout ? (
+                  <p className="reception-cash-note">
+                    Confirma solo después de recibir el efectivo. El registro local no procesa pagos ni calcula cambio bancario.
+                  </p>
+                ) : (
+                  <Notice tone="warning">
+                    Confirma solo después de recibir el efectivo. El registro local no procesa pagos ni calcula cambio bancario.
+                  </Notice>
+                )}
               </div>
             )}
 
@@ -643,7 +694,23 @@ export function CurrentPurchaseCard({
               </div>
             )}
 
-            {selectedMethods.length === 1 && selectedMethods[0] === 'transfer' && (
+            {captureProductTransfer ? (
+              <div className="cart-payment-context flow">
+                <Notice tone="warning">La transferencia no cuenta como cobrada hasta que administración la revise.</Notice>
+                <label>Monto de la transferencia (MXN)
+                  <input inputMode="decimal" value={transferTender.amount} disabled={disabled}
+                    onChange={event => setTransferTender({ ...transferTender, amount: event.target.value })} />
+                </label>
+                <label>Efectivo recibido (MXN)
+                  <input inputMode="decimal" value={transferTender.cash} disabled={disabled}
+                    onChange={event => setTransferTender({ ...transferTender, cash: event.target.value })} />
+                </label>
+                <label>Referencia bancaria (opcional)
+                  <input value={transferTender.reference} disabled={disabled} maxLength={128}
+                    onChange={event => setTransferTender({ ...transferTender, reference: event.target.value })} />
+                </label>
+              </div>
+            ) : selectedMethods.length === 1 && selectedMethods[0] === 'transfer' && (
               <div className="cart-payment-context">
                 <Notice tone="warning">
                   <strong>Control de seguridad de transferencia (T03):</strong> Verifica que el comprobante recibido coincida exactamente con {formatMoney(totalMinor)} MXN. La compra se registrará con estado <em>pendiente</em> sin cobro confirmado ni descuento de inventario.
@@ -834,34 +901,6 @@ export function CurrentPurchaseCard({
           shortfallMinor={shortfall}
           memberName={assignedMember?.name ?? 'Socio'}
           disabled={disabled}
-        />
-      )}
-
-      {isPointModalOpen && (
-        <PointPaymentModal
-          isOpen={isPointModalOpen}
-          totalMinor={totalMinor}
-          terminalName="Terminal Mostrador 01"
-          onCancel={() => setIsPointModalOpen(false)}
-          onReject={(reason) => {
-            setIsPointModalOpen(false);
-            setInternalError(`Cobro en terminal rechazado: ${reason}. Intenta con otra tarjeta o cambia a efectivo.`);
-          }}
-          onConfirm={(voucher) => {
-            setIsPointModalOpen(false);
-            onConfirmPayment?.(
-              {
-                mode: 'single',
-                method: 'card',
-                shortfallMinor: 0,
-                isOvertime,
-                cardVoucher: voucher,
-                creditAppliedMinor,
-                changeToCreditMinor: 0,
-              },
-              false
-            );
-          }}
         />
       )}
     </Panel>

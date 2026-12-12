@@ -170,6 +170,11 @@ class RentalDTO(BaseModel):
     status: Literal["active", "returned", "released", "cancelled"]
     starts_on: date | None = None
     ends_on: date | None = None
+    # Server-derived, branch-local: lockers only (null once the rental ended). "expired" covers the 14-day grace.
+    lifecycle_status: Literal["active", "expired", "evicted"] | None = None
+    overdue_days: int = 0
+    # Active glove rental that started before the branch-local today (gloves are a same-day rental).
+    overdue: bool = False
     paid_minor: int
     outstanding_minor: int
     cancelled_debt_minor: int = 0
@@ -265,14 +270,16 @@ class CardAttemptDTO(BaseModel):
 
 class TransferReviewInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    status: Literal["confirmed", "pending"]
+    status: Literal["confirmed", "pending", "rejected"]
+    received_amount_minor: StrictInt | None = Field(default=None, gt=0, le=2**63 - 1)
 
 
 class RentalTransferReviewDTO(BaseModel):
     payment_id: UUID
     rental_id: UUID
-    status: Literal["pending", "confirmed"]
+    status: Literal["pending", "confirmed", "rejected"]
     amount_minor: int
+    declared_amount_minor: int
 
 
 class MemberReceivableDTO(BaseModel):

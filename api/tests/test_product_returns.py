@@ -129,6 +129,17 @@ def test_product_return_happy_path_restock_and_replay(tmp_path):
             )
             assert get_res2.status_code == 200
             assert get_res2.json() == []
+
+            with factory.begin() as session:
+                session.get(Product, UUID(p1_id)).price_minor = 9000
+            history = client.get(
+                f"/api/v1/inventory/branches/{branch_id}/movements",
+                headers={"Authorization": f"Bearer {token}"},
+            )
+            assert history.status_code == 200
+            assert {row["kind"]: (row["amount_minor"], row["on_hand_quantity"]) for row in history.json()["items"]} == {
+                "sale": (2400, 5), "return": (2400, 5)
+            }
     finally:
         engine.dispose()
 
@@ -163,6 +174,10 @@ def test_product_return_happy_path_waste_and_card_payout(tmp_path):
             assert sale_res.status_code == 201
             order_item_id = sale_res.json()["items"][0]["id"]
 
+            with factory.begin() as session:  # make it a card sale: a card refund must match the original method
+                order_id = session.scalar(select(OrderItem.order_id).where(OrderItem.id == UUID(order_item_id)))
+                session.scalar(select(Payment).where(Payment.order_id == order_id)).method = "card"
+
             # Return with waste and card payout
             return_payload = {
                 "order_item_id": order_item_id,
@@ -186,7 +201,7 @@ def test_product_return_happy_path_waste_and_card_payout(tmp_path):
                 # Stock should NOT be returned into available stock
                 assert get_on_hand_stock(session, branch_id=branch_id, product_id=UUID(p1_id)) == 3
                 # Card payout does NOT reduce cash expected closing cash
-                assert expected_cash_for_shift(session, shift) == 100 + 1200
+                assert expected_cash_for_shift(session, shift) == 100
 
                 # Check waste movement record
                 mov = session.scalar(
@@ -196,6 +211,36 @@ def test_product_return_happy_path_waste_and_card_payout(tmp_path):
                 assert mov.kind == "waste"
                 assert mov.quantity == 1
                 assert mov.reason == "Return waste: Empaque roto y producto contaminado"
+
+            with factory.begin() as session:
+                session.get(Product, UUID(p1_id)).price_minor = 9000
+            history = client.get(
+                f"/api/v1/inventory/branches/{branch_id}/movements",
+                headers={"Authorization": f"Bearer {token}"},
+            )
+            assert history.status_code == 200
+            assert {row["kind"]: (row["amount_minor"], row["on_hand_quantity"]) for row in history.json()["items"]} == {
+                "sale": (1200, 3), "waste": (1200, 3)
+            }
+
+            other_branch = _seed_branch(factory, code="north", name="North")
+            other_actor, other_token = _seed_receptionist(factory, other_branch, login="north@example.com")
+            with factory.begin() as session:
+                session.add(StockInitialization(branch_id=other_branch, product_id=UUID(p1_id),
+                                                quantity=5, initialized_by=other_actor))
+                for key in (f"return:{refund_dto['id']}", "ordinary-waste"):
+                    session.add(StockMovement(
+                        branch_id=other_branch, product_id=UUID(p1_id), kind="waste",
+                        quantity=1, reason="Damaged", recorded_by=other_actor, idempotency_key=key,
+                    ))
+            other_history = client.get(
+                f"/api/v1/inventory/branches/{other_branch}/movements",
+                headers={"Authorization": f"Bearer {other_token}"},
+            )
+            assert other_history.status_code == 200
+            assert [(row["kind"], row["amount_minor"], row["on_hand_quantity"]) for row in other_history.json()["items"]] == [
+                ("waste", None, 3), ("waste", None, 3),
+            ]
     finally:
         engine.dispose()
 
@@ -502,5 +547,150 @@ def test_return_rejected_when_no_shifts_ever_opened(tmp_path):
             )
             assert res.status_code == 409
             assert "Open the first shift" in res.text
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.parametrize("sale_method,sale_status,payout,opening_units,expected_status,cash_after", [
+    ("cash", "confirmed", "transfer", 1, 201, 1300),
+    ("card", "confirmed", "cash", 12, 201, 0),
+    ("card", "confirmed", "cash", 1, 409, 100),
+    ("transfer", "pending", "transfer", 12, 409, 1200),
+])
+def test_return_payout_uses_selected_method_and_enforces_available_cash(
+    tmp_path, sale_method, sale_status, payout, opening_units, expected_status, cash_after,
+):
+    url, engine, factory = _setup_db(tmp_path)
+    try:
+        branch_id = _seed_branch(factory)
+        staff_id, token = _seed_receptionist(factory, branch_id)
+        with factory.begin() as session:
+            register = create_cash_register(session, branch_id, "reg-match", "Match Register")
+            shift = open_shift(session, register_id=register.id, opened_by=staff_id,
+                               denomination_counts=[{"denomination_minor": 100, "quantity": opening_units}])
+            shift_id = shift.id
+            member, product1, _ = _seed_products_and_member(session, branch_id, staff_id)
+            register_id, member_id, p1_id = register.id, member.id, str(product1.id)
+
+        headers = {"Authorization": f"Bearer {token}", "Idempotency-Key": "sale-match"}
+        with TestClient(create_app(configured_settings(url))) as client:
+            sale_payload = {"member_id": str(member_id), "items": [{"product_id": p1_id, "quantity": 1}],
+                            "expected_total_minor": 1200}
+            client.post(f"/api/v1/registers/{register_id}/product-sale-intent", headers=headers, json=sale_payload)
+            sale_res = client.post(f"/api/v1/registers/{register_id}/product-sales", headers=headers, json=sale_payload)
+            order_item_id = sale_res.json()["items"][0]["id"]
+            with factory.begin() as session:
+                order_id = session.scalar(select(OrderItem.order_id).where(OrderItem.id == UUID(order_item_id)))
+                payment = session.scalar(select(Payment).where(Payment.order_id == order_id))
+                payment.method = sale_method
+                payment.status = sale_status
+
+            res = client.post(
+                f"/api/v1/registers/{register_id}/product-returns",
+                headers={"Authorization": f"Bearer {token}", "Idempotency-Key": "ret-match"},
+                json={"order_item_id": order_item_id, "reason": "Product return", "disposition": "restock",
+                      "payout_method": payout},
+            )
+            assert res.status_code == expected_status, res.text
+            if expected_status == 201:
+                assert res.json()["payout_method"] == payout
+            else:
+                assert res.json()["error"]["code"] == "product_return_rejected"
+                assert ("Insufficient register cash" if sale_status == "confirmed" else "confirmed payment") in res.text
+            cash = client.get(f"/api/v1/shifts/{shift_id}/summary", headers=headers)
+            assert cash.status_code == 200, cash.text
+            assert cash.json()["expected_cash_minor"] == cash_after
+            with factory.begin() as session:
+                refund = session.scalar(select(ProductRefund))
+                assert (refund.payout_method if refund else None) == (payout if expected_status == 201 else None)
+                assert get_on_hand_stock(session, branch_id=branch_id, product_id=UUID(p1_id)) == (5 if refund else 4)
+    finally:
+        engine.dispose()
+
+
+def test_partial_product_sale_return_rules(tmp_path):
+    url, engine, factory = _setup_db(tmp_path)
+    try:
+        branch_id = _seed_branch(factory)
+        staff_id, token = _seed_receptionist(factory, branch_id)
+        with factory.begin() as session:
+            register = create_cash_register(session, branch_id, "reg-partial-ret", "Partial Return Reg")
+            open_shift(
+                session, register_id=register.id, opened_by=staff_id,
+                denomination_counts=[{"denomination_minor": 100, "quantity": 1}],
+            )
+            member, product1, _ = _seed_products_and_member(session, branch_id, staff_id)
+            member.credit_balance_minor = 1000
+            register_id, member_id, p1_id = register.id, member.id, str(product1.id)
+
+        headers = {"Authorization": f"Bearer {token}"}
+        with TestClient(create_app(configured_settings(url))) as client:
+            # 1. Partial cash sale (1200 total, 500 cash -> 700 debt) blocks eligible & direct return.
+            sale1_headers = {**headers, "Idempotency-Key": "partial-ret-1"}
+            sale1 = {
+                "member_id": str(member_id),
+                "items": [{"product_id": p1_id, "quantity": 1}],
+                "expected_total_minor": 1200,
+                "cash_amount_minor": 500,
+            }
+            assert client.post(f"/api/v1/registers/{register_id}/product-sale-intent", headers=sale1_headers, json=sale1).status_code == 200
+            sale1_res = client.post(f"/api/v1/registers/{register_id}/product-sales", headers=sale1_headers, json=sale1)
+            assert sale1_res.status_code == 201
+            assert client.post(f"/api/v1/registers/{register_id}/product-sales/resolve", headers=sale1_headers, json=sale1).status_code == 200
+            order1_id = sale1_res.json()["order"]["id"]
+            item1_id = sale1_res.json()["items"][0]["id"]
+
+            elig1 = client.get(f"/api/v1/registers/{register_id}/members/{member_id}/eligible-product-returns", headers=headers)
+            assert elig1.status_code == 200 and elig1.json() == []
+
+            ret1 = client.post(
+                f"/api/v1/registers/{register_id}/product-returns",
+                headers={**headers, "Idempotency-Key": "ret-unpaid"},
+                json={"order_item_id": item1_id, "reason": "Con adeudo", "disposition": "restock", "payout_method": "cash"},
+            )
+            assert ret1.status_code == 409
+            assert "outstanding balance" in ret1.text
+
+            # 2. Settling the debt fully in cash unlocks return eligibility & refund.
+            repay1 = client.post(
+                f"/api/v1/registers/{register_id}/membership-debt-payments",
+                headers={**headers, "Idempotency-Key": "repay-cash-1"},
+                json={"order_id": order1_id, "amount_minor": 700, "credit_minor": 0},
+            )
+            assert repay1.status_code == 201
+            elig2 = client.get(f"/api/v1/registers/{register_id}/members/{member_id}/eligible-product-returns", headers=headers)
+            assert [row["order_item_id"] for row in elig2.json()] == [item1_id]
+            ret1_ok = client.post(
+                f"/api/v1/registers/{register_id}/product-returns",
+                headers={**headers, "Idempotency-Key": "ret-paid-cash"},
+                json={"order_item_id": item1_id, "reason": "Liquidado en efectivo", "disposition": "restock", "payout_method": "cash"},
+            )
+            assert ret1_ok.status_code == 201
+
+            # 3. Debt settled using saldo a favor remains non-returnable for cash.
+            sale2_headers = {**headers, "Idempotency-Key": "partial-ret-2"}
+            sale2 = {**sale1}
+            assert client.post(f"/api/v1/registers/{register_id}/product-sale-intent", headers=sale2_headers, json=sale2).status_code == 200
+            sale2_res = client.post(f"/api/v1/registers/{register_id}/product-sales", headers=sale2_headers, json=sale2)
+            assert sale2_res.status_code == 201
+            assert client.post(f"/api/v1/registers/{register_id}/product-sales/resolve", headers=sale2_headers, json=sale2).status_code == 200
+            order2_id = sale2_res.json()["order"]["id"]
+            item2_id = sale2_res.json()["items"][0]["id"]
+
+            repay2 = client.post(
+                f"/api/v1/registers/{register_id}/membership-debt-payments",
+                headers={**headers, "Idempotency-Key": "repay-credit-2"},
+                json={"order_id": order2_id, "amount_minor": 700, "credit_minor": 700},
+            )
+            assert repay2.status_code == 201
+            elig3 = client.get(f"/api/v1/registers/{register_id}/members/{member_id}/eligible-product-returns", headers=headers)
+            assert elig3.status_code == 200 and elig3.json() == []
+            ret2 = client.post(
+                f"/api/v1/registers/{register_id}/product-returns",
+                headers={**headers, "Idempotency-Key": "ret-paid-credit"},
+                json={"order_item_id": item2_id, "reason": "Abono con saldo", "disposition": "restock", "payout_method": "cash"},
+            )
+            assert ret2.status_code == 409
+            assert "saldo a favor" in ret2.text
     finally:
         engine.dispose()

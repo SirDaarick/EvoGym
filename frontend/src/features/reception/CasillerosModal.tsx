@@ -1,13 +1,12 @@
-import { isComposing } from '../../shared/isComposing';
-import { useIsDarkMode } from '../../shared/theme';
 import { formatMoney } from '@/shared/formatters/money';
 import { calculateNextMonthExpiry } from '@/domain/lockers';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import type { LockerItem, LockerStatus } from '../../domain/models';
 import { Button, FormField, Notice, useFieldErrors } from '../../shared/ui';
-import AnimatedList from '../catalog/react-bits/AnimatedList';
 import SwipeToast from '../catalog/react-bits/SwipeToast';
 import { CurrentPurchaseCard, type CheckoutPaymentBreakdown } from './CurrentPurchaseCard';
+import { LiveMemberPicker } from './home/LiveMemberPicker';
+import type { SearchMember } from './home/useMemberSearch';
 import type { AuthenticatedRequest } from '../../api/inventoryApi';
 import { getMember } from '../../api/membersApi';
 import { depositMemberCredit } from '../../api/memberCreditApi';
@@ -35,7 +34,7 @@ import {
   type DepositEndErrors,
 } from './rentalPayments';
 
-/** Live-only: rentals are server-backed (no demo fallback). */
+/** Rentals are server-backed. */
 export interface CasillerosModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -43,54 +42,54 @@ export interface CasillerosModalProps {
   registerId?: string;
   branchId: string;
   isAdmin?: boolean;
+  hasOpenShift?: boolean;
+  initialLockerId?: string | null;
+  initialMemberId?: string | null;
+  initialMemberName?: string | null;
+  initialMemberPhone?: string | null;
+  initialAction?: 'assign' | 'renew' | null;
+  onSuccess?: () => void;
 }
 
 export type EffectiveLockerStatus = 'available' | 'assigned' | 'expired' | 'evict' | 'employee' | 'out_of_service';
 
-export function getLockerEffectiveStatus(locker: LockerItem, nowIso: string) {
+/** Locker plus the server-derived lifecycle (branch-local day); the client never reads its own clock. */
+export type LockerView = LockerItem & { lifecycle?: 'active' | 'expired' | 'evicted' | null; overdueDays?: number };
+
+/** `ends_on` is a branch-local calendar date: parse it as one, never as a UTC instant. */
+export function formatLocalDate(isoDate: string, options?: Intl.DateTimeFormatOptions): string {
+  const [year, month, day] = isoDate.slice(0, 10).split('-').map(Number);
+  return new Date(year, month - 1, day).toLocaleDateString('es-MX', options);
+}
+
+type LockerFilter = 'all' | 'available' | 'assigned' | 'expired' | 'evict' | 'other';
+
+const LOCKER_FILTERS: ReadonlyArray<{ key: LockerFilter; label: string }> = [
+  { key: 'all', label: 'Todos' },
+  { key: 'available', label: 'Disponibles' },
+  { key: 'assigned', label: 'Ocupados' },
+  { key: 'expired', label: 'Vencidos' },
+  { key: 'evict', label: 'Por desalojar' },
+  { key: 'other', label: 'No disponibles' },
+];
+
+export function getLockerEffectiveStatus(locker: LockerView) {
   if (locker.status === 'out_of_service') {
     return { status: 'out_of_service' as const, label: 'Fuera de servicio', badgeClass: 'casillero-badge-service' };
   }
   if (locker.status === 'employee') {
     return { status: 'employee' as const, label: 'Empleado', badgeClass: 'casillero-badge-employee' };
   }
-  if (locker.status === 'evicted') {
-    return { status: 'evict' as const, label: 'Desalojar', badgeClass: 'casillero-badge-evicted' };
+  if (locker.status === 'evicted' || locker.lifecycle === 'evicted') {
+    return { status: 'evict' as const, label: 'Desalojar', badgeClass: 'casillero-badge-evicted', overdueDays: locker.overdueDays };
   }
   if (locker.status === 'available' || (!locker.assignedMemberId && !locker.expiresAt)) {
     return { status: 'available' as const, label: 'Disponible', badgeClass: 'casillero-badge-available' };
   }
-
-  // Active assignment: calculate 1 month and overdue
-  const nowMs = new Date(nowIso).getTime();
-  const expiryMs = locker.expiresAt ? new Date(locker.expiresAt).getTime() : nowMs;
-
-  if (nowMs <= expiryMs) {
-    return { status: 'assigned' as const, label: 'Ocupado', badgeClass: 'casillero-badge-assigned' };
+  if (locker.lifecycle === 'expired') {
+    return { status: 'expired' as const, label: 'Vencido', badgeClass: 'casillero-badge-expired', overdueDays: locker.overdueDays };
   }
-
-  const overdueDays = Math.max(1, Math.floor((nowMs - expiryMs) / (1000 * 60 * 60 * 24)));
-  if (overdueDays <= 14) {
-    return {
-      status: 'expired' as const,
-      label: 'Vencido',
-      badgeClass: 'casillero-badge-expired',
-      overdueDays,
-    };
-  }
-
-  return {
-    status: 'evict' as const,
-    label: 'Desalojar',
-    badgeClass: 'casillero-badge-evicted',
-    overdueDays,
-  };
-}
-
-interface MemberSearchResult {
-  id: string;
-  full_name: string;
-  phone: string;
+  return { status: 'assigned' as const, label: 'Ocupado', badgeClass: 'casillero-badge-assigned' };
 }
 
 export function CasillerosModal({
@@ -100,13 +99,25 @@ export function CasillerosModal({
   registerId,
   branchId,
   isAdmin = false,
+  hasOpenShift,
+  initialLockerId,
+  initialMemberId,
+  initialMemberName,
+  initialMemberPhone,
+  initialAction,
+  onSuccess,
 }: CasillerosModalProps) {
 
   // Live state
   const [liveAssets, setLiveAssets] = useState<RentalAssetDTO[]>([]);
   const [liveRentals, setLiveRentals] = useState<RentalDTO[]>([]);
-  const [liveMembers, setLiveMembers] = useState<MemberSearchResult[]>([]);
   const [selectedLiveMember, setSelectedLiveMember] = useState<{ id: string; name: string; phone?: string } | null>(null);
+
+  const [statusFilter, setStatusFilter] = useState<LockerFilter>('all');
+
+  // Renewal mode state
+  const [isRenewing, setIsRenewing] = useState(false);
+  const [renewMemberDetail, setRenewMemberDetail] = useState<{ id: string; name: string; phone?: string } | null>(null);
 
   // Cancellation modal state
   const [isCancellationOpen, setIsCancellationOpen] = useState(false);
@@ -131,8 +142,8 @@ export function CasillerosModal({
   const [depositErrors, setDepositErrors] = useState<DepositEndErrors>({});
   const { errors: fieldErrors, setErrors: setFieldErrors, clear: clearFieldError } = useFieldErrors();
 
-  const [selectedLockerId, setSelectedLockerId] = useState<string>('locker-01');
-  const [assignedMemberId, setAssignedMemberId] = useState<string | null>(null);
+  const [selectedLockerId, setSelectedLockerId] = useState<string>(initialLockerId || 'locker-01');
+  const [assignedMemberId, setAssignedMemberId] = useState<string | null>(initialMemberId ?? null);
 
   // Saldo a favor of the selected member; unknown balance simply hides the tick.
   const [memberCreditMinor, setMemberCreditMinor] = useState(0);
@@ -155,19 +166,23 @@ export function CasillerosModal({
     let active = true;
     setRenewCreditMinor(0);
     setUseRenewCredit(false);
+    setRenewMemberDetail(null);
     if (renewMemberId) {
       getMember(apiRequest, renewMemberId)
-        .then(detail => { if (active && typeof detail?.credit_balance_minor === 'number') setRenewCreditMinor(detail.credit_balance_minor); })
+        .then(detail => {
+          if (active) {
+            if (typeof detail?.credit_balance_minor === 'number') setRenewCreditMinor(detail.credit_balance_minor);
+            setRenewMemberDetail({
+              id: detail.id,
+              name: detail.preferred_name || detail.full_name || 'Socio',
+              phone: detail.phone || undefined,
+            });
+          }
+        })
         .catch(() => { /* non-fatal: no saldo a favor offered */ });
     }
     return () => { active = false; };
   }, [renewMemberId, apiRequest]);
-
-  const [memberQuery, setMemberQuery] = useState('');
-  const [isSearchOpen, setIsSearchOpen] = useState(false);
-  const [selectedMemberIndex, setSelectedMemberIndex] = useState(-1);
-  const memberSearchContainerRef = useRef<HTMLDivElement>(null);
-  const memberInputRef = useRef<HTMLInputElement>(null);
 
   const [toast, setToast] = useState<{
     open: boolean;
@@ -175,8 +190,6 @@ export function CasillerosModal({
     description: string;
     type: 'success' | 'error' | 'warning';
   } | null>(null);
-
-  const dark = useIsDarkMode();
 
   const refreshLive = useCallback(async () => {
     try {
@@ -188,6 +201,9 @@ export function CasillerosModal({
       setLiveRentals(rentalsPage.items);
       if (assetsPage.items.length > 0) {
         setSelectedLockerId(current => {
+          if (initialLockerId && assetsPage.items.some(a => a.id === initialLockerId)) {
+            return initialLockerId;
+          }
           if (assetsPage.items.some(a => a.id === current)) return current;
           return assetsPage.items[0].id;
         });
@@ -195,41 +211,13 @@ export function CasillerosModal({
     } catch {
       // In live mode, error handling retained
     }
-  }, [apiRequest, branchId]);
+  }, [apiRequest, branchId, initialLockerId]);
 
   useEffect(() => {
     if (isOpen) {
       void refreshLive();
     }
   }, [isOpen, refreshLive]);
-
-  // Live member search
-  useEffect(() => {
-    if (!isOpen) return;
-    const q = memberQuery.trim();
-    if (q.length < 2) {
-      setLiveMembers([]);
-      return;
-    }
-    let active = true;
-    const timer = setTimeout(async () => {
-      try {
-        const params = new URLSearchParams({ page: '1', limit: '20', search: q });
-        const res = await apiRequest(`/api/v1/members?${params}`);
-        if (!res.ok) return;
-        const data = (await res.json()) as { items?: MemberSearchResult[] };
-        if (active && Array.isArray(data.items)) {
-          setLiveMembers(data.items);
-        }
-      } catch {
-        if (active) setLiveMembers([]);
-      }
-    }, 250);
-    return () => {
-      active = false;
-      clearTimeout(timer);
-    };
-  }, [isOpen, apiRequest, memberQuery]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -247,32 +235,26 @@ export function CasillerosModal({
   }, [isOpen, isCancellationOpen, onClose]);
 
   useEffect(() => {
-    function handleClickOutside(event: MouseEvent | PointerEvent) {
-      if (memberSearchContainerRef.current && !memberSearchContainerRef.current.contains(event.target as Node)) {
-        setIsSearchOpen(false);
-      }
-    }
-    document.addEventListener('pointerdown', handleClickOutside);
-    return () => {
-      document.removeEventListener('pointerdown', handleClickOutside);
-    };
-  }, []);
-
-  useEffect(() => {
     if (isOpen) {
-      setAssignedMemberId(null);
-      setSelectedLiveMember(null);
+      setAssignedMemberId(initialMemberId ?? null);
+      setSelectedLiveMember(initialMemberId ? { id: initialMemberId, name: initialMemberName || 'Socio', phone: initialMemberPhone || undefined } : null);
       setToast(null);
       setIsAdminMode(false);
       setIsCancellationOpen(false);
       setCancellationPreview(null);
+      setIsRenewing(initialAction === 'renew');
+      if (initialLockerId) {
+        setSelectedLockerId(initialLockerId);
+      }
+    } else {
+      setIsRenewing(false);
     }
-  }, [isOpen]);
+  }, [isOpen, initialMemberId, initialMemberName, initialMemberPhone, initialAction, initialLockerId]);
 
   if (!isOpen) return null;
 
   // Build unified lockers array from the server catalog
-  const lockers: LockerItem[] = liveAssets.map((asset, index) => {
+  const lockers: LockerView[] = liveAssets.map((asset, index) => {
     const activeRental = liveRentals.find(r => r.asset_id === asset.id && r.status === 'active');
     const lockerStatus: LockerStatus = activeRental
       ? 'assigned'
@@ -290,17 +272,29 @@ export function CasillerosModal({
       assignedMemberId: activeRental?.member_id ?? null,
       assignedMemberName: activeRental?.member_name ?? null,
       assignedAt: activeRental?.created_at ?? null,
-      expiresAt: activeRental?.ends_on ? `${activeRental.ends_on}T23:59:59.000Z` : null,
+      expiresAt: activeRental?.ends_on ?? null,
+      lifecycle: activeRental?.lifecycle_status ?? (activeRental ? 'active' : null),
+      overdueDays: activeRental?.overdue_days ?? 0,
       rentalId: activeRental?.id ?? null,
       paymentStatus: activeRental && activeRental.outstanding_minor > 0 ? 'pending' : 'paid',
       paymentMethod: 'cash',
     };
   });
 
-  const selectedLocker: LockerItem | undefined =
+  const selectedLocker: LockerView | undefined =
     lockers.find(l => l.id === selectedLockerId) ??
     lockers.find(l => l.status === 'available') ??
     lockers[0];
+
+  const lockerFilterOf = (locker: LockerView): LockerFilter => {
+    const status = getLockerEffectiveStatus(locker).status;
+    return status === 'employee' || status === 'out_of_service' ? 'other' : status;
+  };
+  const lockerCounts = lockers.reduce<Record<LockerFilter, number>>(
+    (counts, locker) => ({ ...counts, [lockerFilterOf(locker)]: counts[lockerFilterOf(locker)] + 1 }),
+    { all: lockers.length, available: 0, assigned: 0, expired: 0, evict: 0, other: 0 }
+  );
+  const visibleLockers = statusFilter === 'all' ? lockers : lockers.filter(locker => lockerFilterOf(locker) === statusFilter);
 
   const selectedAsset = liveAssets.find(a => a.id === selectedLocker?.id);
   const selectedRental = liveRentals.find(r => r.id === selectedLocker?.rentalId);
@@ -328,32 +322,14 @@ export function CasillerosModal({
   ) : null;
 
 
-  const flatActiveMembers = liveMembers.map(m => ({ id: m.id, name: m.full_name, phone: m.phone }));
+  function handleAssignMember(member: SearchMember) {
+    setAssignedMemberId(member.id);
+    setSelectedLiveMember({ id: member.id, name: member.full_name, phone: member.phone });
+  }
 
-  const memberGroups =
-    liveMembers.length > 0
-      ? [
-          {
-            label: 'Socios encontrados',
-            items: liveMembers.map(m => ({
-              id: m.id,
-              title: m.full_name,
-              description: 'Socio del gimnasio',
-              meta: m.phone || undefined,
-              member: { id: m.id, name: m.full_name, phone: m.phone },
-            })),
-          },
-        ]
-      : [];
-
-  function handleAssignMember(memberId: string, memberObj?: { id: string; name: string; phone?: string }) {
-    setAssignedMemberId(memberId);
-    if (memberObj) {
-      setSelectedLiveMember(memberObj);
-    }
-    setIsSearchOpen(false);
-    setMemberQuery('');
-    setSelectedMemberIndex(-1);
+  function clearAssignedMember() {
+    setAssignedMemberId(null);
+    setSelectedLiveMember(null);
   }
 
   function selectLocker(id: string) {
@@ -361,6 +337,7 @@ export function CasillerosModal({
     setDepositRefundPesos(null);
     setDepositReason('');
     setDepositErrors({});
+    setIsRenewing(false);
   }
 
   async function handleConfirmAssignment(breakdown?: CheckoutPaymentBreakdown) {
@@ -412,6 +389,7 @@ export function CasillerosModal({
         }
       }
       await refreshLive();
+      onSuccess?.();
       const memberName = assignedMember?.name ?? 'socio';
       setAssignedMemberId(null);
       setSelectedLiveMember(null);
@@ -540,34 +518,79 @@ export function CasillerosModal({
     }
   }
 
-  async function handleRenewLocker() {
-    if (!selectedLocker || !registerId || !selectedLocker.rentalId) return;
+  async function handleConfirmRenewal(breakdown?: CheckoutPaymentBreakdown) {
+    if (!selectedLocker || !selectedLocker.rentalId) return;
+
+    if (!registerId) {
+      setToast({
+        open: true,
+        title: 'Caja no seleccionada',
+        description: 'Se requiere una caja con turno abierto para renovar el casillero.',
+        type: 'error',
+      });
+      return;
+    }
+
     const code = selectedLocker.code;
     const price = selectedLocker.monthlyPriceMinor;
-    const creditMinor = useRenewCredit ? Math.min(renewCreditMinor, price) : 0;
-    const cashMinor = price - creditMinor;
+    const tender = buildRentalTender(price, breakdown);
+
     try {
-      await apiRenewLocker(
+      const renewed = await apiRenewLocker(
         apiRequest,
         selectedLocker.rentalId,
         {
           register_id: registerId,
-          components: cashMinor > 0 ? [{ method: 'cash', amount_minor: cashMinor }] : [],
+          components: tender.components,
           expected_total_minor: price,
-          accepted_shortfall_minor: 0,
-          ...(creditMinor > 0 ? { credit_minor: creditMinor } : {}),
+          accepted_shortfall_minor: tender.shortfallMinor,
+          ...(tender.creditMinor > 0 ? { credit_minor: tender.creditMinor } : {}),
         },
         crypto.randomUUID()
       );
+
+      let cardWarning: string | null = null;
+      if (tender.cardMinor > 0) {
+        try {
+          const result = await collectRentalCard(apiRequest, renewed, registerId, tender.cardMinor);
+          if (!result.confirmed) cardWarning = cardPendingMessage(result.attempt, tender.cardMinor);
+        } catch (err: any) {
+          cardWarning = `${err.message || 'No se pudo iniciar el cobro con tarjeta.'} La renovación quedó con saldo pendiente.`;
+        }
+      }
+
+      const changeToCreditMinor = breakdown?.changeToCreditMinor ?? 0;
+      if (changeToCreditMinor > 0 && selectedLocker.assignedMemberId) {
+        try {
+          await depositMemberCredit(
+            apiRequest,
+            registerId,
+            { member_id: selectedLocker.assignedMemberId, amount_minor: changeToCreditMinor },
+            crypto.randomUUID()
+          );
+        } catch {
+          const msg = 'La renovación quedó registrada, pero no se pudo abonar el cambio como saldo a favor.';
+          cardWarning = cardWarning ? cardWarning + ' ' + msg : msg;
+        }
+      }
+
       setUseRenewCredit(false);
-      setRenewCreditMinor(current => current - creditMinor);
+      setRenewCreditMinor(current => Math.max(0, current - tender.creditMinor));
       await refreshLive();
-      setToast({
-        open: true,
-        title: 'Mensualidad renovada',
-        description: `Casillero ${code} extendido por 1 mes.`,
-        type: 'success',
-      });
+      setIsRenewing(false);
+      onSuccess?.();
+
+      const memberName = selectedLocker.assignedMemberName || 'socio';
+      setToast(
+        cardWarning
+          ? { open: true, title: 'Casillero renovado con saldo pendiente', description: cardWarning, type: 'warning' }
+          : {
+              open: true,
+              title: 'Mensualidad renovada',
+              description: `Casillero ${code} extendido por 1 mes para ${memberName}.`,
+              type: 'success',
+            }
+      );
     } catch (err: any) {
       setToast({
         open: true,
@@ -686,7 +709,6 @@ export function CasillerosModal({
   }
 
   const projectedExpiry = calculateNextMonthExpiry(new Date());
-  const nowIso = new Date().toISOString();
 
   return (
     <div
@@ -705,7 +727,7 @@ export function CasillerosModal({
             <h2 id="casilleros-modal-title">Casilleros</h2>
             <p className="muted">Control y asignación de los 42 casilleros mensuales del gimnasio</p>
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <div className="guantes-modal-header-actions">
             {isAdmin && (
               <Button
                 variant="secondary"
@@ -728,11 +750,25 @@ export function CasillerosModal({
 
         {/* Modal Main Body */}
         <div className="guantes-modal-body">
-          {/* Left Grid: Locker Cards */}
+          <div className="casilleros-main-column">
+          <div className="casillero-status-pills" role="group" aria-label="Filtrar casilleros por estado">
+            {LOCKER_FILTERS.filter(filter => filter.key === 'all' || lockerCounts[filter.key] > 0 || statusFilter === filter.key).map(filter => (
+              <button
+                key={filter.key}
+                type="button"
+                className={`casillero-status-btn${statusFilter === filter.key ? ' active' : ''}`}
+                aria-pressed={statusFilter === filter.key}
+                onClick={() => setStatusFilter(filter.key)}
+              >
+                {filter.label} <span className="casillero-status-count">{lockerCounts[filter.key]}</span>
+              </button>
+            ))}
+          </div>
           <div className="casilleros-grid-container" role="group" aria-label="Casilleros del gimnasio">
-            {lockers.map(locker => {
+            {!visibleLockers.length && <p className="op-flow-empty casilleros-grid-empty">No hay casilleros con este estado.</p>}
+            {visibleLockers.map(locker => {
               const isSelected = selectedLocker?.id === locker.id;
-              const eff = getLockerEffectiveStatus(locker, nowIso);
+              const eff = getLockerEffectiveStatus(locker);
 
               return (
                 <button
@@ -761,7 +797,7 @@ export function CasillerosModal({
                   </span>
                   <span className="casillero-card-price">
                     {locker.expiresAt && (eff.status === 'assigned' || eff.status === 'expired')
-                      ? `Vence: ${new Date(locker.expiresAt).toLocaleDateString('es-MX', { month: 'short', day: 'numeric' })}`
+                      ? `Vence: ${formatLocalDate(locker.expiresAt, { month: 'short', day: 'numeric' })}`
                       : eff.status === 'evict'
                       ? 'Desalojo requerido'
                       : `${formatMoney(locker.monthlyPriceMinor)}/mes`}
@@ -770,10 +806,11 @@ export function CasillerosModal({
               );
             })}
           </div>
+          </div>
 
           {/* Right Sidebar: Dynamic Status & Management */}
           {selectedLocker && (() => {
-            const effSelected = getLockerEffectiveStatus(selectedLocker, nowIso);
+            const effSelected = getLockerEffectiveStatus(selectedLocker);
 
             return (
               <div className="guantes-sidebar-column">
@@ -912,109 +949,24 @@ export function CasillerosModal({
                     confirmActionLabel="Confirmar cobro y asignar"
                     step1ActionLabel={`Proceder al cobro · ${formatMoney(selectedLocker.monthlyPriceMinor)} MXN →`}
                     step1ActionDisabled={!assignedMemberId}
-                    useLiveCardIntent
+                    hasOpenShift={hasOpenShift}
                     statusMessage={depositNotice(depositMinor)}
                     statusType="warning"
                     allowCredit
                     assignedMember={assignedMember ? { id: assignedMember.id, name: assignedMember.name, phone: assignedMember.phone, creditMinor: memberCreditMinor } : null}
-                    onAssignMemberClick={() => setIsSearchOpen(true)}
                     onConfirmPayment={handleConfirmAssignment}
                   >
-                    {/* Step 1: Member Assignment */}
                     <div className="modal-cart-section">
-                      <h3 className="modal-cart-section-title">Asignar a cliente</h3>
                       {!assignedMember ? (
-                        <div className="cart-member-search" ref={memberSearchContainerRef}>
-                          <div className="field">
-                            <label htmlFor="casilleros-assign-member-input">Buscar socio activo</label>
-                            <div className="cart-member-search-input-wrap">
-                              <input
-                                ref={memberInputRef}
-                                id="casilleros-assign-member-input"
-                                type="text"
-                                role="combobox"
-                                aria-label="Buscar socio activo"
-                                aria-expanded={isSearchOpen}
-                                aria-autocomplete="list"
-                                autoComplete="off"
-                                placeholder="Buscar por nombre o teléfono..."
-                                value={memberQuery}
-                                onFocus={() => setIsSearchOpen(true)}
-                                onChange={e => {
-                                  setMemberQuery(e.target.value);
-                                  setIsSearchOpen(true);
-                                  setSelectedMemberIndex(-1);
-                                }}
-                                onKeyDown={e => {
-                                  if (isComposing(e.nativeEvent)) return;
-                                  if (e.key === 'Escape') {
-                                    setIsSearchOpen(false);
-                                  } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-                                    e.preventDefault();
-                                    setIsSearchOpen(true);
-                                    const count = flatActiveMembers.length;
-                                    if (count > 0) {
-                                      const next =
-                                        selectedMemberIndex < 0
-                                          ? e.key === 'ArrowDown' ? 0 : count - 1
-                                          : (selectedMemberIndex + (e.key === 'ArrowDown' ? 1 : -1) + count) % count;
-                                      setSelectedMemberIndex(next);
-                                    }
-                                  } else if (e.key === 'Enter') {
-                                    e.preventDefault();
-                                    if (selectedMemberIndex >= 0 && selectedMemberIndex < flatActiveMembers.length) {
-                                      const m = flatActiveMembers[selectedMemberIndex];
-                                      handleAssignMember(m.id, m);
-                                    }
-                                  }
-                                }}
-                              />
-                              {memberQuery && (
-                                <button
-                                  type="button"
-                                  className="cart-search-clear-btn"
-                                  aria-label="Limpiar búsqueda"
-                                  onClick={() => {
-                                    setMemberQuery('');
-                                    memberInputRef.current?.focus();
-                                  }}
-                                >
-                                  ×
-                                </button>
-                              )}
-                            </div>
-                          </div>
-
-                          {isSearchOpen && (
-                            <div className="cart-member-dropdown" onMouseDown={e => e.preventDefault()}>
-                              {flatActiveMembers.length > 0 ? (
-                                <AnimatedList
-                                  id="casillero-member-item"
-                                  listboxId="casillero-member-results"
-                                  tabIndex={-1}
-                                  groups={memberGroups}
-                                  selectedIndex={selectedMemberIndex}
-                                  onSelectedIndexChange={setSelectedMemberIndex}
-                                  onItemSelect={(_item, index) => {
-                                    const m = flatActiveMembers[index];
-                                    if (m) handleAssignMember(m.id, m);
-                                  }}
-                                  theme={dark ? 'dark' : 'light'}
-                                  accentColor="#FC6C06"
-                                  frame={false}
-                                  loop={false}
-                                  animation="pop"
-                                  width="100%"
-                                  maxHeight={200}
-                                />
-                              ) : (
-                                <p className="cart-no-members-msg" role="status">
-                                  No hay socios activos coincidentes.
-                                </p>
-                              )}
-                            </div>
-                          )}
-                        </div>
+                        <LiveMemberPicker
+                          request={apiRequest}
+                          member={null}
+                          locked={false}
+                          label="Buscar socio activo"
+                          placeholder="Buscar por nombre o teléfono..."
+                          onSelect={handleAssignMember}
+                          onClear={clearAssignedMember}
+                        />
                       ) : (
                         <div className="assigned-member-card">
                           <div className="assigned-member-info">
@@ -1026,11 +978,7 @@ export function CasillerosModal({
                             variant="secondary"
                             className="button-sm"
                             aria-label="Desasignar socio"
-                            onClick={() => {
-                              setAssignedMemberId(null);
-                              setSelectedLiveMember(null);
-                              setMemberQuery('');
-                            }}
+                            onClick={clearAssignedMember}
                           >
                             Desasignar
                           </Button>
@@ -1038,8 +986,7 @@ export function CasillerosModal({
                       )}
                     </div>
 
-                    {/* Step 1: Costo y vigencia (1 mes) */}
-                    <div className="modal-cart-section" style={{ marginTop: '8px' }}>
+                    <div className="modal-cart-section">
                       <h3 className="modal-cart-section-title">Costo y vigencia (1 mes)</h3>
                       <div className="guantes-spec-list">
                         <div className="guantes-spec-row">
@@ -1064,7 +1011,7 @@ export function CasillerosModal({
                           <span className="muted">Vencimiento:</span>
                           <strong>
                             {selectedLocker.expiresAt
-                              ? new Date(selectedLocker.expiresAt).toLocaleDateString('es-MX', {
+                              ? formatLocalDate(selectedLocker.expiresAt, {
                                   year: 'numeric',
                                   month: 'long',
                                   day: 'numeric',
@@ -1079,46 +1026,63 @@ export function CasillerosModal({
                       </div>
                     </div>
                   </CurrentPurchaseCard>
-                ) : (
-                  <>
-                    <div className="guantes-bento-card">
-                      <h3>{effSelected.status === 'evict' ? 'Casillero por desalojar' : 'Cliente asignado'}</h3>
-                      <div className="guantes-assigned-details">
-                        <div className="guantes-spec-row">
-                          <span className="muted">Estado:</span>
-                          <span className={`casillero-badge ${effSelected.badgeClass}`}>
-                            {effSelected.label}
-                          </span>
-                        </div>
-                        <div className="guantes-spec-row">
-                          <span className="muted">{effSelected.status === 'evict' ? 'Último socio:' : 'Asignado a:'}</span>
-                          <strong>{selectedLocker.assignedMemberName || 'Staff EvoGym'}</strong>
-                        </div>
-                        {selectedLocker.assignedAt && (
-                          <div className="guantes-spec-row">
-                            <span className="muted">Asignado el:</span>
-                            <span>{new Date(selectedLocker.assignedAt).toLocaleDateString('es-MX')}</span>
-                          </div>
-                        )}
+                ) : isRenewing ? (
+                  <CurrentPurchaseCard
+                    className="current-purchase-card--modal"
+                    title={`Renovación · Casillero ${selectedLocker.code}`}
+                    totalMinor={selectedLocker.monthlyPriceMinor}
+                    step1Title="Renovación"
+                    step2Title="Cobro"
+                    confirmActionLabel="Confirmar cobro y renovar"
+                    step1ActionLabel={`Proceder al cobro · ${formatMoney(selectedLocker.monthlyPriceMinor)} MXN →`}
+                    hasOpenShift={hasOpenShift}
+                    allowCredit
+                    assignedMember={
+                      selectedLocker.assignedMemberId
+                        ? {
+                            id: selectedLocker.assignedMemberId,
+                            name: renewMemberDetail?.name || selectedLocker.assignedMemberName || 'Socio titular',
+                            phone: renewMemberDetail?.phone,
+                            creditMinor: renewCreditMinor,
+                          }
+                        : null
+                    }
+                    onConfirmPayment={handleConfirmRenewal}
+                  >
+                    <div className="modal-cart-section">
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                        <h3 className="modal-cart-section-title" style={{ margin: 0 }}>Detalles de renovación</h3>
+                        <Button variant="secondary" className="button-sm" onClick={() => setIsRenewing(false)}>
+                          ← Volver
+                        </Button>
                       </div>
-                    </div>
 
-                    <div className="guantes-bento-card">
-                      <h3>Vigencia y estado</h3>
-                      <div className="guantes-spec-list">
+                      <div className="assigned-member-card">
+                        <div className="assigned-member-info">
+                          <span className="assigned-member-tag">Socio titular:</span>
+                          <strong>{selectedLocker.assignedMemberName || 'Staff EvoGym'}</strong>
+                          {renewMemberDetail?.phone && <span className="muted">Tel: {renewMemberDetail.phone}</span>}
+                        </div>
+                      </div>
+
+                      <div className="guantes-spec-list" style={{ marginTop: '12px' }}>
                         <div className="guantes-spec-row">
                           <span className="muted">Casillero:</span>
                           <strong>{selectedLocker.code}</strong>
                         </div>
                         <div className="guantes-spec-row">
-                          <span className="muted">Tarifa mensual:</span>
+                          <span className="muted">Tarifa de renovación:</span>
                           <strong>{formatMoney(selectedLocker.monthlyPriceMinor)} MXN</strong>
                         </div>
                         <div className="guantes-spec-row">
-                          <span className="muted">Vencimiento:</span>
+                          <span className="muted">Periodo adicional:</span>
+                          <span>+1 mes calendario</span>
+                        </div>
+                        <div className="guantes-spec-row">
+                          <span className="muted">Vigencia actual:</span>
                           <strong>
                             {selectedLocker.expiresAt
-                              ? new Date(selectedLocker.expiresAt).toLocaleDateString('es-MX', {
+                              ? formatLocalDate(selectedLocker.expiresAt, {
                                   year: 'numeric',
                                   month: 'long',
                                   day: 'numeric',
@@ -1126,7 +1090,78 @@ export function CasillerosModal({
                               : 'Vencimiento no programado'}
                           </strong>
                         </div>
+                        <div className="guantes-spec-row">
+                          <span className="muted">Nueva vigencia proyectada:</span>
+                          <strong style={{ color: 'var(--brand-primary, #FC6C06)' }}>
+                            {selectedLocker.expiresAt
+                              ? formatLocalDate(calculateNextMonthExpiry(new Date(selectedLocker.expiresAt)), {
+                                  year: 'numeric',
+                                  month: 'long',
+                                  day: 'numeric',
+                                })
+                              : '1 mes calendario'}
+                          </strong>
+                        </div>
                       </div>
+                    </div>
+                  </CurrentPurchaseCard>
+                ) : (
+                  /* Occupied locker: same panel shape as the purchase card, the next action pinned in the footer. */
+                  <section className="panel cart-checkout-panel current-purchase-card current-purchase-card--modal" aria-labelledby="locker-detail-title">
+                    <div className="cart-header-top">
+                      <div className="cart-heading-row">
+                        <h2 id="locker-detail-title">Casillero {selectedLocker.code}</h2>
+                        <span className={`casillero-badge ${effSelected.badgeClass}`}>{effSelected.label}</span>
+                      </div>
+                    </div>
+                    <div className="cart-scrollable-body">
+                    {effSelected.status === 'expired' && (
+                      <Notice tone="warning">
+                        Suscripción vencida hace {effSelected.overdueDays} día(s). En período de gracia (hasta 14 días para renovar antes de desalojo).
+                      </Notice>
+                    )}
+                    {effSelected.status === 'evict' && (
+                      <Notice tone="error">
+                        Casillero con más de 2 semanas vencido sin renovar ({effSelected.overdueDays ?? 15} días de atraso). Requiere desalojo inmediato para liberar el espacio.
+                      </Notice>
+                    )}
+                    <div className="guantes-spec-list op-detail-list">
+                      <div className="guantes-spec-row">
+                        <span className="muted">{effSelected.status === 'evict' ? 'Último socio:' : 'Asignado a:'}</span>
+                        <strong>{selectedLocker.assignedMemberName || 'Staff EvoGym'}</strong>
+                      </div>
+                      {selectedLocker.assignedAt && (
+                        <div className="guantes-spec-row">
+                          <span className="muted">Asignado el:</span>
+                          <span>{new Date(selectedLocker.assignedAt).toLocaleDateString('es-MX')}</span>
+                        </div>
+                      )}
+                      <div className="guantes-spec-row">
+                        <span className="muted">Vencimiento:</span>
+                        <strong>
+                          {selectedLocker.expiresAt
+                            ? formatLocalDate(selectedLocker.expiresAt, {
+                                year: 'numeric',
+                                month: 'long',
+                                day: 'numeric',
+                              })
+                            : 'Vencimiento no programado'}
+                        </strong>
+                      </div>
+                      <div className="guantes-spec-row">
+                        <span className="muted">Tarifa mensual:</span>
+                        <strong>{formatMoney(selectedLocker.monthlyPriceMinor)} MXN</strong>
+                      </div>
+                      {effSelected.status === 'assigned' && (
+                        <div className="guantes-spec-row">
+                          <span className="muted">Pago:</span>
+                          <strong>
+                            {selectedLocker.paymentStatus === 'pending'
+                              ? 'Transferencia pendiente'
+                              : `Pagado (${selectedLocker.paymentMethod === 'card' ? 'Tarjeta' : selectedLocker.paymentMethod === 'transfer' ? 'Transferencia' : 'Efectivo'})`}
+                          </strong>
+                        </div>
+                      )}
                     </div>
 
                     {selectedRental && heldDeposit > 0 && (
@@ -1144,87 +1179,72 @@ export function CasillerosModal({
                       />
                     )}
 
-                    <div className="guantes-bento-card">
-                      <h3>Acciones de casillero</h3>
-                      <div className="casillero-action-buttons">
-                        {effSelected.status === 'assigned' && (
-                          <>
-                            <div className="guantes-payment-summary" style={{ marginBottom: '10px' }}>
-                              <span className="guantes-summary-label">Estado de suscripción:</span>
-                              <strong>
-                                {selectedLocker.paymentStatus === 'pending'
-                                  ? 'Transferencia pendiente'
-                                  : `Ocupado · Pagado (${selectedLocker.paymentMethod === 'card' ? 'Tarjeta' : selectedLocker.paymentMethod === 'transfer' ? 'Transferencia' : 'Efectivo'})`}
-                              </strong>
-                            </div>
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                              {renewCreditControl}
-                              <Button variant="secondary" onClick={() => void handleRenewLocker()}>
-                                Renovar mensualidad (+1 mes)
-                              </Button>
-                              <Button variant="secondary" onClick={() => void handleOpenCancellation()}>
-                                Cancelar asignación (Liberar)
-                              </Button>
-                            </div>
-                          </>
-                        )}
-
-                        {effSelected.status === 'expired' && (
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                            <Notice tone="warning">
-                              Suscripción vencida hace {effSelected.overdueDays} día(s). En período de gracia (hasta 14 días para renovar antes de desalojo).
-                            </Notice>
-                            {renewCreditControl}
-                            <Button onClick={() => void handleRenewLocker()}>
-                              Renovar casillero (+1 mes)
-                            </Button>
-                            <Button variant="secondary" onClick={() => void handleEvictAndReleaseLocker()}>
-                              Desalojar casillero
-                            </Button>
-                          </div>
-                        )}
-
-                        {effSelected.status === 'evict' && (
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                            <Notice tone="error">
-                              Casillero con más de 2 semanas vencido sin renovar ({effSelected.overdueDays ?? 15} días de atraso). Requiere desalojo inmediato para liberar el espacio.
-                            </Notice>
-                            <Button onClick={() => void handleEvictAndReleaseLocker()}>
-                              Desalojar casillero
-                            </Button>
-                          </div>
-                        )}
-
-                        {(effSelected.status === 'employee' || effSelected.status === 'out_of_service') && (
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                            <Button variant="secondary" onClick={() => void handleReleaseLocker()}>
-                              Liberar casillero
-                            </Button>
-                          </div>
-                        )}
-                      </div>
+                    {(effSelected.status === 'assigned' || effSelected.status === 'expired') && renewCreditControl}
                     </div>
-                  </>
+
+                    <div className="cart-card-footer">
+                      {effSelected.status === 'assigned' && (
+                        <>
+                          <Button className="cart-proceed-btn cart-primary-action-btn" onClick={() => setIsRenewing(true)}>
+                            Renovar mensualidad (+1 mes)
+                          </Button>
+                          <Button variant="secondary" onClick={() => void handleOpenCancellation()}>
+                            Cancelar asignación (Liberar)
+                          </Button>
+                        </>
+                      )}
+
+                      {effSelected.status === 'expired' && (
+                        <>
+                          <Button className="cart-proceed-btn cart-primary-action-btn" onClick={() => setIsRenewing(true)}>
+                            Renovar casillero (+1 mes)
+                          </Button>
+                          <Button variant="secondary" onClick={() => void handleEvictAndReleaseLocker()}>
+                            Desalojar casillero
+                          </Button>
+                        </>
+                      )}
+
+                      {effSelected.status === 'evict' && (
+                        <Button className="cart-proceed-btn cart-primary-action-btn" onClick={() => void handleEvictAndReleaseLocker()}>
+                          Desalojar casillero
+                        </Button>
+                      )}
+
+                      {(effSelected.status === 'employee' || effSelected.status === 'out_of_service') && (
+                        <Button className="cart-proceed-btn cart-primary-action-btn" onClick={() => void handleReleaseLocker()}>
+                          Liberar casillero
+                        </Button>
+                      )}
+                    </div>
+                  </section>
                 )}
               </div>
             );
           })()}
+          {!selectedLocker && (
+            <div className="guantes-sidebar-column">
+              <div className="op-sidebar-placeholder">
+                <strong>No hay casilleros registrados</strong>
+                <span>Cuando se registren casilleros aparecerán aquí para asignarlos.</span>
+              </div>
+            </div>
+          )}
         </div>
       </div>
 
       {/* Cancellation Confirmation Dialog (S3, S5, S6) */}
       {isCancellationOpen && cancellationPreview && selectedLocker && (
         <div
-          className="staff-modal-overlay"
+          className="staff-modal-overlay op-confirm-overlay"
           role="dialog"
           aria-modal="true"
           aria-labelledby="cancel-locker-modal-title"
-          style={{ zIndex: 1100 }}
           onClick={e => {
             if (e.target === e.currentTarget && !cancellingSubmitting) setIsCancellationOpen(false);
           }}
         >
-          <div className="staff-modal-card" style={{ maxWidth: '480px', width: '90%' }}>
+          <div className="staff-modal-card op-confirm-card op-confirm-card--scroll">
             <div className="guantes-modal-header">
               <div className="guantes-modal-title-group">
                 <h3 id="cancel-locker-modal-title">Confirmar cancelación de casillero</h3>
@@ -1242,15 +1262,13 @@ export function CasillerosModal({
             </div>
 
             {!cancellationPreview.can_cancel && (
-              <div style={{ padding: '16px 16px 0' }}>
-                <Notice tone="warning">
-                  Este casillero no admite cancelación con reembolso (por ejemplo, si se pagó con saldo a favor). Usa Liberar casillero, que no genera reembolso.
-                </Notice>
-              </div>
+              <Notice tone="warning">
+                Este casillero no admite cancelación con reembolso (por ejemplo, si se pagó con saldo a favor). Usa Liberar casillero, que no genera reembolso.
+              </Notice>
             )}
 
-            <form noValidate onSubmit={handleConfirmCancellationSubmit} style={{ padding: '16px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
-              <div className="guantes-bento-card" style={{ background: 'var(--color-surface-sunken, #f8f9fa)' }}>
+            <form noValidate onSubmit={handleConfirmCancellationSubmit} className="op-confirm-form">
+              <div className="op-confirm-summary">
                 <div className="guantes-spec-list">
                   <div className="guantes-spec-row">
                     <span className="muted">Casillero:</span>
@@ -1337,7 +1355,14 @@ export function CasillerosModal({
                 {fieldErrors.reason && <p id="cancel-reason-error" className="field-error">{fieldErrors.reason}</p>}
               </div>
 
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '8px' }}>
+              <div className="op-confirm-actions">
+                <Button
+                  type="submit"
+                  className="op-danger-btn"
+                  disabled={cancellingSubmitting || !cancellationPreview.can_cancel}
+                >
+                  {cancellingSubmitting ? 'Cancelando...' : 'Confirmar cancelación'}
+                </Button>
                 <Button
                   type="button"
                   variant="secondary"
@@ -1345,12 +1370,6 @@ export function CasillerosModal({
                   onClick={() => setIsCancellationOpen(false)}
                 >
                   Volver
-                </Button>
-                <Button
-                  type="submit"
-                  disabled={cancellingSubmitting || !cancellationPreview.can_cancel}
-                >
-                  {cancellingSubmitting ? 'Cancelando...' : 'Confirmar cancelación'}
                 </Button>
               </div>
             </form>

@@ -5,9 +5,10 @@ from app.db.models import (
     Branch, CashRegister, ClassSampleCheckIn, Member, MemberCheckIn, MemberCreditMovement, MembershipDebt, MembershipDebtPayment,
     MembershipPeriod, Order, OrderItem, Payment, PaymentReviewEvent, PayrollAdvance, PayrollPayment, Product,
     PaymentTerminal, ProductRefund, ProductSaleCancellation, RegisterInventorySnapshotItem, Rental, RentalCancellation, RentalCharge, RentalDepositMovement, Shift,
-    ShiftInventoryObservation, ShiftInventoryReview, StaffAttendanceCheckout, StaffAttendanceRecord,
+    ShiftInventoryObservation, ShiftInventoryReview, StaffAttendanceCheckout, StaffAttendanceCorrection, StaffAttendanceRecord,
     StaffRosterProfile, StaffScheduleSeries, StockInitialization, StockMovement,
 )
+from app.db.models.sync import SyncAuditFlag
 
 
 # --- shared ----------------------------------------------------------------------------------
@@ -17,7 +18,7 @@ def get_branch(session, branch_id):
 
 
 def active_branches(session):
-    return session.scalars(select(Branch).where(Branch.is_active.is_(True)).order_by(Branch.id)).all()
+    return session.scalars(select(Branch).where(Branch.is_active.is_(True)).order_by(Branch.name, Branch.id)).all()
 
 
 def add(session, row):
@@ -59,7 +60,7 @@ def open_debts(session, branch_ids):
         .outerjoin(MembershipDebtPayment, MembershipDebtPayment.debt_id == MembershipDebt.id)
         .where(Order.branch_id.in_(branch_ids))
         .group_by(MembershipDebt.id, Order.id, Member.id)
-        .having(MembershipDebt.initial_outstanding_minor > func.coalesce(func.sum(MembershipDebtPayment.amount_minor), 0))
+        .having(MembershipDebt.principal_minor > func.coalesce(func.sum(MembershipDebtPayment.amount_minor), 0))
         .order_by(MembershipDebt.created_at, MembershipDebt.id)
     ).all()
 
@@ -109,6 +110,25 @@ def advances_total(session, profile_id, week):
         PayrollAdvance.staff_profile_id == profile_id, PayrollAdvance.week_start == week))
 
 
+def advance_payment_method(session, profile_id, week):
+    from app.db.models import Expense
+    return session.scalar(
+        select(Expense.payment_method)
+        .join(PayrollAdvance, PayrollAdvance.expense_id == Expense.id)
+        .where(PayrollAdvance.staff_profile_id == profile_id, PayrollAdvance.week_start == week)
+        .order_by(PayrollAdvance.created_at.desc(), PayrollAdvance.id.desc())
+        .limit(1)
+    )
+
+
+def expense_payment_methods(session, expense_ids):
+    from app.db.models import Expense
+    ids = [eid for eid in expense_ids if eid is not None]
+    return {eid: method for eid, method in session.execute(
+        select(Expense.id, Expense.payment_method).where(Expense.id.in_(ids))
+    )} if ids else {}
+
+
 def week_payment(session, profile_id, week):
     return session.scalar(select(PayrollPayment).where(
         PayrollPayment.staff_profile_id == profile_id, PayrollPayment.week_start == week))
@@ -137,7 +157,8 @@ def branch_shifts(session, branch_id):
 
 
 def overtime_payments(session, branch_id, start, end):
-    return session.scalars(select(Payment).join(Order, Payment.order_id == Order.id).where(
+    """(payment, order) pairs collected outside any shift, awaiting the next shift opening."""
+    return session.execute(select(Payment, Order).join(Order, Payment.order_id == Order.id).where(
         Order.branch_id == branch_id, Order.financial_shift_id.is_(None), Payment.method.in_(("cash", "card")),
         Payment.received_at >= start, Payment.received_at < end)).all()
 
@@ -179,6 +200,11 @@ def credit_deposit_ids(session, branch_id, start, end):
     return set(session.scalars(select(MemberCreditMovement.id).where(
         MemberCreditMovement.branch_id == branch_id, MemberCreditMovement.kind == "deposit",
         MemberCreditMovement.created_at >= start, MemberCreditMovement.created_at < end)))
+
+
+def open_sync_flags_count(session, branch_id):
+    return session.scalar(select(func.count()).select_from(SyncAuditFlag).where(
+        SyncAuditFlag.branch_id == branch_id, SyncAuditFlag.resolved_at.is_(None))) or 0
 
 
 def register_names(session, branch_id):
@@ -241,7 +267,7 @@ def stock_movement_totals(session, branch_id):
 def retail_totals(session, branch_id, start, end):
     return session.execute(select(func.coalesce(func.sum(OrderItem.quantity), 0),
         func.coalesce(func.sum(OrderItem.line_total_minor), 0)).join(Order).join(Payment, Payment.order_id == Order.id).where(
-        Order.branch_id == branch_id, Payment.status == "confirmed",
+        Order.branch_id == branch_id, Payment.is_primary.is_(True), Payment.status == "confirmed",
         OrderItem.item_kind == "product", Order.created_at >= start, Order.created_at < end)).one()
 
 
@@ -273,3 +299,29 @@ def checkout_attendance_ids(session, attendance_ids):
 def schedule_series(session, branch_id, profile_ids):
     return session.scalars(select(StaffScheduleSeries).where(StaffScheduleSeries.branch_id == branch_id,
         StaffScheduleSeries.profile_id.in_(profile_ids))).all()
+
+
+def attendance_corrections_count(session, branch_id, start, end):
+    return session.scalar(
+        select(func.count())
+        .select_from(StaffAttendanceCorrection)
+        .join(StaffAttendanceRecord, StaffAttendanceCorrection.attendance_id == StaffAttendanceRecord.id)
+        .where(StaffAttendanceRecord.branch_id == branch_id,
+               StaffAttendanceCorrection.corrected_at >= start,
+               StaffAttendanceCorrection.corrected_at < end)
+    ) or 0
+
+
+
+
+def waste_movements_count(session, branch_id, start, end):
+    return session.scalar(
+        select(func.count())
+        .select_from(StockMovement)
+        .where(
+            StockMovement.branch_id == branch_id,
+            StockMovement.kind == "waste",
+            StockMovement.recorded_at >= start,
+            StockMovement.recorded_at < end,
+        )
+    ) or 0

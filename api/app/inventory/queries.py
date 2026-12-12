@@ -4,11 +4,14 @@ import hashlib
 from uuid import UUID, uuid4
 
 from sqlalchemy import case, func, select, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from app.db.models import (
     Branch,
+    OrderItem,
     Product,
+    ProductRefund,
     RoleGrant,
     RegisterInventorySnapshotItem,
     RegisterInventorySnapshot,
@@ -291,6 +294,7 @@ def record_stock_movement(
             existing.product_id != product_id
             or existing.kind != kind
             or existing.quantity != quantity
+            or existing.reason != (reason.strip() if reason else None)
         ):
             raise IdempotencyConflictError("Idempotency key already used with different parameters.")
         on_hand = get_on_hand_stock(session, branch_id=branch_id, product_id=product_id)
@@ -311,8 +315,16 @@ def record_stock_movement(
                 initialized_by=actor_id,
                 initialized_at=datetime.now(timezone.utc),
             )
-            session.add(init_row)
-            session.flush()
+            try:
+                with session.begin_nested():
+                    session.add(init_row)
+            except IntegrityError:  # a concurrent first restock won uq_stock_initializations_branch_product
+                init_row = session.scalar(
+                    select(StockInitialization).where(
+                        StockInitialization.branch_id == branch_id,
+                        StockInitialization.product_id == product_id,
+                    ).with_for_update()
+                )
         else:
             raise InsufficientStockError("Stock has not been initialized for this product.")
 
@@ -400,6 +412,45 @@ def list_stock_movements(
         .limit(limit)
     ).all()
     return list(rows), total
+
+
+def sale_line_totals(session: Session, order_item_ids) -> dict:
+    """Map order item id -> (line total, quantity) for the sale movements of a page."""
+    ids = list(order_item_ids)
+    if not ids:
+        return {}
+    return {row.id: (row.line_total_minor, row.quantity) for row in session.execute(
+        select(OrderItem.id, OrderItem.line_total_minor, OrderItem.quantity).where(OrderItem.id.in_(ids)))}
+
+
+def refund_movement_amounts(session: Session, branch_id: UUID, movements: list[StockMovement]) -> dict[UUID, int]:
+    """Look up recorded refund amounts for the page's refund movements only."""
+    refund_movements = {}
+    for movement in movements:
+        prefix, _, suffix = movement.idempotency_key.partition(":")
+        if prefix != "return" or movement.kind not in ("return", "waste"):
+            continue
+        try:
+            refund_id = UUID(suffix)
+        except ValueError:
+            continue
+        if suffix == str(refund_id):
+            refund_movements[refund_id] = movement
+    if not refund_movements:
+        return {}
+    rows = session.execute(
+        select(ProductRefund.id, ProductRefund.amount_minor, ProductRefund.quantity, ProductRefund.disposition,
+               OrderItem.product_id)
+        .join(OrderItem, OrderItem.id == ProductRefund.order_item_id)
+        .where(ProductRefund.branch_id == branch_id, ProductRefund.id.in_(refund_movements))
+    )
+    amounts = {}
+    for refund_id, amount, quantity, disposition, product_id in rows:
+        movement = refund_movements[refund_id]
+        expected_kind = "return" if disposition == "restock" else "waste"
+        if (movement.kind, movement.quantity, movement.product_id) == (expected_kind, quantity, product_id):
+            amounts[movement.id] = amount
+    return amounts
 
 
 def _read_current_inventory_rows(session: Session, branch_id: UUID):

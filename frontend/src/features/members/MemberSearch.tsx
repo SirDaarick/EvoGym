@@ -1,14 +1,15 @@
 import { isComposing } from '../../shared/isComposing';
 import { useIsDarkMode } from '../../shared/theme';
-import { memberSearchGroups, memberStatus, memberStatusLabels, type MemberStatus } from '@/domain/membership';
+import { memberStatusLabels, type MemberStatus } from '@/domain/membership';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import type { Role } from '../../domain/models';
 import { listMembers, type AuthenticatedRequest, type MemberListItemDTO } from '../../api/membersApi';
-import { useDemo } from '../../demo/DemoProvider';
 import { rolePath } from '../../app/navigation';
 import AnimatedList from '../catalog/react-bits/AnimatedList';
 import JellyRadio, { type JellyRadioItem } from '../catalog/react-bits/JellyRadio';
+import { matchesMemberSearch, MEMBER_SEARCH_DEBOUNCE_MS, nextMemberResultIndex } from './memberSearchMatching';
+import { Spinner } from '../../shared/ui';
 
 type CategoryFilter = 'all' | 'active' | 'expired' | 'inactive';
 
@@ -23,40 +24,7 @@ interface SearchGroup {
   items: SearchEntry[];
 }
 
-export function MemberSearch({ role, request }: { role: Role; request?: AuthenticatedRequest }) {
-  if (request) return <LiveMemberSearch role={role} request={request} />;
-  return <DemoMemberSearch role={role} />;
-}
 
-function DemoMemberSearch({ role }: { role: Role }) {
-  const { state } = useDemo();
-  const [query, setQuery] = useState('');
-  const [open, setOpen] = useState(false);
-
-  const groups: SearchGroup[] = useMemo(
-    () =>
-      memberSearchGroups(state.members, query, undefined, true).map(group => ({
-        status: group.status,
-        items: group.members.map(member => ({
-          id: member.id,
-          title: member.name,
-          description: memberStatus(member).label,
-        })),
-      })),
-    [state.members, query],
-  );
-
-  return (
-    <MemberSearchCombobox
-      role={role}
-      query={query}
-      onQueryChange={setQuery}
-      open={open}
-      onOpenChange={setOpen}
-      groups={groups}
-    />
-  );
-}
 
 function resolveLiveStatus(item: MemberListItemDTO): 'active' | 'expired' | 'inactive' {
   const raw = item.membership_status ?? item.status;
@@ -70,7 +38,7 @@ function formatLiveDescription(item: MemberListItemDTO, status: 'active' | 'expi
   return item.member_number ? `${item.member_number} · ${statusLabel}` : statusLabel;
 }
 
-function LiveMemberSearch({ role, request }: { role: Role; request: AuthenticatedRequest }) {
+export function MemberSearch({ role, request }: { role: Role; request: AuthenticatedRequest }) {
   const location = useLocation();
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
@@ -131,7 +99,7 @@ function LiveMemberSearch({ role, request }: { role: Role; request: Authenticate
         .finally(() => {
           if (generation === generationRef.current) setLoading(false);
         });
-    }, 180);
+    }, MEMBER_SEARCH_DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
   }, [open, query, totalCount, baseItems.length, request]);
 
@@ -143,11 +111,7 @@ function LiveMemberSearch({ role, request }: { role: Role; request: Authenticate
     const normalized = query.trim().toLocaleLowerCase('es-MX');
     const source = remoteItems ?? baseItems;
     const matched = normalized
-      ? source.filter(item =>
-          `${item.preferred_name ?? ''} ${item.full_name} ${item.phone} ${item.member_number}`
-            .toLocaleLowerCase('es-MX')
-            .includes(normalized),
-        )
+      ? source.filter(item => matchesMemberSearch(item, normalized))
       : source;
 
     const buckets: Record<'active' | 'expired' | 'inactive', SearchEntry[]> = {
@@ -204,7 +168,7 @@ function MemberSearchCombobox({
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const [selectedIndex, setSelectedIndex] = useState(-1);
+  const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('all');
   const dark = useIsDarkMode();
 
@@ -230,13 +194,14 @@ function MemberSearchCombobox({
     }));
 
   const flatResults = displayGroups.flatMap(group => group.items);
+  const selectedIndex = flatResults.findIndex(entry => entry.id === highlightedId);
   const isWhitespace = query.length > 0 && query.trim() === '';
   const visible = open && !isWhitespace;
 
   function select(entry: SearchEntry) {
     onOpenChange(false);
     onQueryChange('');
-    setSelectedIndex(-1);
+    setHighlightedId(null);
     navigate(rolePath(role, `members/${entry.id}`));
   }
 
@@ -245,7 +210,7 @@ function MemberSearchCombobox({
     function handleGlobalKeyDown(event: KeyboardEvent) {
       if (event.key === 'Escape') {
         onOpenChange(false);
-        setSelectedIndex(-1);
+        setHighlightedId(null);
         return;
       }
 
@@ -269,7 +234,7 @@ function MemberSearchCombobox({
       inputRef.current?.focus();
       onQueryChange(prev => prev + event.key);
       onOpenChange(true);
-      setSelectedIndex(-1);
+      setHighlightedId(null);
     }
 
     window.addEventListener('keydown', handleGlobalKeyDown);
@@ -332,28 +297,22 @@ function MemberSearchCombobox({
           onChange={event => {
             onQueryChange(event.target.value);
             onOpenChange(true);
-            setSelectedIndex(-1);
+            setHighlightedId(null);
           }}
           onKeyDown={event => {
             if (isComposing(event.nativeEvent)) return;
             if (event.key === 'Escape') {
               event.preventDefault();
               onOpenChange(false);
-              setSelectedIndex(-1);
+              setHighlightedId(null);
               return;
             }
 
             if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && flatResults.length) {
               event.preventDefault();
               onOpenChange(true);
-              const next =
-                selectedIndex < 0
-                  ? event.key === 'ArrowDown'
-                    ? 0
-                    : flatResults.length - 1
-                  : (selectedIndex + (event.key === 'ArrowDown' ? 1 : -1) + flatResults.length) %
-                    flatResults.length;
-              setSelectedIndex(next);
+              const next = nextMemberResultIndex(selectedIndex, flatResults.length, event.key === 'ArrowDown' ? 1 : -1);
+              setHighlightedId(flatResults[next].id);
               return;
             }
 
@@ -367,7 +326,7 @@ function MemberSearchCombobox({
               select(flatResults[selectedIndex]);
             }
           }}
-        />
+        />{loading && <Spinner size="sm" className="global-search-spinner" />}
       </div>
       {visible && (
         <div className="member-suggestions">
@@ -377,7 +336,7 @@ function MemberSearchCombobox({
               value={categoryFilter}
               onChange={val => {
                 setCategoryFilter(val as CategoryFilter);
-                setSelectedIndex(-1);
+                setHighlightedId(null);
               }}
               ariaLabel="Filtrar socios por categoría"
               size="sm"
@@ -396,9 +355,9 @@ function MemberSearchCombobox({
               tabIndex={-1}
               groups={displayGroups}
               selectedIndex={selectedIndex}
-              onSelectedIndexChange={setSelectedIndex}
-              onItemSelect={(_item, index) => {
-                const entry = flatResults[index];
+              onSelectedIndexChange={index => setHighlightedId(flatResults[index]?.id ?? null)}
+              onItemSelect={item => {
+                const entry = typeof item === 'string' ? undefined : flatResults.find(entry => entry.id === item.id);
                 if (entry) select(entry);
               }}
               theme={dark ? 'dark' : 'light'}

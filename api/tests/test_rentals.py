@@ -631,6 +631,76 @@ def test_pending_transfer_stays_unsettled_and_admin_review_settles_once(rental_w
             PaymentReviewEvent.payment_id == UUID(payment_id))) == 1
 
 
+@pytest.mark.parametrize(
+    ("status", "received", "settled"),
+    [("rejected", None, 0), ("confirmed", 500, 500)],
+)
+def test_rental_transfer_final_decision_releases_only_unpaid_balance(rental_world, status, received, settled):
+    client, factory, branch, _other, _actor, token, ids, admin = rental_world
+    rented = _rent_glove(client, token, branch, ids, components=[{"method": "transfer", "amount_minor": 1000}])
+    assert rented.status_code == 201, rented.text
+    rental_id = rented.json()["id"]
+    queue = "/api/v1/admin/pending-money"
+    pending = client.get(queue, headers=admin).json()["items"]
+    payment = next(item for item in pending if item.get("rental_id") == rental_id and item["item_type"] == "pending_transfer")
+    payment_id = payment["source_event_id"]
+    assert payment["amount_minor"] == 1000
+    purchases_path = f"/api/v1/members/{rented.json()['member_id']}/purchases"
+    reception = {"Authorization": f"Bearer {token}"}
+
+    def purchase():
+        response = client.get(purchases_path, headers=reception)
+        assert response.status_code == 200, response.text
+        return next(item for item in response.json()["items"] if item["kind"] == "rental")
+
+    before = purchase()
+    assert before["collectable_minor"] == 1500
+    assert before["payment_breakdown"][0]["status"] == "pending"
+    assert before["payment_breakdown"][0]["declared_amount_minor"] == 1000
+    assert before["payment_breakdown"][0]["settled_amount_minor"] == 0
+    review = f"/api/v1/rentals/receivables/{payment_id}/review"
+    decision = {"status": status}
+    if received is not None:
+        decision["received_amount_minor"] = received
+
+    invalid = client.post(review, headers={**admin, "Idempotency-Key": "invalid-review"},
+                          json={"status": "confirmed", "received_amount_minor": 1001})
+    assert invalid.status_code == 422
+    assert client.get(queue, headers=admin).json()["items"] == pending
+
+    first = client.post(review, headers={**admin, "Idempotency-Key": "final-review"}, json=decision)
+    assert first.status_code == 200, first.text
+    result = first.json()
+    assert result["status"] == status
+    assert result["amount_minor"] == settled
+    assert result["declared_amount_minor"] == 1000
+    replay = client.post(review, headers={**admin, "Idempotency-Key": "final-review"}, json=decision)
+    assert replay.status_code == 200 and replay.json() == result
+    conflict = client.post(review, headers={**admin, "Idempotency-Key": "new-review"}, json={"status": "confirmed"})
+    assert conflict.status_code == 409
+
+    remaining = [item for item in client.get(queue, headers=admin).json()["items"] if item.get("rental_id") == rental_id]
+    assert [(item["item_type"], item["amount_minor"]) for item in remaining] == [("rental_receivable", 2500 - settled)]
+    detail = client.get(f"/api/v1/rentals/{rental_id}", headers={"Authorization": f"Bearer {token}"}).json()
+    assert detail["paid_minor"] == settled
+    assert detail["outstanding_minor"] == 2500 - settled
+    after = purchase()
+    assert after["id"] == before["id"] and after["created_at"] == before["created_at"]
+    assert after["collectable_minor"] == 2500 - settled
+    assert after["payment_breakdown"][0]["status"] == ("partially_accepted" if settled else "rejected")
+    assert after["payment_breakdown"][0]["declared_amount_minor"] == 1000
+    assert after["payment_breakdown"][0]["settled_amount_minor"] == settled
+    shift_summary = client.get(f"/api/v1/shifts/{_open_shift_id(factory, branch)}/summary",
+                               headers={"Authorization": f"Bearer {token}"})
+    assert shift_summary.status_code == 200, shift_summary.text
+    assert shift_summary.json()["confirmed_minor"] == settled
+    assert shift_summary.json()["confirmed_cash_minor"] == 0
+    assert shift_summary.json()["pending_transfer_minor"] == 0
+    with factory() as session:
+        assert session.scalar(select(func.count()).select_from(PaymentReviewEvent).where(
+            PaymentReviewEvent.payment_id == UUID(payment_id))) == 1
+
+
 def test_pending_transfer_rejection_review_and_cancellation_are_safe(rental_world):
     client, factory, branch, _other, _actor, token, ids, admin = rental_world
     assigned = _assign_locker(

@@ -6,9 +6,21 @@ from fastapi import APIRouter, Depends, Query
 
 from app.api.deps import FinancePrincipal, RawFactoryDep
 from app.api.owner_overview import _overview_principal
-from app.finance import history
+from app.finance import history, ledger
 
 router = APIRouter(prefix="/api/v1/owner/history", tags=["owner-history"])
+finance_router = APIRouter(prefix="/api/v1/owner/finance", tags=["owner-finance"])
+
+
+@finance_router.get("/ledger")
+def owner_finance_ledger(
+    factory: RawFactoryDep,
+    from_date: date | None = Query(None, alias="from"),
+    to_date: date | None = Query(None, alias="to"),
+    branch_id: UUID | None = None,
+    principal: FinancePrincipal = Depends(_overview_principal),
+):
+    return ledger.owner_finance_ledger(factory, principal, from_date, to_date, branch_id)
 
 
 @router.get("")

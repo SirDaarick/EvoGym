@@ -1,7 +1,6 @@
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { DemoProvider } from '../../demo/DemoProvider';
 import { resetStaff, setSelectedStaff } from '../staff/staffStore';
 import { StaffAttendanceView } from './StaffAttendanceView';
 import { businessDate } from '../../shared/formatters/date';
@@ -20,165 +19,45 @@ describe('StaffAttendanceView', () => {
     setSelectedStaff({ id: 'staff-sheila', name: 'Sheila' });
   });
 
-  function renderView() {
-    return render(
-      <DemoProvider>
-        <StaffAttendanceView />
-      </DemoProvider>
+  it('filters live staff by search, department and status', async () => {
+    const user = userEvent.setup();
+    const today = businessDate();
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes('/api/v1/staff-attendance?')) {
+        return new Response(JSON.stringify({ items: [{ id: 'att-mikel', profile_id: 'staff-mikel', full_name: 'Mikel', position: 'Entrenador', recorded_by: 'Op', occurred_at: `${today}T13:00:00Z`, status: 'present', checkout_at: null, device_captured_at: null, clock_validation_status: 'accepted', review_required: false }], total: 1 }), { status: 200 });
+      }
+      return new Response(JSON.stringify([]), { status: 200 });
+    });
+    render(
+      <StaffAttendanceView
+        liveRequest={(path, init = {}) => fetch(path, init)}
+        liveStaff={[
+          { id: 'staff-mikel', name: 'Mikel', active: true, avatarInitials: 'M', department: 'Entrenador' },
+          { id: 'staff-silvia', name: 'Silvia', active: true, avatarInitials: 'S', department: 'Mantenimiento' },
+          { id: 'staff-sheila', name: 'Sheila', active: true, avatarInitials: 'S', department: 'Recepción' },
+        ]}
+        branchId={testBranchId}
+      />
     );
-  }
+    await waitFor(() => expect(screen.getByTestId('staff-card-staff-mikel')).toHaveTextContent('En turno'));
 
-  it('renders the header, KPIs and employee cards with department indicators', async () => {
-    renderView();
-
-    expect(screen.getByText('RECEPCIÓN · PERSONAL')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Pase de Lista del Personal' })).toBeInTheDocument();
-
-    // Bento KPIs
-    expect(screen.getByText('En Turno')).toBeInTheDocument();
-    expect(screen.getByText('Fuera del Gym')).toBeInTheDocument();
-    expect(screen.getByText('Total Equipo')).toBeInTheDocument();
-    expect(screen.getAllByText('Sheila').length).toBeGreaterThan(0);
-
-    // Verify employees exist
-    expect(screen.getByTestId('staff-card-staff-mikel')).toBeInTheDocument();
-    expect(screen.getByTestId('staff-card-staff-charly')).toBeInTheDocument();
+    await user.type(screen.getByLabelText('Buscar empleado'), 'Silvia');
     expect(screen.getByTestId('staff-card-staff-silvia')).toBeInTheDocument();
-
-    // Verify departments
-    expect(screen.getAllByText('Entrenador').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('Mantenimiento').length).toBeGreaterThan(0);
-  });
-
-  it('displays status indicator: Fuera del gym (gray) vs En turno (green with check-in time)', async () => {
-    renderView();
-
-    // From initial seed, Mikel is in turn
-    const mikelCard = screen.getByTestId('staff-card-staff-mikel');
-    expect(mikelCard).toHaveTextContent('En turno');
-    expect(mikelCard).toHaveTextContent('Hora de entrada:');
-    // The seed is 07:00-06:00; the card renders it in the viewer's zone, so derive the hour instead of assuming Mexico.
-    const seededHour = new Intl.DateTimeFormat('es-MX', { hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date('2026-10-08T07:00:00-06:00'));
-    expect(mikelCard).toHaveTextContent(`${seededHour} hrs`);
-    expect(mikelCard).toHaveTextContent('Registrado por:');
-
-    // Charly is outside the gym
-    const charlyCard = screen.getByTestId('staff-card-staff-charly');
-    expect(charlyCard).toHaveTextContent('Fuera del gym');
-    expect(charlyCard).toHaveTextContent('Marcar Entrada');
-  });
-
-  it('records check-in with one click, storing clock_in_at, recorded_by, and optional note', async () => {
-    const user = userEvent.setup();
-    renderView();
-
-    const charlyCard = screen.getByTestId('staff-card-staff-charly');
-    expect(charlyCard).toHaveTextContent('Fuera del gym');
-
-    // Type optional note
-    const noteInput = screen.getByLabelText('Nota opcional de entrada para Charly');
-    await user.type(noteInput, 'Llegó 15 min tarde con justificante');
-
-    // Click Marcar Entrada
-    const checkInBtn = screen.getByRole('button', { name: 'Marcar entrada para Charly' });
-    await user.click(checkInBtn);
-
-    // Verify Charly is now in turn
-    await waitFor(() => {
-      expect(charlyCard).toHaveTextContent('En turno');
-      expect(charlyCard).toHaveTextContent('Nota: Llegó 15 min tarde con justificante');
-      expect(charlyCard).toHaveTextContent('Sheila');
-    });
-
-    // Shows Marcar Salida button
-    expect(screen.getByRole('button', { name: 'Marcar salida para Charly' })).toBeInTheDocument();
-  });
-
-  it('records check-out when employee finishes shift', async () => {
-    const user = userEvent.setup();
-    renderView();
-
-    const mikelCard = screen.getByTestId('staff-card-staff-mikel');
-    expect(mikelCard).toHaveTextContent('En turno');
-
-    // Click Marcar Salida
-    const checkOutBtn = screen.getByRole('button', { name: 'Marcar salida para Mikel' });
-    await user.click(checkOutBtn);
-
-    // Verify Mikel is now outside the gym
-    await waitFor(() => {
-      expect(mikelCard).toHaveTextContent('Fuera del gym');
-    });
-
-    expect(screen.getByRole('button', { name: 'Marcar entrada para Mikel' })).toBeInTheDocument();
-  });
-
-  it('filters employees by search query', async () => {
-    const user = userEvent.setup();
-    renderView();
-
-    const searchInput = screen.getByLabelText('Buscar empleado');
-    await user.type(searchInput, 'Silvia');
-
-    expect(screen.getByTestId('staff-card-staff-silvia')).toBeInTheDocument();
-    expect(screen.queryByTestId('staff-card-staff-charly')).not.toBeInTheDocument();
     expect(screen.queryByTestId('staff-card-staff-mikel')).not.toBeInTheDocument();
-  });
+    await user.clear(screen.getByLabelText('Buscar empleado'));
 
-  it('filters employees by department pills', async () => {
-    const user = userEvent.setup();
-    renderView();
-
-    // 1. Filter by Mantenimiento
-    const maintenancePill = screen.getByRole('button', { name: 'Mantenimiento' });
-    await user.click(maintenancePill);
-
-    expect(screen.getByTestId('staff-card-staff-silvia')).toBeInTheDocument();
-    expect(screen.getByTestId('staff-card-staff-alan')).toBeInTheDocument();
-    expect(screen.queryByTestId('staff-card-staff-mikel')).not.toBeInTheDocument();
-
-    // 2. Filter by Staff / Recepción
-    const staffPill = screen.getByRole('button', { name: 'Staff / Recepción' });
-    await user.click(staffPill);
-
-    expect(screen.getByTestId('staff-card-staff-maho')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Staff / Recepción' }));
     expect(screen.getByTestId('staff-card-staff-sheila')).toBeInTheDocument();
     expect(screen.queryByTestId('staff-card-staff-silvia')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('staff-card-staff-mikel')).not.toBeInTheDocument();
-
-    // 3. Filter by Entrenadores
-    const trainerPill = screen.getByRole('button', { name: 'Entrenadores' });
-    await user.click(trainerPill);
-
+    await user.click(screen.getByRole('button', { name: 'Entrenadores' }));
     expect(screen.getByTestId('staff-card-staff-mikel')).toBeInTheDocument();
-    expect(screen.queryByTestId('staff-card-staff-silvia')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('staff-card-staff-reception')).not.toBeInTheDocument();
-  });
+    expect(screen.queryByTestId('staff-card-staff-sheila')).not.toBeInTheDocument();
 
-  it('filters employees by status pills (En turno / Fuera del gym)', async () => {
-    const user = userEvent.setup();
-    renderView();
-
-    const inTurnPill = screen.getByRole('button', { name: /En turno/ });
-    await user.click(inTurnPill);
-
-    expect(screen.getByTestId('staff-card-staff-mikel')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Todos' }));
+    await user.click(screen.getByRole('button', { name: /Fuera del gym/ }));
     expect(screen.getByTestId('staff-card-staff-silvia')).toBeInTheDocument();
-    expect(screen.queryByTestId('staff-card-staff-charly')).not.toBeInTheDocument();
-
-    const outPill = screen.getByRole('button', { name: /Fuera del gym/ });
-    await user.click(outPill);
-
-    expect(screen.getByTestId('staff-card-staff-charly')).toBeInTheDocument();
     expect(screen.queryByTestId('staff-card-staff-mikel')).not.toBeInTheDocument();
-  });
-
-  it('displays the audit table with recorded check-ins', () => {
-    renderView();
-
-    expect(screen.getByRole('heading', { name: 'Historial de registros de hoy' })).toBeInTheDocument();
-    expect(screen.getByRole('table', { name: 'Tabla de registros de asistencia del personal' })).toBeInTheDocument();
-    expect(screen.getAllByText('Sheila').length).toBeGreaterThan(0);
   });
 
   describe('Live Operational Mode', () => {
@@ -190,9 +69,7 @@ describe('StaffAttendanceView', () => {
     ];
     function renderLive() {
       return render(
-        <DemoProvider>
           <StaffAttendanceView liveRequest={liveRequest} liveStaff={liveStaff} branchId={testBranchId} />
-        </DemoProvider>
       );
     }
 
@@ -630,9 +507,7 @@ describe('StaffAttendanceView', () => {
       });
 
       render(
-        <DemoProvider>
           <StaffAttendanceView liveRequest={liveRequest} liveStaff={liveStaffList} branchId={testBranchId} />
-        </DemoProvider>
       );
 
       // Wait for schedules to load from live API
@@ -696,9 +571,7 @@ describe('StaffAttendanceView', () => {
         });
 
         render(
-          <DemoProvider>
             <StaffAttendanceView liveRequest={liveRequest} liveStaff={[]} branchId={testBranchId} />
-          </DemoProvider>
         );
 
         await waitFor(() => {
@@ -722,9 +595,7 @@ describe('StaffAttendanceView', () => {
       });
 
       render(
-        <DemoProvider>
           <StaffAttendanceView liveRequest={liveRequest} liveStaff={[]} branchId={testBranchId} />
-        </DemoProvider>
       );
 
       expect(await screen.findByText('No se pudieron cargar las correcciones.')).toBeInTheDocument();
@@ -760,9 +631,7 @@ describe('StaffAttendanceView', () => {
       });
 
       const view = (id: string) => (
-        <DemoProvider>
           <StaffAttendanceView liveRequest={liveRequest} liveStaff={staff} branchId={id} />
-        </DemoProvider>
       );
       const { rerender } = render(view(branchA));
       rerender(view(branchB));
@@ -796,13 +665,11 @@ describe('StaffAttendanceView', () => {
         return new Response(JSON.stringify({ ...bodies.at(-1), id: 'att-new', profile_id: 'staff-bob', full_name: 'Bob', recorded_by: 'Op', occurred_at: '2026-10-23T16:00:00Z' }), { status: 201 });
       });
       render(
-        <DemoProvider>
           <StaffAttendanceView
             liveRequest={liveRequest}
             liveStaff={[{ id: 'staff-bob', name: 'Bob', active: true, avatarInitials: 'B', department: 'Entrenador' }]}
             branchId={testBranchId}
           />
-        </DemoProvider>
       );
       return bodies;
     }

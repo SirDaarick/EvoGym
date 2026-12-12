@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import type { AuthenticatedRequest } from '@/api/inventoryApi';
 import { queryKeys } from '@/api/queryKeys';
@@ -14,13 +15,16 @@ import { useMemberSearch, type SearchMember } from '../features/reception/home/u
 import { useReceptionModals } from '../features/reception/home/useReceptionModals';
 import { useRecoveredMember } from '../features/reception/home/useRecoveredMember';
 import { MobileDetailPanel } from '../shared/MobileDetailPanel';
-import { Button, PageHeader } from '../shared/ui';
+import { Button } from '../shared/ui';
+import { ReceptionHomeHeading } from '../features/reception/ReceptionHomeHeading';
 import { DevolucionesModal } from '../features/reception/DevolucionesModal';
+import { MermaModal } from '../features/reception/MermaModal';
 import { GuantesModal } from '../features/reception/GuantesModal';
 import { CasillerosModal } from '../features/reception/CasillerosModal';
 import { ExtraModal } from '../features/reception/ExtraModal';
 import { GastoModal } from '../features/reception/GastoModal';
 import { SuplementosModal } from '../features/reception/SuplementosModal';
+import '../features/reception/ReceptionHomeLayout.css';
 
 export function ApiReceptionHome({ request, actorId }: { request: AuthenticatedRequest; actorId: string }) {
   const queryClient = useQueryClient();
@@ -28,7 +32,7 @@ export function ApiReceptionHome({ request, actorId }: { request: AuthenticatedR
   const [registerId, setRegisterId] = useState(() => readStoredIntent(actorId)?.registerId ?? '');
   const saleIntent = useProductSaleIntent(request, actorId, setRegisterId);
   const { intent, intentLoaded } = saleIntent;
-  const { branches, registers, stock, currentBranchId, catalogFailed, stockFailed } = useCheckoutCatalog(request, actorId, registerId);
+  const { branches, registers, stock, currentBranchId, isLoading: catalogLoading, catalogFailed, stockFailed } = useCheckoutCatalog(request, actorId, registerId);
   const [quantities, setQuantities] = useState<Record<string, number>>({});
   const [member, setMember] = useState<SearchMember | null>(null);
   const search = useMemberSearch(request, actorId, member !== null);
@@ -37,6 +41,11 @@ export function ApiReceptionHome({ request, actorId }: { request: AuthenticatedR
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState(false);
+  const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
+
+  useEffect(() => {
+    setHeaderSlot(document.getElementById('reception-register-slot'));
+  }, []);
 
   useEffect(() => {
     if (saleIntent.loadFailed) { setError(true); setMessage('No se pudo consultar la compra pendiente. Recarga la página.'); }
@@ -61,6 +70,11 @@ export function ApiReceptionHome({ request, actorId }: { request: AuthenticatedR
     const maximum = stock.find(item => item.product_id === id)?.quantity ?? 0;
     setQuantities(current => ({ ...current, [id]: Math.max(0, Math.min(value, maximum)) }));
   }
+  function changeRegister(id: string) {
+    setRegisterId(id);
+    setQuantities({});
+    setStep(1);
+  }
 
   const sale = useProductSaleSubmit({
     request, registerId, saleIntent, setMessage, setError, setPending, actorId,
@@ -69,28 +83,48 @@ export function ApiReceptionHome({ request, actorId }: { request: AuthenticatedR
     backToStart: () => setStep(1),
   });
 
+  const hasOpenShift = Boolean(registers.find(register => register.id === registerId)?.has_open_shift);
+  const registerReady = Boolean(registerId && currentBranchId);
+  const registerUnavailable = { disabled: !registerReady, hint: 'Selecciona una caja primero' };
+  const registerSelector = registers.length > 1
+    ? <div className="reception-header-register"><select aria-label="Caja" value={registerId} disabled={locked} onChange={event => changeRegister(event.target.value)}>
+        <option value="">Selecciona una caja</option>{registers.map(register => <option key={register.id} value={register.id}>{branches.find(branch => branch.id === register.branch_id)?.name ?? register.branch_id} · {register.name} · {register.code}</option>)}
+      </select></div>
+    : null;
   const purchaseContent = <>
-    <CurrentPurchaseCard totalMinor={total} disabled={locked} step={step} onStepChange={setStep}
-      useLiveCardIntent allowCredit
+    <CurrentPurchaseCard className="reception-product-purchase" totalMinor={total} disabled={locked} step={step} onStepChange={setStep}
+      allowCredit allowMixed={false} disabledMethods={member && hasOpenShift ? [] : ['transfer']} hasOpenShift={hasOpenShift}
       step1ActionDisabled={!selected.length || !registerId || locked} onConfirmPayment={(value: CheckoutPaymentBreakdown) => void sale.submit(value)}
       statusMessage={message} statusType={error ? 'error' : pending ? 'warning' : 'success'}
       assignedMember={member ? { id: member.id, name: member.full_name, phone: member.phone, creditMinor: member.credit_balance_minor ?? 0 } : null}
       memberAssignment={<MemberAssignmentField member={member} query={search.query} results={search.members} locked={locked}
-        onQueryChange={search.setQuery} onSelect={setMember} onClear={() => { setMember(null); search.setQuery(''); }} />}>
+        onQueryChange={search.setQuery} onSelect={setMember} onClear={() => { setMember(null); search.setQuery(''); }}
+        onSearchOpen={search.openSearch} />}>
       <PurchaseSummary intent={intent} recoveredMemberName={recoveredMemberName} selected={selected} quantities={quantities}
-        stock={stock} locked={locked} onRemove={id => changeQuantity(id, 0)} />
+        stock={stock} locked={locked} onQuantityChange={changeQuantity} />
     </CurrentPurchaseCard>
     {sale.activeCardIntentId && <div style={{ marginTop: '8px' }}><Button variant="secondary" onClick={() => void sale.cancelCurrentCardIntent()}>Cancelar cobro en terminal</Button></div>}
     {intent && !sale.activeCardIntentId && <div><p role="status">La compra está pendiente de confirmación. Al resolverla se recupera la venta registrada o se cancela el intento si no se registró.</p><Button disabled={pending} onClick={() => void sale.resolveIntent()}>Resolver compra pendiente</Button></div>}
   </>;
 
   return <>
-    <PageHeader eyebrow="RECEPCIÓN · INICIO" title="Inicio de recepción" description="Socios y ventas, a un paso." />
+    <ReceptionHomeHeading />
+    {headerSlot && registerSelector && createPortal(registerSelector, headerSlot)}
+    <ReceptionShortcutBar
+      onOpen={modals.open}
+      availability={{
+        gasto: registerUnavailable,
+        extra: registerUnavailable,
+        guantes: registerUnavailable,
+        casilleros: registerUnavailable,
+        suplementos: { disabled: !registerReady || locked, hint: registerReady ? 'Espera a que termine el cobro' : 'Selecciona una caja primero' },
+        devoluciones: { disabled: !registerId || locked, hint: registerId ? 'Espera a que termine el cobro' : 'Selecciona una caja primero' },
+        merma: { disabled: !registerId || !currentBranchId || locked || !selected.length, hint: 'Selecciona productos en el catálogo' },
+      }}
+    />
     <div className="reception-checkout">
       <div className="reception-products-column">
-        <ReceptionShortcutBar registerReady={Boolean(registerId && currentBranchId)} locked={locked} onOpen={modals.open} />
-        <ProductCatalogPanel registers={registers} branches={branches} registerId={registerId} stock={stock} quantities={quantities} locked={locked}
-          onRegisterChange={id => { setRegisterId(id); setQuantities({}); setStep(1); }} onQuantityChange={changeQuantity} onOpenReturns={() => modals.open('devoluciones')} />
+        <ProductCatalogPanel stock={stock} quantities={quantities} locked={locked} loading={catalogLoading} onQuantityChange={changeQuantity} />
       </div>
       <MobileDetailPanel title="Compra actual" triggerLabel="Ver compra actual" className="reception-current-purchase-slot">
         {!modals.isOpen('suplementos') && purchaseContent}
@@ -104,6 +138,7 @@ export function ApiReceptionHome({ request, actorId }: { request: AuthenticatedR
           onClose={modals.close}
           apiRequest={request}
           registerId={registerId}
+          actorId={actorId}
           initialMemberId={member?.id}
           onSuccess={({ message: returnMsg }) => {
             void queryClient.invalidateQueries({ queryKey: queryKeys.inventory.all });
@@ -111,10 +146,41 @@ export function ApiReceptionHome({ request, actorId }: { request: AuthenticatedR
             setError(false);
           }}
         />
+        {currentBranchId && (
+          <MermaModal
+            isOpen={modals.isOpen('merma')}
+            onClose={modals.close}
+            apiRequest={request}
+            branchId={currentBranchId}
+            liveItems={selected.map(item => ({
+              productId: item.product_id,
+              name: item.name,
+              priceMinor: item.price_minor,
+              costMinor: item.cost_minor,
+              availableStock: item.quantity ?? 0,
+              quantity: quantities[item.product_id] ?? 0,
+            }))}
+            onSuccess={({ items: wastedItems, message: wasteMsg }) => {
+              const nextQuantities = { ...quantities };
+              for (const movement of wastedItems) {
+                const remaining = (nextQuantities[movement.product_id] ?? 0) - movement.quantity;
+                if (remaining > 0) nextQuantities[movement.product_id] = remaining;
+                else delete nextQuantities[movement.product_id];
+              }
+              setQuantities(nextQuantities);
+              if (Object.values(nextQuantities).every(qty => qty <= 0)) {
+                setStep(1);
+              }
+              void queryClient.invalidateQueries({ queryKey: queryKeys.inventory.all });
+              setError(false);
+              setMessage(wasteMsg);
+            }}
+          />
+        )}
         <ExtraModal isOpen={modals.isOpen('extra')} onClose={modals.close} apiRequest={request} registerId={registerId} />
         <GastoModal isOpen={modals.isOpen('gasto')} onClose={modals.close} apiRequest={request} registerId={registerId} branchId={currentBranchId} />
-        <GuantesModal isOpen={modals.isOpen('guantes')} onClose={modals.close} apiRequest={request} registerId={registerId} branchId={currentBranchId || branches[0]?.id} />
-        <CasillerosModal isOpen={modals.isOpen('casilleros')} onClose={modals.close} apiRequest={request} registerId={registerId} branchId={currentBranchId || branches[0]?.id} />
+        <GuantesModal isOpen={modals.isOpen('guantes')} onClose={modals.close} apiRequest={request} registerId={registerId} branchId={currentBranchId || branches[0]?.id} hasOpenShift={hasOpenShift} />
+        <CasillerosModal isOpen={modals.isOpen('casilleros')} onClose={modals.close} apiRequest={request} registerId={registerId} branchId={currentBranchId || branches[0]?.id} hasOpenShift={hasOpenShift} />
       </>
     )}
   </>;

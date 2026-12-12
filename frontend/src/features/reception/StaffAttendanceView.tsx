@@ -1,11 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useDemo } from '../../demo/DemoProvider';
-import { activeShift } from '../../demo/inventoryOperations';
-import {
-  getStaffAttendanceStatus,
-  recordStaffClockIn,
-  recordStaffClockOut,
-} from '../../demo/staffAttendanceOperations';
 import {
   listStaffAttendance,
   recordStaffAttendance,
@@ -19,7 +12,6 @@ import {
 } from '../../api/staffAttendanceApi';
 import { listScheduleSeries, type StaffScheduleSeriesItem } from '../../api/staffSchedulesApi';
 import type { RecordAttendancePayload } from '../../api/staffAttendanceApi';
-import { createEmptyDemoState } from '../../demo/adapter';
 import { businessDate } from '../../shared/formatters/date';
 import { Button, EmptyState, PageHeader } from '../../shared/ui';
 import SwipeToast from '../catalog/react-bits/SwipeToast';
@@ -108,17 +100,11 @@ function errorMessage(err: unknown, fallback: string): string {
   return err instanceof Error ? err.message : fallback;
 }
 
-export function StaffAttendanceView({ liveRequest, liveStaff, branchId }: { liveRequest?: LiveRequest; liveStaff?: StaffAttendancePerson[]; branchId?: string } = {}) {
-  let demo: ReturnType<typeof useDemo> | null = null;
-  try { demo = useDemo(); } catch { /* API routes do not mount demo state. */ }
-  const state = demo?.state ?? createEmptyDemoState();
-  const transact = demo?.transact;
+export function StaffAttendanceView({ liveRequest, liveStaff, branchId }: { liveRequest: LiveRequest; liveStaff?: StaffAttendancePerson[]; branchId?: string }) {
   const storeStaff = useStaff();
   const staffList: StaffAttendancePerson[] = liveStaff ?? storeStaff;
-  const currentActiveShift = demo ? activeShift(state) : undefined;
   const loggedStaff = getSelectedStaff();
 
-  const isLive = Boolean(liveRequest);
   // One idempotency key per pending attempt: a retry after a failure reuses it, success clears it.
   // The capture time is kept with the key: the backend rejects a replay whose capture time differs.
   const pendingAttempts = useRef<Record<string, { key: string; capturedAt: string }>>({});
@@ -135,10 +121,7 @@ export function StaffAttendanceView({ liveRequest, liveStaff, branchId }: { live
   const [liveRecords, setLiveRecords] = useState<StaffAttendanceItem[]>([]);
   const [liveError, setLiveError] = useState<string | null>(null);
 
-  const receptionistName =
-    loggedStaff?.name ??
-    currentActiveShift?.responsibleStaffName ??
-    'Recepción';
+  const receptionistName = loggedStaff?.name ?? 'Recepción';
 
   // Filters & Search
   const [searchQuery, setSearchQuery] = useState('');
@@ -172,7 +155,6 @@ export function StaffAttendanceView({ liveRequest, liveStaff, branchId }: { live
   const [liveWarnings, setLiveWarnings] = useState<string[]>([]);
 
   const fetchLiveAttendance = useCallback(async (signal: AbortSignal) => {
-    if (!liveRequest) return;
     const today = businessDate();
     const request: LiveRequest = (path, init) => liveRequest(path, { ...init, signal });
     const [attendance, corrections, schedules] = await Promise.allSettled([
@@ -263,7 +245,6 @@ export function StaffAttendanceView({ liveRequest, liveStaff, branchId }: { live
   }
 
   useEffect(() => {
-    if (!isLive) return;
     const controller = new AbortController();
     // Drop data from the previous branch/session while the new load is in flight.
     setLiveRecords([]);
@@ -273,62 +254,13 @@ export function StaffAttendanceView({ liveRequest, liveStaff, branchId }: { live
     setLiveError(null);
     void fetchLiveAttendance(controller.signal);
     return () => controller.abort();
-  }, [isLive, fetchLiveAttendance]);
+  }, [fetchLiveAttendance]);
 
   const activeStaff = useMemo(() => {
     return staffList.filter(s => s.active && s.id !== 'admin-1');
   }, [staffList]);
 
   const staffStatuses = useMemo(() => {
-    if (isLive) {
-      const map = new Map<
-        string,
-        {
-          isClockedIn: boolean;
-          activeRecord?: ActiveStaffRecord;
-        }
-      >();
-      activeStaff.forEach(staff => {
-        const recordsForStaff = liveRecords.filter(r => r.profile_id === staff.id);
-        const activeRec = recordsForStaff.find(r => !r.checkout_at);
-        if (activeRec) {
-          map.set(staff.id, {
-            isClockedIn: true,
-            activeRecord: {
-              id: activeRec.id,
-              clockInAt: activeRec.device_captured_at ?? activeRec.occurred_at,
-              recordedBy: activeRec.recorded_by,
-              notes: activeRec.notes ?? undefined,
-              status: activeRec.status,
-              review_required: needsReview(activeRec),
-              clock_validation_status: activeRec.clock_validation_status,
-            },
-          });
-        } else {
-          const latestClosed = recordsForStaff.reduce<StaffAttendanceItem | undefined>(
-            (latest, r) => (!latest || r.occurred_at > latest.occurred_at ? r : latest),
-            undefined
-          );
-          map.set(staff.id, {
-            isClockedIn: false,
-            activeRecord: latestClosed
-              ? {
-                  id: latestClosed.id,
-                  clockInAt: latestClosed.device_captured_at ?? latestClosed.occurred_at,
-                  clockOutAt: latestClosed.checkout_at,
-                  recordedBy: latestClosed.recorded_by,
-                  notes: latestClosed.notes ?? undefined,
-                  status: latestClosed.status,
-                  review_required: needsReview(latestClosed),
-                  clock_validation_status: latestClosed.clock_validation_status,
-                }
-              : undefined,
-          });
-        }
-      });
-      return map;
-    }
-
     const map = new Map<
       string,
       {
@@ -337,22 +269,45 @@ export function StaffAttendanceView({ liveRequest, liveStaff, branchId }: { live
       }
     >();
     activeStaff.forEach(staff => {
-      const demoStatus = getStaffAttendanceStatus(state.staffAttendance, staff.id);
-      map.set(staff.id, {
-        isClockedIn: demoStatus.isClockedIn,
-        activeRecord: demoStatus.activeRecord
-          ? {
-              id: demoStatus.activeRecord.id,
-              clockInAt: demoStatus.activeRecord.clockInAt,
-              clockOutAt: demoStatus.activeRecord.clockOutAt,
-              recordedBy: demoStatus.activeRecord.recordedBy,
-              notes: demoStatus.activeRecord.notes,
-            }
-          : undefined,
-      });
+      const recordsForStaff = liveRecords.filter(r => r.profile_id === staff.id);
+      const activeRec = recordsForStaff.find(r => !r.checkout_at);
+      if (activeRec) {
+        map.set(staff.id, {
+          isClockedIn: true,
+          activeRecord: {
+            id: activeRec.id,
+            clockInAt: activeRec.device_captured_at ?? activeRec.occurred_at,
+            recordedBy: activeRec.recorded_by,
+            notes: activeRec.notes ?? undefined,
+            status: activeRec.status,
+            review_required: needsReview(activeRec),
+            clock_validation_status: activeRec.clock_validation_status,
+          },
+        });
+      } else {
+        const latestClosed = recordsForStaff.reduce<StaffAttendanceItem | undefined>(
+          (latest, r) => (!latest || r.occurred_at > latest.occurred_at ? r : latest),
+          undefined
+        );
+        map.set(staff.id, {
+          isClockedIn: false,
+          activeRecord: latestClosed
+            ? {
+                id: latestClosed.id,
+                clockInAt: latestClosed.device_captured_at ?? latestClosed.occurred_at,
+                clockOutAt: latestClosed.checkout_at,
+                recordedBy: latestClosed.recorded_by,
+                notes: latestClosed.notes ?? undefined,
+                status: latestClosed.status,
+                review_required: needsReview(latestClosed),
+                clock_validation_status: latestClosed.clock_validation_status,
+              }
+            : undefined,
+        });
+      }
     });
     return map;
-  }, [isLive, activeStaff, liveRecords, state.staffAttendance]);
+  }, [activeStaff, liveRecords]);
 
   // Counts for KPIs
   const totalEmployees = activeStaff.length;
@@ -421,72 +376,38 @@ export function StaffAttendanceView({ liveRequest, liveStaff, branchId }: { live
       });
   }, [activeStaff, staffStatuses, hasScheduledShiftToday, scheduledSeriesToday]);
   async function handleClockIn(staff: StaffAttendancePerson, options?: { series_id?: string; covered_profile_id?: string; notes?: string }) {
-    if (isLive) {
-      const today = businessDate();
-      const scope = `in:${staff.id}:${options?.series_id ?? ''}:${today}`;
-      try {
-        const pending = attempt(scope);
-        const payload: RecordAttendancePayload = {
-          occurrence_date: today,
-          device_captured_at: pending.capturedAt,
-          idempotency_key: pending.key,
-          series_id: options?.series_id,
-          covered_profile_id: options?.covered_profile_id,
-          notes: options?.notes ?? (notesByStaffId[staff.id]?.trim() || undefined),
-        };
-        const record = await recordStaffAttendance(staff.id, payload, undefined, branchId, liveRequest);
-        endAttempt(scope);
+    const today = businessDate();
+    const scope = `in:${staff.id}:${options?.series_id ?? ''}:${today}`;
+    try {
+      const pending = attempt(scope);
+      const payload: RecordAttendancePayload = {
+        occurrence_date: today,
+        device_captured_at: pending.capturedAt,
+        idempotency_key: pending.key,
+        series_id: options?.series_id,
+        covered_profile_id: options?.covered_profile_id,
+        notes: options?.notes ?? (notesByStaffId[staff.id]?.trim() || undefined),
+      };
+      const record = await recordStaffAttendance(staff.id, payload, undefined, branchId, liveRequest);
+      endAttempt(scope);
 
-        setLiveRecords(prev => [record, ...prev.filter(r => r.id !== record.id)]);
-        const timeStr = formatClockTime(record.device_captured_at ?? record.occurred_at);
-        setToast({
-          open: true,
-          type: 'success',
-          title: 'Entrada registrada',
-          description: `${staff.name} entró a las ${timeStr}. Registrado por ${record.recorded_by}.`,
-        });
-        setNotesByStaffId(prev => ({ ...prev, [staff.id]: '' }));
-      } catch (err) {
-        endAttempt(scope, err);
-        const errorMsg = errorMessage(err, 'Error desconocido al registrar entrada');
-        setToast({
-          open: true,
-          type: 'error',
-          title: 'Error al marcar entrada',
-          description: errorMsg,
-        });
-      }
-      return;
-    }
-
-    const note = options?.notes ?? (notesByStaffId[staff.id]?.trim() || '');
-
-    if (!transact) return;
-    const transactionResult = transact(currentState =>
-      recordStaffClockIn(currentState, {
-        staffId: staff.id,
-        staffName: staff.name,
-        roleOrDepartment: staff.department ?? 'Staff',
-        recordedBy: receptionistName,
-        notes: note,
-      })
-    );
-
-    if (transactionResult.status === 'ok') {
-      const timeStr = formatClockTime(transactionResult.record.clockInAt);
+      setLiveRecords(prev => [record, ...prev.filter(r => r.id !== record.id)]);
+      const timeStr = formatClockTime(record.device_captured_at ?? record.occurred_at);
       setToast({
         open: true,
         type: 'success',
         title: 'Entrada registrada',
-        description: `${staff.name} entró a las ${timeStr}. Registrado por ${receptionistName}.`,
+        description: `${staff.name} entró a las ${timeStr}. Registrado por ${record.recorded_by}.`,
       });
       setNotesByStaffId(prev => ({ ...prev, [staff.id]: '' }));
-    } else {
+    } catch (err) {
+      endAttempt(scope, err);
+      const errorMsg = errorMessage(err, 'Error desconocido al registrar entrada');
       setToast({
         open: true,
         type: 'error',
         title: 'Error al marcar entrada',
-        description: transactionResult.message,
+        description: errorMsg,
       });
     }
   }
@@ -500,103 +421,73 @@ export function StaffAttendanceView({ liveRequest, liveStaff, branchId }: { live
     void handleClockIn(staff, { series_id: scheduledSeriesToday(staff.id)?.id });
   }
   async function handleClockOut(staff: StaffAttendancePerson) {
-    if (isLive) {
-      const statusInfo = staffStatuses.get(staff.id);
-      const activeRecordId = statusInfo?.activeRecord?.id;
-      if (!activeRecordId) {
-        setToast({
-          open: true,
-          type: 'error',
-          title: 'Error al marcar salida',
-          description: 'No se encontró un registro activo de entrada.',
-        });
-        return;
-      }
-
-      try {
-        const scope = `out:${activeRecordId}`;
-        const checkout = await recordStaffCheckout(activeRecordId, undefined, attempt(scope).key, liveRequest);
-        endAttempt(scope);
-        setLiveRecords(prev =>
-          prev.map(r =>
-            r.id === activeRecordId
-              ? {
-                  ...r,
-                  checkout_at: checkout.occurred_at,
-                  checkout_recorded_by: checkout.recorded_by,
-                }
-              : r
-          )
-        );
-        const timeStr = formatClockTime(checkout.occurred_at);
-        setToast({
-          open: true,
-          type: 'success',
-          title: 'Salida registrada',
-          description: `${staff.name} ha concluido su turno (${timeStr}).`,
-        });
-      } catch (err) {
-        endAttempt(`out:${activeRecordId}`, err);
-        const errorMsg = errorMessage(err, 'Error desconocido al registrar salida');
-        setToast({
-          open: true,
-          type: 'error',
-          title: 'Error al marcar salida',
-          description: errorMsg,
-        });
-      }
+    const statusInfo = staffStatuses.get(staff.id);
+    const activeRecordId = statusInfo?.activeRecord?.id;
+    if (!activeRecordId) {
+      setToast({
+        open: true,
+        type: 'error',
+        title: 'Error al marcar salida',
+        description: 'No se encontró un registro activo de entrada.',
+      });
       return;
     }
 
-    if (!transact) return;
-    const transactionResult = transact(currentState =>
-      recordStaffClockOut(currentState, {
-        staffId: staff.id,
-      })
-    );
-
-    if (transactionResult.status === 'ok') {
-      const timeStr = formatClockTime(transactionResult.record.clockOutAt);
+    try {
+      const scope = `out:${activeRecordId}`;
+      const checkout = await recordStaffCheckout(activeRecordId, undefined, attempt(scope).key, liveRequest);
+      endAttempt(scope);
+      setLiveRecords(prev =>
+        prev.map(r =>
+          r.id === activeRecordId
+            ? {
+                ...r,
+                checkout_at: checkout.occurred_at,
+                checkout_recorded_by: checkout.recorded_by,
+              }
+            : r
+        )
+      );
+      const timeStr = formatClockTime(checkout.occurred_at);
       setToast({
         open: true,
         type: 'success',
         title: 'Salida registrada',
         description: `${staff.name} ha concluido su turno (${timeStr}).`,
       });
-    } else {
+    } catch (err) {
+      endAttempt(`out:${activeRecordId}`, err);
+      const errorMsg = errorMessage(err, 'Error desconocido al registrar salida');
       setToast({
         open: true,
         type: 'error',
         title: 'Error al marcar salida',
-        description: transactionResult.message,
+        description: errorMsg,
       });
     }
   }
 
   // Attendance records for audit / today summary
   const todayRecords = useMemo(() => {
-    if (isLive) {
-      return liveRecords.map(rec => ({
-        id: rec.id,
-        staffName: rec.full_name,
-        roleOrDepartment: rec.position,
-        clockInAt: rec.device_captured_at ?? rec.occurred_at,
-        clock_in_at: rec.device_captured_at ?? rec.occurred_at,
-        clockOutAt: rec.checkout_at,
-        clock_out_at: rec.checkout_at,
-        recordedBy: rec.recorded_by,
-        recorded_by: rec.recorded_by,
-        notes: rec.notes
-          ? rec.notes
-          : rec.review_required
-          ? `[Revisión requerida] Estado: ${rec.status}`
-          : rec.status !== 'present'
-          ? `Estado: ${rec.status}`
-          : '',
-      }));
-    }
-    return [...(state.staffAttendance ?? [])].reverse();
-  }, [isLive, liveRecords, state.staffAttendance]);
+    return liveRecords.map(rec => ({
+      id: rec.id,
+      staffName: rec.full_name,
+      roleOrDepartment: rec.position,
+      clockInAt: rec.device_captured_at ?? rec.occurred_at,
+      clock_in_at: rec.device_captured_at ?? rec.occurred_at,
+      clockOutAt: rec.checkout_at,
+      clock_out_at: rec.checkout_at,
+      recordedBy: rec.recorded_by,
+      recorded_by: rec.recorded_by,
+      notes: rec.notes
+        ? rec.notes
+        : rec.review_required
+        ? `[Revisión requerida] Estado: ${rec.status}`
+        : rec.status !== 'present'
+        ? `Estado: ${rec.status}`
+        : '',
+    }));
+  }, [liveRecords]);
 
   return (
     <div className="staff-attendance-page">
@@ -691,7 +582,7 @@ export function StaffAttendanceView({ liveRequest, liveStaff, branchId }: { live
             {receptionistName}
           </div>
           <span className="staff-att-kpi-desc">
-            {currentActiveShift ? `Turno activo: ${currentActiveShift.window}` : 'Mostrador activo'}
+            Mostrador activo
           </span>
         </div>
       </div>
@@ -987,7 +878,7 @@ export function StaffAttendanceView({ liveRequest, liveStaff, branchId }: { live
                   <th scope="col">Hora Salida</th>
                   <th scope="col">Registrado por</th>
                   <th scope="col">Notas</th>
-                  {isLive && <th scope="col">Correcciones</th>}
+                  <th scope="col">Correcciones</th>
                 </tr>
               </thead>
               <tbody>
@@ -1017,102 +908,107 @@ export function StaffAttendanceView({ liveRequest, liveStaff, branchId }: { live
                     </td>
                     <td>{rec.recordedBy ?? rec.recorded_by}</td>
                     <td>{rec.notes ? rec.notes : <span style={{ color: 'var(--color-muted)' }}>—</span>}</td>
-                    {isLive && (
-                      <td>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                          {(correctionsByAttendanceId[rec.id] ?? []).length > 0 && (
-                            <div style={{ fontSize: '12px', color: 'var(--color-muted)', marginBottom: '4px' }}>
-                              {(correctionsByAttendanceId[rec.id] ?? []).map(c => (
-                                <div key={c.id} style={{ marginBottom: '2px', lineHeight: 1.3 }}>
-                                  <span style={{ fontWeight: 600 }}>{c.field_name}:</span> {c.corrected_value}{' '}
-                                  <span style={{ fontStyle: 'italic' }}>({c.reason})</span>
-                                </div>
-                              ))}
-                            </div>
-                          )}
-                          <div>
-                            <Button
-                              variant="secondary"
-                              onClick={() => handleStartCorrection(rec.id)}
-                              style={{ fontSize: '11px', padding: '2px 8px' }}
-                            >
-                              {correctingRecordId === rec.id ? 'Cerrar' : 'Corregir'}
-                            </Button>
+                    <td>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                        {(correctionsByAttendanceId[rec.id] ?? []).length > 0 && (
+                          <div style={{ fontSize: '12px', color: 'var(--color-muted)', marginBottom: '4px' }}>
+                            {(correctionsByAttendanceId[rec.id] ?? []).map(c => (
+                              <div key={c.id} style={{ marginBottom: '2px', lineHeight: 1.3 }}>
+                                <span style={{ fontWeight: 600 }}>{c.field_name}:</span> {c.corrected_value}{' '}
+                                <span style={{ fontStyle: 'italic' }}>({c.reason})</span>
+                              </div>
+                            ))}
                           </div>
-                          {correctingRecordId === rec.id && (
-                            <form
-                              className="staff-form"
-                              onSubmit={e => {
-                                e.preventDefault();
-                                void handleSubmitCorrection(rec.id);
-                              }}
-                              style={{
-                                marginTop: '8px',
-                                padding: '8px',
-                                background: 'var(--color-canvas, #1a1a1a)',
-                                borderRadius: '6px',
-                                display: 'flex',
-                                flexDirection: 'column',
-                                gap: '6px',
-                              }}
-                            >
-                              <div className="field">
-                                <label htmlFor={`field-select-${rec.id}`} style={{ fontSize: '11px' }}>Campo</label>
-                                <select
-                                  id={`field-select-${rec.id}`}
-                                  value={correctionField}
-                                  onChange={e => setCorrectionField(e.target.value as any)}
-                                  style={{ fontSize: '12px', padding: '4px' }}
-                                  disabled={correctionSubmitting}
-                                >
-                                  <option value="clock_in_at">Hora Entrada (clock_in_at)</option>
-                                  <option value="clock_out_at">Hora Salida (clock_out_at)</option>
-                                  <option value="status">Estado (status)</option>
-                                  <option value="notes">Notas (notes)</option>
-                                </select>
-                              </div>
-                              <div className="field">
-                                <label htmlFor={`val-input-${rec.id}`} style={{ fontSize: '11px' }}>Valor corregido</label>
-                                <input
-                                  id={`val-input-${rec.id}`}
-                                  type="text"
-                                  required
-                                  value={correctionValue}
-                                  onChange={e => setCorrectionValue(e.target.value)}
-                                  placeholder="Nuevo valor"
-                                  style={{ fontSize: '12px', padding: '4px' }}
-                                  disabled={correctionSubmitting}
-                                />
-                              </div>
-                              <div className="field">
-                                <label htmlFor={`reason-input-${rec.id}`} style={{ fontSize: '11px' }}>Motivo *</label>
-                                <input
-                                  id={`reason-input-${rec.id}`}
-                                  type="text"
-                                  required
-                                  minLength={5}
-                                  value={correctionReason}
-                                  onChange={e => setCorrectionReason(e.target.value)}
-                                  placeholder="Mínimo 5 caracteres"
-                                  style={{ fontSize: '12px', padding: '4px' }}
-                                  disabled={correctionSubmitting}
-                                />
-                              </div>
-                              <div style={{ display: 'flex', gap: '6px', marginTop: '4px' }}>
-                                <Button
-                                  variant="primary"
-                                  type="submit"
-                                  disabled={correctionSubmitting || !correctionValue.trim() || correctionReason.trim().length < 5}
-                                  style={{ fontSize: '11px', padding: '4px 10px' }}
-                                >
-                                  {correctionSubmitting ? 'Enviando…' : 'Guardar corrección'}
-                                </Button>
-                              </div>
-                            </form>
-                          )}
+                        )}
+                        <div>
+                          <Button
+                            variant="secondary"
+                            onClick={() => handleStartCorrection(rec.id)}
+                            style={{ fontSize: '11px', padding: '2px 8px' }}
+                          >
+                            {correctingRecordId === rec.id ? 'Cerrar' : 'Corregir'}
+                          </Button>
                         </div>
-                      </td>
-                    )}
+                        {correctingRecordId === rec.id && (
+                          <form
+                            className="staff-form"
+                            onSubmit={e => {
+                              e.preventDefault();
+                              void handleSubmitCorrection(rec.id);
+                            }}
+                            style={{
+                              marginTop: '8px',
+                              padding: '8px',
+                              background: 'var(--color-canvas, #1a1a1a)',
+                              borderRadius: '6px',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: '6px',
+                            }}
+                          >
+                            <div className="field">
+                              <label htmlFor={`field-select-${rec.id}`} style={{ fontSize: '11px' }}>Campo</label>
+                              <select
+                                id={`field-select-${rec.id}`}
+                                value={correctionField}
+                                onChange={e => setCorrectionField(e.target.value as any)}
+                                style={{ fontSize: '12px', padding: '4px' }}
+                                disabled={correctionSubmitting}
+                              >
+                                <option value="clock_in_at">Hora Entrada (clock_in_at)</option>
+                                <option value="clock_out_at">Hora Salida (clock_out_at)</option>
+                                <option value="status">Estado (status)</option>
+                                <option value="notes">Notas (notes)</option>
+                              </select>
+                            </div>
+                            <div className="field">
+                              <label htmlFor={`val-input-${rec.id}`} style={{ fontSize: '11px' }}>Valor corregido</label>
+                              <input
+                                id={`val-input-${rec.id}`}
+                                type="text"
+                                required
+                                value={correctionValue}
+                                onChange={e => setCorrectionValue(e.target.value)}
+                                placeholder={correctionField === 'clock_in_at' || correctionField === 'clock_out_at' ? 'YYYY-MM-DDTHH:mm:ss-06:00' : correctionField === 'status' ? 'present | late' : 'Nuevo valor'}
+                                style={{ fontSize: '12px', padding: '4px' }}
+                                disabled={correctionSubmitting}
+                              />
+                              <span className="muted" style={{ fontSize: '10px', marginTop: '2px', display: 'block' }}>
+                                {correctionField === 'clock_in_at' || correctionField === 'clock_out_at'
+                                  ? 'Formato ISO con offset (ej: 2026-11-10T08:00:00-06:00)'
+                                  : correctionField === 'status'
+                                  ? 'Valores permitidos: present, late'
+                                  : 'Texto libre para notas'}
+                              </span>
+                            </div>
+                            <div className="field">
+                              <label htmlFor={`reason-input-${rec.id}`} style={{ fontSize: '11px' }}>Motivo *</label>
+                              <input
+                                id={`reason-input-${rec.id}`}
+                                type="text"
+                                required
+                                minLength={5}
+                                value={correctionReason}
+                                onChange={e => setCorrectionReason(e.target.value)}
+                                placeholder="Mínimo 5 caracteres"
+                                style={{ fontSize: '12px', padding: '4px' }}
+                                disabled={correctionSubmitting}
+                              />
+                            </div>
+                            <div style={{ display: 'flex', gap: '6px', marginTop: '4px' }}>
+                              <Button
+                                variant="primary"
+                                type="submit"
+                                disabled={correctionSubmitting || !correctionValue.trim() || correctionReason.trim().length < 5}
+                                style={{ fontSize: '11px', padding: '4px 10px' }}
+                              >
+                                {correctionSubmitting ? 'Enviando…' : 'Guardar corrección'}
+                              </Button>
+                            </div>
+                          </form>
+                        )}
+                      </div>
+                    </td>
                   </tr>
                 ))}
               </tbody>

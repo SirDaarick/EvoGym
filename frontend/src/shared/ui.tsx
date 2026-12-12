@@ -1,17 +1,34 @@
 import { cloneElement, isValidElement, useCallback, useRef, useState } from 'react';
 import type { ReactElement } from 'react';
 import { Dialog } from './components/ui/Dialog';
+import { Spinner } from './Skeleton';
 import type { ButtonHTMLAttributes, CSSProperties, InputHTMLAttributes, MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 
-export function Button({ variant = 'primary', className = '', ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'secondary' }) {
+export {
+  SkeletonBentoOverview,
+  SkeletonBlock,
+  SkeletonDetail,
+  SkeletonProductGrid,
+  SkeletonStatGrid,
+  SkeletonTable,
+  Spinner,
+} from './Skeleton';
+
+export function Button({
+  variant = 'primary',
+  className = '',
+  loading = false,
+  ...props
+}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'secondary'; loading?: boolean }) {
   const { children, disabled, onClick, style, ...buttonProps } = props;
   const [spark, setSpark] = useState<{ id: number; x: string; y: string } | null>(null);
   const sparkId = useRef(0);
+  const isDisabled = Boolean(disabled || loading);
 
   function handleClick(event: ReactMouseEvent<HTMLButtonElement>) {
     const ariaDisabled = buttonProps['aria-disabled'] === true || buttonProps['aria-disabled'] === 'true';
     const reducedMotion = typeof window !== 'undefined' && (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false);
-    if (!disabled && !ariaDisabled && !reducedMotion) {
+    if (!isDisabled && !ariaDisabled && !reducedMotion) {
       const bounds = event.currentTarget.getBoundingClientRect();
       const keyboardActivation = event.detail === 0;
       setSpark({
@@ -26,12 +43,14 @@ export function Button({ variant = 'primary', className = '', ...props }: Button
   return (
     <button
       type="button"
-      className={`button button-${variant} ${className}`.trim()}
+      className={`button button-${variant} ${loading ? 'button-loading' : ''} ${className}`.trim()}
       {...buttonProps}
-      disabled={disabled}
+      disabled={isDisabled}
+      aria-busy={loading || buttonProps['aria-busy'] || undefined}
       style={{ ...style, ...(spark ? ({ '--click-spark-x': spark.x, '--click-spark-y': spark.y } as CSSProperties) : {}) }}
       onClick={handleClick}
     >
+      {loading && <Spinner size="sm" />}
       {children}
       {spark && <span key={spark.id} aria-hidden="true" className="click-spark" onAnimationEnd={() => setSpark(null)} />}
     </button>

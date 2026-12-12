@@ -65,6 +65,8 @@ export interface MemberDebtItem {
 
 export interface MemberFinancialSummary {
   has_pending_balance: boolean;
+  oldest_pending_debt_at?: string | null;
+  debt_entry_count?: number | null;
   credit_balance_minor: number; // integer centavos
   total_pending_balance_minor: number | null; // null for receptionist
   currency: 'MXN';
@@ -123,8 +125,8 @@ export interface MemberSummary {
     unpaid_order_id: string | null;
   };
   rentals?: {
-    active_locker: { code: string; expires_at: string | null; status: string } | null;
-    active_gloves: { code: string; returned: boolean } | null;
+    active_locker: { code: string; expires_at: string | null; status: string; rental_id?: string; asset_id?: string } | null;
+    active_gloves: { code: string; returned: boolean; rental_id?: string; asset_id?: string } | null;
   } | null;
   habits: {
     weekly_visits: number;
@@ -148,6 +150,15 @@ export interface MemberPurchase {
   amount_minor: number;
   method: 'cash' | 'card' | 'transfer' | null;
   status: 'paid' | 'pending';
+  collectable_minor?: number;
+  payment_breakdown?: {
+    id: string;
+    method: 'cash' | 'card' | 'credit' | 'transfer';
+    status: 'confirmed' | 'pending' | 'accepted' | 'partially_accepted' | 'rejected' | 'failed';
+    recorded_at: string;
+    declared_amount_minor: number;
+    settled_amount_minor: number;
+  }[];
 }
 
 export interface MemberPurchasePage {

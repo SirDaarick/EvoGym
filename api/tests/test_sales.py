@@ -686,6 +686,7 @@ def test_overtime_sale_links_to_next_shift_without_double_counting_opening_cash(
                 register_id=register_id,
                 opened_by=staff_id,
                 denomination_counts=[{"denomination_minor": 100, "quantity": 0}],
+                notes="Fondo retirado.",
             )
             outgoing_id = outgoing.id
 

@@ -36,6 +36,25 @@ describe('AdminAuthClient', () => {
     expect(fetchImpl.mock.calls[0][1]?.body).toBe(JSON.stringify({ login_identifier: 'admin@example.test', password: 'password', category: 'computer' }));
   });
 
+  it('supports TOTP device approval when login returns method totp', async () => {
+    const fetchImpl = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        status: 'approval_required',
+        approval_id: 'f06d8d1a-a651-4a3e-8c0e-800b79384145',
+        poll_token: 'p'.repeat(43),
+        method: 'totp',
+      }), { status: 202 }))
+      .mockResolvedValueOnce(session('access-totp', expiry, 200));
+    const api = client(fetchImpl);
+
+    const pending = await api.login('owner@example.test', 'password', 'computer');
+    expect(pending).toMatchObject({ kind: 'pending', method: 'totp' });
+    if (pending.kind !== 'pending') throw new Error('Expected pending');
+    const auth = await api.verifyTotpApproval(pending.approvalId, pending.pollToken, '123456');
+    expect(auth).toMatchObject({ kind: 'authenticated', accessToken: 'access-totp' });
+    expect(fetchImpl.mock.calls[1][0]).toBe(`${origin}/api/v1/auth/devices/approval/${pending.approvalId}/totp`);
+  });
+
   it('single-flights refresh, credentials requests, retries old-token safe reads once, and never replays writes', async () => {
     let release!: (response: Response) => void;
     const delayedRefresh = new Promise<Response>(resolve => { release = resolve; });
@@ -74,9 +93,20 @@ describe('AdminAuthClient', () => {
       .mockResolvedValueOnce(new Response(JSON.stringify({ detail: 'private traceback' }), { status: 403, headers: { 'X-Request-ID': 'req-safe' } }));
     const api = client(fetchImpl);
     await api.login('admin', 'secret', 'computer');
-    await expect(api.fetchAuthenticated('/api/v1/admin/overview')).rejects.toMatchObject({ status: 403, requestId: 'req-safe', message: expect.not.stringContaining('private traceback') });
+    await expect(api.listSessions()).rejects.toMatchObject({ status: 403, requestId: 'req-safe', message: expect.not.stringContaining('private traceback') });
     expect(api.getAccessToken()).toBe('access-one');
     expect(fetchImpl.mock.calls.filter(([url]) => url === `${origin}/api/v1/auth/refresh`)).toHaveLength(0);
+  });
+
+  it('returns non-401 error responses so feature APIs can read status and error codes', async () => {
+    const fetchImpl = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ access_token: 'access-one', token_type: 'bearer', expires_at: expiry }), { status: 201 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ error: { code: 'shift_not_found' } }), { status: 404 }));
+    const api = client(fetchImpl);
+    await api.login('admin', 'secret', 'computer');
+    const response = await api.fetchAuthenticated('/api/v1/shifts/current?register_id=r1');
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual({ error: { code: 'shift_not_found' } });
   });
 
   it('rejects malformed contract values and does not access browser storage', async () => {

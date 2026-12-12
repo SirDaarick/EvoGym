@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import re
 from uuid import UUID
 
@@ -106,8 +107,12 @@ def validate_owner_password(password: str) -> None:
         raise ValueError("Password must be at least 14 characters and use at least three character classes.")
 
 
-def bootstrap_owner(session_factory, login_identifier: str, recovery_email: str, password: str) -> UUID:
-    """Atomically claim the migrated empty owner slot by creating one new Admin identity."""
+def bootstrap_owner(session_factory, login_identifier: str, recovery_email: str, password: str,
+                    *, recovery_email_verified: bool = False) -> UUID:
+    """Atomically claim the migrated empty owner slot by creating one new Admin identity.
+
+    `recovery_email_verified` is set only by the production operator CLI, which attests the address.
+    """
     validate_owner_password(password)
     login = login_identifier.strip().casefold() if isinstance(login_identifier, str) else ""
     email = recovery_email.strip().casefold() if isinstance(recovery_email, str) else ""
@@ -129,7 +134,8 @@ def bootstrap_owner(session_factory, login_identifier: str, recovery_email: str,
         session.add(owner)
         session.flush()
         session.add(AdminPasswordCredential(staff_id=owner.id, password_hash=encoded, recovery_email=email,
-                                            recovery_email_verified_at=None, is_owner=True))
+                                            recovery_email_verified_at=datetime.now(timezone.utc) if recovery_email_verified else None,
+                                            is_owner=True))
         session.add(RoleGrant(staff_id=owner.id, role="admin", scope_kind="organization", branch_id=None))
         ownership.staff_id = owner.id
         session.flush()

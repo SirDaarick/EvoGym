@@ -143,6 +143,13 @@ def lock_profile(session, profile_id: UUID):
                           .execution_options(**_FRESH).with_for_update())
 
 
+def lock_profiles_of_staff(session, staff_id: UUID):
+    """Every roster profile linked to the account, active ones first (the first is the copy template)."""
+    return session.scalars(select(StaffRosterProfile).where(StaffRosterProfile.staff_user_id == staff_id)
+                           .order_by(StaffRosterProfile.is_active.desc(), StaffRosterProfile.created_at, StaffRosterProfile.id)
+                           .execution_options(**_FRESH).with_for_update()).all()
+
+
 def linked_profile_in_branch(session, branch_id: UUID, staff_id: UUID):
     return session.scalar(select(StaffRosterProfile.id).where(
         StaffRosterProfile.branch_id == branch_id, StaffRosterProfile.staff_user_id == staff_id,

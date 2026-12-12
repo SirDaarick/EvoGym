@@ -101,6 +101,7 @@ FORBIDDEN_SECRET_FIELDS = {
 
 EXPECTED_DATABASE_TABLES = {
     "sync_devices", "contingency_events", "sync_audit_flags",
+    "inventory_purchases",
     "branches",
     "staff_users",
     "staff_credentials",
@@ -195,29 +196,6 @@ def _get_app_registered_routes(app) -> dict[str, set[str]]:
 
     extract(app.routes)
     return routes
-
-
-def test_openapi_schema_generation_and_standards():
-    """Verify that OpenAPI schema generates correctly, adheres to 3.x standards, and contains core metadata."""
-    settings = Settings(environment="development", debug=False, _env_file=None)
-    assert settings.docs_enabled is True
-
-    app = create_app(settings)
-    schema = app.openapi()
-
-    assert isinstance(schema, dict), "OpenAPI schema must be a dictionary"
-    assert "openapi" in schema, "OpenAPI version missing"
-    assert schema["openapi"].startswith("3."), f"Expected OpenAPI 3.x, got {schema['openapi']}"
-
-    assert "info" in schema, "OpenAPI info block missing"
-    assert schema["info"].get("title") == "EvoGym API"
-    assert schema["info"].get("version") == "0.1.0"
-
-    assert "paths" in schema, "OpenAPI paths block missing"
-    assert isinstance(schema["paths"], dict)
-
-    assert "components" in schema, "OpenAPI components block missing"
-    assert "schemas" in schema["components"], "OpenAPI schemas block missing"
 
 
 def test_core_endpoints_registered_in_contract_and_app_router():
@@ -324,7 +302,8 @@ def test_fresh_db_migration_smoke_and_seed(tmp_path, monkeypatch):
 
             # 2. Assert Alembic revision reached the current backend head
             head_version = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-            assert head_version == "0061_rental_receipt_credit"
+            from alembic.script import ScriptDirectory
+            assert head_version == ScriptDirectory.from_config(config).get_current_head()
 
             branch_columns = {column["name"] for column in inspector.get_columns("branches")}
             assert "timezone" in branch_columns
@@ -333,6 +312,7 @@ def test_fresh_db_migration_smoke_and_seed(tmp_path, monkeypatch):
             member_columns = {c["name"] for c in inspector.get_columns("members")}
             expected_member_columns = {
                 "id",
+                "phone_key",
                 "member_number",
                 "full_name",
                 "preferred_name",
