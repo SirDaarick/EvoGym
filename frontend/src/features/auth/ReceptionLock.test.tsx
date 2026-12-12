@@ -1,0 +1,83 @@
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useState } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ReceptionLock } from './ReceptionLock';
+
+const { access } = vi.hoisted(() => ({ access: { principal: null as any, device: null as any, enter: vi.fn() } }));
+vi.mock('./ProductAccessProvider', () => ({ useProductAccess: () => access }));
+
+const employee = (purpose: string) => ({
+  kind: 'employee', identity: { id: 'ana', display_name: 'Ana Perez' }, branch: { profile_id: 'p', branch_id: 'b', branch_name: 'Centro' },
+  session: { purpose, accessToken: 'token' },
+});
+const MINUTE = 60_000;
+
+function Sale() {
+  const [items, setItems] = useState(0);
+  return <button type="button" onClick={() => setItems(value => value + 1)}>Venta: {items}</button>;
+}
+const pinField = () => screen.queryByLabelText('Ingresa el PIN de seis dígitos para Ana Perez');
+
+describe('reception inactivity lock', () => {
+  const onLeave = vi.fn(async () => {});
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    access.principal = employee('reception');
+    access.device = { kind: 'station', branchId: 'b', branchName: 'Centro' };
+    access.enter.mockReset();
+    onLeave.mockClear();
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it('asks for the PIN after five idle minutes and keeps the sale in progress', async () => {
+    render(<><Sale /><ReceptionLock onLeave={onLeave} /></>);
+    const sale = screen.getByRole('button', { name: 'Venta: 0' });
+    fireEvent.click(sale);
+    act(() => { vi.advanceTimersByTime(4 * MINUTE); });
+    fireEvent.pointerDown(sale);
+    act(() => { vi.advanceTimersByTime(4 * MINUTE); });
+    expect(pinField()).toBeNull();
+    act(() => { vi.advanceTimersByTime(MINUTE + 5_000); });
+    expect(pinField()).not.toBeNull();
+
+    access.enter.mockRejectedValueOnce(new Error('denied'));
+    fireEvent.change(pinField()!, { target: { value: '000000' } });
+    expect(await screen.findByRole('alert')).toHaveTextContent('El PIN no pudo verificarse');
+
+    access.enter.mockResolvedValueOnce({ accessToken: 'new' });
+    fireEvent.change(pinField()!, { target: { value: '246810' } });
+    await waitFor(() => expect(pinField()).toBeNull());
+    expect(access.enter).toHaveBeenLastCalledWith(access.principal.identity, access.principal.branch, '246810');
+    expect(screen.getByRole('button', { name: 'Venta: 1' })).toBeInTheDocument();
+    expect(onLeave).not.toHaveBeenCalled();
+  });
+
+  it('locks on the first touch after the computer slept instead of counting it as activity', () => {
+    render(<><Sale /><ReceptionLock onLeave={onLeave} /></>);
+    vi.setSystemTime(Date.now() + 10 * MINUTE);
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Venta: 0' }));
+    expect(pinField()).not.toBeNull();
+  });
+
+  it('never locks an employee phone', () => {
+    access.principal = employee('phone');
+    access.device = { kind: 'phone' };
+    render(<ReceptionLock onLeave={onLeave} />);
+    act(() => { vi.advanceTimersByTime(30 * MINUTE); });
+    expect(pinField()).toBeNull();
+    expect(onLeave).not.toHaveBeenCalled();
+  });
+
+  it('signs out an Admin left open on a reception computer, not on their own', () => {
+    access.principal = { kind: 'admin', identity: { id: 'admin', display_name: 'Admin' } };
+    const { unmount } = render(<ReceptionLock onLeave={onLeave} />);
+    act(() => { vi.advanceTimersByTime(6 * MINUTE); });
+    expect(onLeave).toHaveBeenCalledTimes(1);
+    unmount();
+    onLeave.mockClear();
+    access.device = null;
+    render(<ReceptionLock onLeave={onLeave} />);
+    act(() => { vi.advanceTimersByTime(30 * MINUTE); });
+    expect(onLeave).not.toHaveBeenCalled();
+  });
+});

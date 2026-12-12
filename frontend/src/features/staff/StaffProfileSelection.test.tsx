@@ -61,6 +61,7 @@ describe('live StaffProfileSelection', () => {
     const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
       const path = new URL(String(input)).pathname;
       if (path.endsWith('/refresh')) return response(200, { access_token: 'a'.repeat(40), token_type: 'bearer', expires_at: new Date(Date.now() + 3600000).toISOString() });
+      if (path.endsWith('/auth/profile-access/context')) return response(401);
       if (path.endsWith('/admin/profile-access/choices')) return response(200, { current_identity_id: employeeId, identities: [adminIdentity, identity] });
       throw new Error(`Unexpected request: ${path}`);
     });
@@ -82,10 +83,10 @@ describe('live StaffProfileSelection', () => {
     renderSelector(fetchImpl);
     await screen.findByRole('button', { name: /Ana Perez/ });
     fireEvent.click(screen.getByRole('button', { name: 'Desvincular este dispositivo' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent(/server did not confirm revocation/i);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/el servidor no lo confirmó/i);
     expect(screen.getByRole('button', { name: 'Desvincular este dispositivo' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Desvincular este dispositivo' }));
-    await waitFor(() => expect(screen.getByRole('form', { name: 'Admin sign in' })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('form', { name: 'Acceso de administrador' })).toBeInTheDocument());
     expect(screen.queryByRole('button', { name: /Ana Perez/ })).not.toBeInTheDocument();
     expect(fetchImpl.mock.calls.filter(call => String(call[0]).endsWith('/profile-access/logout'))).toHaveLength(2);
     vi.unstubAllGlobals();
@@ -107,7 +108,7 @@ describe('live StaffProfileSelection', () => {
     renderSelector(fetchImpl);
     await waitFor(() => expect(releaseFirst).toBeTypeOf('function'));
     fireEvent.click(screen.getByRole('button', { name: 'Reload profile choices' }));
-    await screen.findByRole('form', { name: 'Admin sign in' });
+    await screen.findByRole('form', { name: 'Acceso de administrador' });
     releaseFirst(response(200, { identities: [identity] }));
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Desvincular este dispositivo' })).not.toBeInTheDocument());
     expect(screen.queryByRole('button', { name: /Ana Perez/ })).not.toBeInTheDocument();
@@ -133,17 +134,17 @@ describe('live StaffProfileSelection', () => {
     renderSelector(fetchImpl);
     await waitFor(() => expect(releaseContext).toBeTypeOf('function'));
     expect(await screen.findByRole('status')).toHaveTextContent('Verificando acceso');
-    expect(screen.queryByRole('form', { name: 'Admin sign in' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('form', { name: 'Acceso de administrador' })).not.toBeInTheDocument();
     releaseContext(response(200, { identities }));
 
     expect(await screen.findByRole('heading', { name: 'Elige tu perfil' })).toBeInTheDocument();
     expect(await screen.findByRole('button', { name: 'Ana Perez · Personal' })).toBeInTheDocument();
-    expect(screen.queryByRole('form', { name: 'Admin sign in' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('form', { name: 'Acceso de administrador' })).not.toBeInTheDocument();
     expect(screen.queryByText(/No hay perfiles disponibles/)).not.toBeInTheDocument();
 
     identities = [];
     fireEvent.click(screen.getByRole('button', { name: 'Reload profile choices' }));
-    expect(await screen.findByRole('form', { name: 'Admin sign in' })).toBeInTheDocument();
+    expect(await screen.findByRole('form', { name: 'Acceso de administrador' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Inicia sesión' })).toBeInTheDocument();
     expect(screen.getByText('Accede con tu cuenta de administrador para continuar.')).toBeInTheDocument();
     expect(screen.queryByText(/No hay perfiles disponibles/)).not.toBeInTheDocument();
@@ -169,6 +170,7 @@ describe('live StaffProfileSelection', () => {
     const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
       const path = new URL(String(input)).pathname;
       if (path === '/api/v1/auth/refresh') return response(200, { access_token: 'a'.repeat(40), token_type: 'bearer', expires_at: new Date(Date.now() + 3600000).toISOString() });
+      if (path.endsWith('/auth/profile-access/context')) return response(401);
       if (path.endsWith('/admin/profile-access/choices')) return response(200, { current_identity_id: employeeId, identities: [adminIdentity, unlinkedIdentity] });
       throw new Error(`Unexpected request: ${path}`);
     });
@@ -325,5 +327,37 @@ describe('live StaffProfileSelection', () => {
     await waitFor(() => expect(contextRequests).toBeGreaterThanOrEqual(3));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(screen.queryByLabelText(/PIN de seis dígitos/)).not.toBeInTheDocument();
+  });
+
+  it('asks for the password when the Admin card is chosen', async () => {
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      const path = new URL(String(input)).pathname;
+      if (path === '/api/v1/auth/refresh') return response(200, { access_token: 'a'.repeat(40), token_type: 'bearer', expires_at: new Date(Date.now() + 3600000).toISOString() });
+      if (path.endsWith('/auth/profile-access/context')) return response(401);
+      if (path.endsWith('/admin/profile-access/choices')) return response(200, { current_identity_id: employeeId.replace('1', '9'), identities: [{ ...adminIdentity, id: employeeId.replace('1', '9') }, identity] });
+      throw new Error(`Unexpected request: ${path}`);
+    });
+    renderSelector(fetchImpl);
+    fireEvent.click(await screen.findByRole('button', { name: 'Admin Evo · Admin' }));
+    expect(screen.getByRole('form', { name: 'Acceso de administrador' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Perfil activo' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Volver a los perfiles' }));
+    expect(screen.getByRole('button', { name: 'Ana Perez · Personal' })).toBeInTheDocument();
+  });
+
+  it('shows an authorized computer its branch people, an Admin entry and no way to unlink', async () => {
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      const path = new URL(String(input)).pathname;
+      if (path === '/api/v1/auth/refresh') return response(401);
+      if (path.endsWith('/profile-access/context')) return response(200, { identities: [identity], device: { kind: 'station', branch_id: branchId, branch_name: 'Centro' } });
+      throw new Error(`Unexpected request: ${path}`);
+    });
+    renderSelector(fetchImpl);
+    expect(await screen.findByText(/Recepción de Centro/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Ana Perez · Personal' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Desvincular este dispositivo' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Vincular dispositivo con código' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Entrar como Admin' }));
+    expect(screen.getByRole('form', { name: 'Acceso de administrador' })).toBeInTheDocument();
   });
 });

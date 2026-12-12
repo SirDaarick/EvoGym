@@ -3,9 +3,10 @@ import type { QueryClient } from '@tanstack/react-query';
 import { queryClient as defaultQueryClient } from '../../app/queryClient';
 import { AdminAuthClient } from '../../api/adminAuthApi';
 import {
-  changeProfileInitialPin, enterEmployeeProfile, getAdminProfileChoices, getPairedProfileChoices, logoutEmployeeProfileSession, logoutProfileAccess, ProfileAccessApiError,
-  pairWithCode, type ProfileEntryOutcome, type ProfileEntrySession, type ProfileIdentityChoice,
+  authorizeReceptionStation, changeProfileInitialPin, enterEmployeeProfile, getAdminProfileChoices, getPairedProfileChoices, logoutEmployeeProfileSession, logoutProfileAccess, ProfileAccessApiError,
+  pairWithCode, type AuthorizedDevice, type PairedProfileChoices, type ProfileEntryOutcome, type ProfileEntrySession, type ProfileIdentityChoice,
 } from '../../api/profileAccessApi';
+import { adminEntry } from './adminEntry';
 import { AdminSessionProvider, useAdminSession } from './AdminSessionProvider';
 import { getReceptionConfig } from '../../api/receptionApi';
 import { openLocalDb } from '../../offline/db';
@@ -21,6 +22,8 @@ interface ProductAccessValue {
   identities: ProfileIdentityChoice[];
   currentIdentityId: string | null;
   principal: OperatingPrincipal | null;
+  /** What an Admin authorized this browser to be; `null` when it was never authorized. */
+  device: AuthorizedDevice | null;
   canUnlinkPairedDevice: boolean;
   error: string;
   request(path: string, init?: RequestInit): Promise<Response>;
@@ -28,7 +31,7 @@ interface ProductAccessValue {
   pair(code: string): Promise<void>;
   enter(identity: ProfileIdentityChoice, branch: ProfileIdentityChoice['branch_profiles'][number], pin: string): Promise<ProfileEntryOutcome | undefined>;
   changeInitialPin(identity: ProfileIdentityChoice, branch: ProfileIdentityChoice['branch_profiles'][number], currentPin: string, newPin: string): Promise<void>;
-  enterAdmin(identity: ProfileIdentityChoice): void;
+  authorizeStation(branchId: string): Promise<void>;
   leaveProfile(): Promise<void>;
   unlinkPairedDevice(): Promise<void>;
   exit(): Promise<void>;
@@ -38,9 +41,9 @@ const ProductAccessContext = createContext<ProductAccessValue | null>(null);
 
 function safeMessage(reason: unknown): string {
   if (reason instanceof Error && reason.message === 'An API origin is required for Admin authentication.') {
-    return 'Profile access is not configured. Contact your administrator.';
+    return 'El acceso no está configurado. Contacta a tu administrador.';
   }
-  return 'Profile access could not be completed. Check your connection and try again.';
+  return 'No se pudo completar el acceso. Revisa tu conexión e intenta de nuevo.';
 }
 
 function ProductAccessState({ children, apiOrigin, fetchImpl, queryClient }: { children: ReactNode; apiOrigin?: string; fetchImpl?: typeof fetch; queryClient: QueryClient }) {
@@ -48,7 +51,9 @@ function ProductAccessState({ children, apiOrigin, fetchImpl, queryClient }: { c
   const [loading, setLoading] = useState(true);
   const [identities, setIdentities] = useState<ProfileIdentityChoice[]>([]);
   const [currentIdentityId, setCurrentIdentityId] = useState<string | null>(null);
-  const [canUnlinkPairedDevice, setCanUnlinkPairedDevice] = useState(false);
+  const [device, setDevice] = useState<AuthorizedDevice | null>(null);
+  // Only an Admin may take a computer out of reception.
+  const canUnlinkPairedDevice = device?.kind === 'phone' && identities.some(identity => identity.kind === 'employee');
   const [principal, setPrincipal] = useState<OperatingPrincipal | null>(null);
   const [error, setError] = useState('');
   const generation = useRef(0);
@@ -89,41 +94,51 @@ function ProductAccessState({ children, apiOrigin, fetchImpl, queryClient }: { c
 
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; generation.current += 1; }; }, []);
 
+  const showPaired = useCallback((paired: PairedProfileChoices) => {
+    setDevice(paired.device);
+    setIdentities(paired.identities);
+    setCurrentIdentityId(null);
+  }, []);
+
   const reload = useCallback(async () => {
+    if (admin.status === 'restoring') return;
     const current = ++generation.current;
     setLoading(true);
     setError('');
     try {
-      if (admin.status === 'authenticated') {
-        const choices = await getAdminProfileChoices(admin.request);
-        if (!mounted.current || generation.current !== current) return;
-        setCanUnlinkPairedDevice(false);
-        setIdentities(choices.identities);
-        setCurrentIdentityId(choices.currentIdentityId);
-      } else if (admin.status !== 'restoring') {
-        const choices = await getPairedProfileChoices({ apiOrigin, fetchImpl });
-        if (!mounted.current || generation.current !== current) return;
-        setCanUnlinkPairedDevice(choices.length > 0);
-        setIdentities(choices);
-        setCurrentIdentityId(null);
-      } else {
+      const paired = await getPairedProfileChoices({ apiOrigin, fetchImpl });
+      if (!mounted.current || generation.current !== current) return;
+      if (admin.status !== 'authenticated') {
+        showPaired(paired);
+        setPrincipal(null);
         return;
       }
-      setPrincipal(null);
+      if (paired.device && !adminEntry.isMarked()) {
+        // Left open on an authorized device: end it. The status change runs this discovery again.
+        await admin.logout();
+        return;
+      }
+      const choices = await getAdminProfileChoices(admin.request);
+      if (!mounted.current || generation.current !== current) return;
+      setDevice(paired.device);
+      setIdentities(choices.identities);
+      setCurrentIdentityId(choices.currentIdentityId);
+      const own = choices.identities.find(identity => identity.kind === 'admin' && identity.id === choices.currentIdentityId);
+      setPrincipal(own && adminEntry.isMarked() ? { kind: 'admin', identity: own } : null);
     } catch (reason) {
       if (!mounted.current || generation.current !== current) return;
       setIdentities([]);
-      setCanUnlinkPairedDevice(false);
+      setDevice(null);
       setCurrentIdentityId(null);
       setPrincipal(null);
       setError(safeMessage(reason));
     } finally {
       if (mounted.current && generation.current === current) setLoading(false);
     }
-  }, [admin.request, admin.status, apiOrigin, fetchImpl]);
+  }, [admin.logout, admin.request, admin.status, apiOrigin, fetchImpl, showPaired]);
 
   const request = useCallback(async (path: string, init?: RequestInit) => {
-    if (!principal) throw new Error('An operating profile is required for this request.');
+    if (!principal) throw new Error('Elige un perfil para continuar.');
     const cmd = classifyRequest(init?.method || 'GET', path);
     if (cmd && !isAllowedOffline(cmd) && typeof navigator !== 'undefined' && !navigator.onLine) {
       throw new OnlineOnlyError(cmd);
@@ -140,7 +155,7 @@ function ProductAccessState({ children, apiOrigin, fetchImpl, queryClient }: { c
         },
       });
     } catch {
-      throw new Error('The API request could not be completed. Check your connection and try again.');
+      throw new Error('No se pudo completar la solicitud. Revisa tu conexión e intenta de nuevo.');
     }
   }, [admin.request, fetchImpl, principal]);
 
@@ -160,7 +175,7 @@ function ProductAccessState({ children, apiOrigin, fetchImpl, queryClient }: { c
     const rawDelay = principal.session.expiresAt - Date.now();
     if (rawDelay <= 0) {
       setPrincipal(null);
-      setError('Your employee session expired. Enter your PIN again to continue.');
+      setError('Tu sesión venció. Ingresa tu PIN de nuevo para continuar.');
       return;
     }
     // Browser setTimeout overflows 32-bit signed integer (> 24.8 days) and fires immediately
@@ -169,7 +184,7 @@ function ProductAccessState({ children, apiOrigin, fetchImpl, queryClient }: { c
       if (!mounted.current) return;
       ++generation.current;
       setPrincipal(null);
-      setError('Your employee session expired. Enter your PIN again to continue.');
+      setError('Tu sesión venció. Ingresa tu PIN de nuevo para continuar.');
     }, rawDelay);
     return () => window.clearTimeout(timer);
   }, [principal]);
@@ -181,20 +196,19 @@ function ProductAccessState({ children, apiOrigin, fetchImpl, queryClient }: { c
       await pairWithCode(code, { apiOrigin, fetchImpl });
       const choices = await getPairedProfileChoices({ apiOrigin, fetchImpl });
       if (!mounted.current || generation.current !== current) return;
-      setCanUnlinkPairedDevice(choices.length > 0);
-      setIdentities(choices); setCurrentIdentityId(null); setPrincipal(null);
+      showPaired(choices); setPrincipal(null);
     } catch (reason) {
       if (mounted.current && generation.current === current) setError(safeMessage(reason));
       throw reason;
     } finally {
       if (mounted.current && generation.current === current) setLoading(false);
     }
-  }, [apiOrigin, fetchImpl]);
+  }, [apiOrigin, fetchImpl, showPaired]);
 
   const enter = useCallback(async (identity: ProfileIdentityChoice, branch: ProfileIdentityChoice['branch_profiles'][number], pin: string): Promise<ProfileEntryOutcome | undefined> => {
     if (identity.kind !== 'employee') throw new ProfileAccessApiError();
     if (!(await cleanupPendingSessions())) {
-      setError('A previous employee session could not be revoked. Try again before entering.');
+      setError('No se pudo cerrar la sesión anterior. Intenta de nuevo antes de entrar.');
       throw new ProfileAccessApiError();
     }
     const current = ++generation.current;
@@ -210,12 +224,17 @@ function ProductAccessState({ children, apiOrigin, fetchImpl, queryClient }: { c
         try { await logoutEmployeeProfileSession(outcome.accessToken, { apiOrigin, fetchImpl }); }
         catch {
           cleanupTokens.current.add(outcome.accessToken);
-          if (mounted.current) setError('A late employee session could not be revoked. Try again before continuing.');
+          if (mounted.current) setError('No se pudo cerrar la sesión anterior. Intenta de nuevo antes de continuar.');
         }
         return;
       }
       registerOfflinePin(openLocalDb(), identity.id, pin).catch(() => {});
       setPrincipal({ kind: 'employee', identity, branch, session: outcome });
+      if (principal?.kind === 'employee') {
+        // Unlocking opens a new session; drop the one it replaces (a station already did it on the server).
+        const replaced = principal.session.accessToken;
+        logoutEmployeeProfileSession(replaced, { apiOrigin, fetchImpl }).catch(() => { cleanupTokens.current.add(replaced); });
+      }
       return outcome;
     } catch (reason) {
       if (typeof navigator !== 'undefined' && !navigator.onLine) {
@@ -255,7 +274,7 @@ function ProductAccessState({ children, apiOrigin, fetchImpl, queryClient }: { c
     } finally {
       if (mounted.current && generation.current === current) setLoading(false);
     }
-  }, [admin.request, admin.status, apiOrigin, cleanupPendingSessions, fetchImpl]);
+  }, [admin.request, admin.status, apiOrigin, cleanupPendingSessions, fetchImpl, principal]);
 
   const changeInitialPin = useCallback(async (identity: ProfileIdentityChoice, branch: ProfileIdentityChoice['branch_profiles'][number], currentPin: string, newPin: string) => {
     if (identity.kind !== 'employee') throw new ProfileAccessApiError();
@@ -273,17 +292,12 @@ function ProductAccessState({ children, apiOrigin, fetchImpl, queryClient }: { c
     }
   }, [admin.request, admin.status, apiOrigin, fetchImpl]);
 
-  const enterAdmin = useCallback((identity: ProfileIdentityChoice) => {
-    if (admin.status !== 'authenticated' || identity.kind !== 'admin' || identity.id !== currentIdentityId) return;
-    ++generation.current;
-    setError(''); setPrincipal({ kind: 'admin', identity }); setLoading(false);
-  }, [admin.status, currentIdentityId]);
-
   const leaveProfile = useCallback(async () => {
     if (exitInFlight.current) return exitInFlight.current;
     const currentPrincipal = principal;
     const current = ++generation.current;
     suppressAutomaticDiscovery.current = true;
+    adminEntry.clear();
     setLoading(true); setError(''); setPrincipal(null);
     const flight = (async () => {
       try {
@@ -300,7 +314,7 @@ function ProductAccessState({ children, apiOrigin, fetchImpl, queryClient }: { c
         await reload();
       } catch (reason) {
         if (mounted.current && generation.current === current) {
-          setError('Server revocation could not be confirmed. Try again before continuing.');
+          setError('No se pudo confirmar el cierre de la sesión. Intenta de nuevo antes de continuar.');
           setLoading(false);
         }
         throw reason;
@@ -325,11 +339,11 @@ function ProductAccessState({ children, apiOrigin, fetchImpl, queryClient }: { c
         // Invalidate any choice discovery started while the revocation was in flight.
         ++generation.current;
         suppressAutomaticDiscovery.current = true;
-        setCanUnlinkPairedDevice(false);
+        setDevice(null);
         setPrincipal(null); setIdentities([]); setCurrentIdentityId(null); setLoading(false);
       } catch (reason) {
         if (mounted.current && generation.current === current) {
-          setError('This device could not be unlinked because the server did not confirm revocation. Try again.');
+          setError('No se pudo desvincular el dispositivo: el servidor no lo confirmó. Intenta de nuevo.');
           setLoading(false);
         }
         throw reason;
@@ -346,7 +360,7 @@ function ProductAccessState({ children, apiOrigin, fetchImpl, queryClient }: { c
     if (exitInFlight.current) return exitInFlight.current;
     const current = ++generation.current;
     suppressAutomaticDiscovery.current = true;
-    setLoading(true); setError(''); setPrincipal(null); setCanUnlinkPairedDevice(false); setIdentities([]); setCurrentIdentityId(null);
+    setLoading(true); setError(''); setPrincipal(null); setDevice(null); setIdentities([]); setCurrentIdentityId(null);
     const flight = (async () => {
       let failure: unknown = (await cleanupPendingSessions()) ? undefined : new ProfileAccessApiError();
       if (admin.status === 'authenticated' || admin.status === 'error' || admin.status === 'pendingapproval') {
@@ -354,26 +368,31 @@ function ProductAccessState({ children, apiOrigin, fetchImpl, queryClient }: { c
       }
       try {
         const choices = await getPairedProfileChoices({ apiOrigin, fetchImpl });
-        if (mounted.current && generation.current === current) {
-          setCanUnlinkPairedDevice(choices.length > 0); setIdentities(choices); setCurrentIdentityId(null);
-        }
+        if (mounted.current && generation.current === current) showPaired(choices);
       } catch (reason) {
         if (!(reason instanceof ProfileAccessApiError && reason.status === 401)) failure ??= reason;
       }
       if (!mounted.current || generation.current !== current) return;
-      setError(failure ? 'Server revocation could not be confirmed. Try signing out again before continuing.' : '');
+      setError(failure ? 'No se pudo confirmar el cierre de la sesión. Intenta de nuevo antes de continuar.' : '');
       setLoading(false);
-      if (failure) throw new Error('Server revocation could not be confirmed.');
+      if (failure) throw new Error('No se pudo confirmar el cierre de la sesión. Intenta de nuevo antes de continuar.');
     })();
     exitInFlight.current = flight;
     void flight.finally(() => {
       if (exitInFlight.current === flight) exitInFlight.current = null;
     }).catch(() => undefined);
     return flight;
-  }, [admin, apiOrigin, cleanupPendingSessions, fetchImpl]);
+  }, [admin, apiOrigin, cleanupPendingSessions, fetchImpl, showPaired]);
 
-  const value = useMemo(() => ({ loading, identities, currentIdentityId, principal, canUnlinkPairedDevice, error, request, reload, pair, enter, changeInitialPin, enterAdmin, leaveProfile, unlinkPairedDevice, exit }),
-    [loading, identities, currentIdentityId, principal, canUnlinkPairedDevice, error, request, reload, pair, enter, changeInitialPin, enterAdmin, leaveProfile, unlinkPairedDevice, exit]);
+  const authorizeStation = useCallback(async (branchId: string) => {
+    if (admin.status !== 'authenticated') throw new ProfileAccessApiError(401);
+    await authorizeReceptionStation(admin.request, branchId);
+    // The server already ended this Admin session; the computer is reception from here on.
+    await exit();
+  }, [admin.request, admin.status, exit]);
+
+  const value = useMemo(() => ({ loading, identities, currentIdentityId, principal, device, canUnlinkPairedDevice, error, request, reload, pair, enter, changeInitialPin, authorizeStation, leaveProfile, unlinkPairedDevice, exit }),
+    [loading, identities, currentIdentityId, principal, device, canUnlinkPairedDevice, error, request, reload, pair, enter, changeInitialPin, authorizeStation, leaveProfile, unlinkPairedDevice, exit]);
   return <ProductAccessContext.Provider value={value}>{children}</ProductAccessContext.Provider>;
 }
 
@@ -383,7 +402,7 @@ export function ProductAccessProvider({ children, apiOrigin, client, fetchImpl, 
   const [created] = useState(() => {
     if (client) return { value: client, error: '' };
     try { return { value: new AdminAuthClient({ apiOrigin }), error: '' }; }
-    catch { return { value: null, error: 'Profile access is not configured. Contact your administrator.' }; }
+    catch { return { value: null, error: 'El acceso no está configurado. Contacta a tu administrador.' }; }
   });
   if (!created.value) return <main role="alert">{created.error}</main>;
   return <AdminSessionProvider client={created.value}>

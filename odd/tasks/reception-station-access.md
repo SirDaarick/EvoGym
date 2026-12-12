@@ -1,0 +1,37 @@
+# Reception station access
+
+Objective: a reception computer authorized once by an Admin, per-employee phones, and no access without a device check.
+Branch: `feat/reception-station-access` (from `codex/modern-web-guidance`, merged with `main`). Delivery: `exception-ok` (user asked for one merge to `main`).
+Runners: `api/.venv/Scripts/python.exe -m pytest` from `api/`; `npx vitest run`, `npx tsc -b` from `frontend/`.
+
+## Specs
+
+- **S1** Admin signs in once (password, plus the authenticator code on new devices) and presses an explicit button to turn that computer into the reception of one branch. Signing in alone never links the computer. Linking ends that Admin session.
+- **S2** A station lists only active employees of its branch. Each one enters with their own PIN. No Admin needs to be present.
+- **S3** The station authorization lasts 90 days and renews on every successful PIN. Listing profiles or a wrong PIN does not renew it.
+- **S4** Only an Admin can revoke a station. An employee cannot unlink it, and typing a phone code on it does not replace it.
+- **S5** Admin password recovery does not cut off an authorized station.
+- **S6** A phone linked by code shows and enters only that employee; linking another phone revokes the previous one (already implemented, keep).
+- **S7** Entering as Admin always requires the password, except when reloading the same tab that already entered.
+- **S8** `POST /api/v1/auth/staff/sessions` (PIN without any device check) is removed.
+- **S9** One active employee session per station: a new PIN entry closes the previous one.
+- **S10** Reception locks after 5 minutes without activity and asks for the PIN. The sale in progress stays on screen and the cash shift is not touched. An Admin left open on a station is signed out instead.
+- **S11** An unauthorized device shows only the Admin form and the code entry, never profiles.
+- **S12** The previous way (Admin session open on the computer, employees enter by PIN) keeps working until that computer is authorized, so reception is never left out.
+
+## Tasks
+
+- [ ] T1 Station backend (S1-S5, S9) - inline
+- [ ] T2 Remove the endpoint without device check (S8) - inline
+- [ ] T3 Station UI, Admin password gate (S1, S2, S4, S7, S11, S12) - inline
+- [ ] T4 Inactivity lock (S10) - inline
+- [ ] T5 Audit fixes and full verification - inline, plus one independent verifier (Risk item 2: auth)
+
+## Log
+
+- **L1** (user, verbatim) "si por fa ayudame a hacer lo que dijimos de que quede bien el login y la forma de usarse, y a revisar esta rama de modernweb de que todo este bien hecho y a mergearlo en main y subirlo al vps para que todo funcione bien ahi igual, si puedes hacer auditoria de otras mejoras por fa hazlas sin dudar para saber que todo esta bien hecho e implementado"
+- **L2** (user, verbatim, agreed design) "Vale entonces funciona de la siguiente manera, existe un login que ademas tiene lo del google auth, donde solo el admin puede entrar, si entra una vez, el dispositivo queda vinculado 90 dias y se renueva cada que alguien entra satisfactoriamente. Pero en el login tambien hay un icono para poner un codigo, ese es el que da el admin, al entrar con ese codigo, queda vinculado ese dispositivo solo para el usuario para el que fue generado, el solo podra ver y entrar a su perfil y quedara vinculado ese dispositivo a ese usuario y solo podra utilizar ese, si quiere entrar desde otro debera de pedir otro codigo, algo asi funcionaria no?"
+- Decision: linking needs an explicit button, so an Admin signing in on a personal laptop does not turn it into a reception.
+- Decision: no separate idle limit for stations; 90 days since the last correct PIN already is one.
+- Decision: no remote station code. If the station is lost, an employee code (existing) gets one person in until an Admin reaches the computer.
+- The `reception_stations` table already supports this; no migration.

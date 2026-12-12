@@ -3,11 +3,12 @@ import { selectTheme } from '../../shared/theme';
 import { Button, Panel } from '../../shared/ui';
 import { PwaInstallPrompt } from '../../shared/PwaInstallPrompt';
 import logo from '../../assets/evogym-logo-128.webp';
-import { Link, useNavigate } from 'react-router';
+import { useNavigate } from 'react-router';
 import CodeSlots, { type CodeSlotsStatus } from '../catalog/react-bits/CodeSlots';
 import SwipeToast from '../catalog/react-bits/SwipeToast';
 import { useAdminSession } from '../auth/AdminSessionProvider';
 import { useProductAccess } from '../auth/ProductAccessProvider';
+import { AdminAuthHttpError } from '../../api/adminAuthApi';
 import type { ProfileBranchChoice, ProfileIdentityChoice } from '../../api/profileAccessApi';
 import { homePath } from '../../app/navigation';
 import { setSelectedStaff, useStaff, type StaffProfile } from './staffStore';
@@ -24,6 +25,13 @@ function PhoneIcon() {
 }
 function initials(name: string) { return name.trim().split(/\s+/).slice(0, 2).map(part => part[0] ?? '').join('').toUpperCase() || '?'; }
 
+function signInErrorMessage(error: Error) {
+  if (!(error instanceof AdminAuthHttpError)) return 'No se pudo conectar con el servidor. Revisa tu conexión e intenta de nuevo.';
+  if (error.status === 401) return 'Usuario o contraseña incorrectos, o la sesión venció.';
+  if (error.status === 429) return 'Demasiados intentos. Espera unos minutos.';
+  return 'No se pudo iniciar sesión. Intenta de nuevo.';
+}
+
 export function StaffProfileSelection() {
   const navigate = useNavigate();
   const admin = useAdminSession();
@@ -34,6 +42,7 @@ export function StaffProfileSelection() {
   const [totpError, setTotpError] = useState('');
   const [pairingCode, setPairingCode] = useState('');
   const [showPairing, setShowPairing] = useState(false);
+  const [adminFormOpen, setAdminFormOpen] = useState(false);
   const [pairStatus, setPairStatus] = useState<CodeSlotsStatus>('idle');
   const [activeIdentity, setActiveIdentity] = useState<ProfileIdentityChoice | null>(null);
   const [activeBranches, setActiveBranches] = useState<ProfileBranchChoice[]>([]);
@@ -68,8 +77,8 @@ export function StaffProfileSelection() {
   function clearPinFlow() { flowEpoch.current += 1; setActiveIdentity(null); setActiveBranches([]); setBranch(null); setPin(''); setSetupPin(''); setConfirmSetupPin(''); setTemporaryPin(''); setSetupRequired(false); setChangedButNotEntered(false); setPinStatus('idle'); }
   function selectIdentity(identity: ProfileIdentityChoice) {
     if (identity.kind === 'admin') {
-      access.enterAdmin(identity);
-      navigate('/owner/overview');
+      // The Admin session may have been left open for reception, so the card always asks for the password.
+      setAdminFormOpen(true);
       return;
     }
     if (identity.kind === 'unlinked') return;
@@ -90,12 +99,8 @@ export function StaffProfileSelection() {
     event.preventDefault();
     if (inFlight.current || !username.trim() || !password) return;
     inFlight.current = true; setSubmitting(true);
-    console.log('[StaffProfileSelection] Iniciando autenticación Admin para:', username.trim());
     try {
       await admin.signIn(username, password, 'computer');
-      console.log('[StaffProfileSelection] admin.signIn completado con status:', admin.status);
-    } catch (err) {
-      console.error('[StaffProfileSelection] Error en submitAdmin:', err);
     } finally {
       setSubmitting(false);
       inFlight.current = false;
@@ -172,11 +177,14 @@ export function StaffProfileSelection() {
   }
 
   const employeeIdentities = access.identities.filter(identity => identity.kind === 'employee');
-  const showAdminSignIn = !access.loading && admin.status !== 'restoring' && admin.status !== 'authenticated' && admin.status !== 'pendingapproval' && employeeIdentities.length === 0;
+  const station = access.device?.kind === 'station' ? access.device : null;
+  const canChooseProfile = employeeIdentities.length > 0 || admin.status === 'authenticated';
+  const showAdminSignIn = !access.principal && !access.loading && admin.status !== 'restoring' && admin.status !== 'pendingapproval' && (adminFormOpen || !canChooseProfile);
   const unlinkedIdentities = admin.status === 'authenticated' ? access.identities.filter(identity => identity.kind === 'unlinked') : [];
   const cards = [...(adminIdentity ? [adminIdentity] : []), ...employeeIdentities, ...unlinkedIdentities];
   const currentName = access.principal?.identity.display_name;
-  const pairingFlowVisible = showPairing && !access.canUnlinkPairedDevice;
+  const canPair = !station && !access.canUnlinkPairedDevice;
+  const pairingFlowVisible = showPairing && canPair;
 
   return <ProfileEntryLayout>
     <>
@@ -184,9 +192,9 @@ export function StaffProfileSelection() {
         <div className="staff-selection-heading">
           <div className="staff-selection-title-row">
             <h1>{access.principal ? 'Perfil activo' : showAdminSignIn ? 'Inicia sesión' : 'Elige tu perfil'}</h1>
-            {!access.principal && !pairingFlowVisible && !access.canUnlinkPairedDevice && <Button variant="secondary" className="staff-pair-icon-btn" aria-label="Vincular dispositivo con código" title="Vincular teléfono" onClick={() => { setShowPairing(true); setPairingCode(''); setPairStatus('idle'); }}><PhoneIcon /></Button>}
+            {!access.principal && !pairingFlowVisible && canPair && <Button variant="secondary" className="staff-pair-icon-btn" aria-label="Vincular dispositivo con código" title="Vincular teléfono" onClick={() => { setShowPairing(true); setPairingCode(''); setPairStatus('idle'); }}><PhoneIcon /></Button>}
           </div>
-          <p className="muted">{access.principal ? `Sesión activa para ${currentName}.` : showAdminSignIn ? 'Accede con tu cuenta de administrador para continuar.' : 'Selecciona tu cuenta de personal para comenzar el turno u operaciones'}</p>
+          <p className="muted">{access.principal ? `Sesión activa para ${currentName}.` : showAdminSignIn ? 'Accede con tu cuenta de administrador para continuar.' : station ? `Recepción de ${station.branchName}. Toca tu nombre e ingresa tu PIN.` : 'Selecciona tu cuenta de personal para comenzar el turno u operaciones'}</p>
           {access.error && <p className="staff-pin-error" role="alert">{access.error}</p>}
           {admin.status === 'restoring' || access.loading ? <p role="status">Verificando acceso…</p> : null}
           {admin.status === 'pendingapproval' && admin.approval?.method === 'totp' && <form className="staff-access-panel" onSubmit={event => void submitTotpApproval(event)} aria-label="Verificación con Google Authenticator">
@@ -201,12 +209,15 @@ export function StaffProfileSelection() {
             <Button variant="secondary" type="button" disabled={submitting} onClick={() => { setTotpCode(''); setTotpError(''); admin.cancelPendingApproval(); }}>Cancelar</Button>
           </form>}
           {admin.status === 'pendingapproval' && admin.approval?.method !== 'totp' && <section className="staff-access-panel" aria-label="Aprobación de dispositivo"><p role="status">Aprobando acceso de dispositivo en servidor…</p><Button variant="primary" disabled={submitting} onClick={() => void admin.pollApproval()}>Verificar aprobación</Button></section>}
-          {admin.status === 'error' && admin.error && <p className="staff-pin-error" role="alert">Error de autenticación: {admin.error.message}</p>}
-          {showAdminSignIn && !access.principal && admin.status !== 'pendingapproval' && <form className="staff-access-panel" onSubmit={event => void submitAdmin(event)} aria-label="Admin sign in">
+          {showAdminSignIn && admin.error && <p className="staff-pin-error" role="alert">{signInErrorMessage(admin.error)}</p>}
+          {showAdminSignIn && <form className="staff-access-panel" onSubmit={event => void submitAdmin(event)} aria-label="Acceso de administrador">
             <label className="staff-access-field"><span>Usuario Admin</span><input autoComplete="username" name="login_identifier" value={username} onChange={event => setUsername(event.target.value)} disabled={submitting} /></label>
             <label className="staff-access-field"><span>Contraseña</span><input type="password" autoComplete="current-password" name="password" value={password} onChange={event => setPassword(event.target.value)} disabled={submitting} /></label>
             <Button variant="primary" type="submit" disabled={submitting || !username.trim() || !password}>{submitting ? 'Ingresando…' : 'Iniciar sesión Admin'}</Button>
             <a href="/admin/recovery">¿Olvidaste tu contraseña?</a>
+            {canChooseProfile
+              ? <Button variant="secondary" type="button" disabled={submitting} onClick={() => { setAdminFormOpen(false); setPassword(''); }}>Volver a los perfiles</Button>
+              : canPair && <p className="muted">¿Eres parte del personal? Pide a tu administrador un código para este teléfono y toca el icono de arriba.</p>}
           </form>}
           {!access.principal && !pairingFlowVisible && access.canUnlinkPairedDevice && <div className="staff-login-link-container">
             <Button variant="secondary" className="staff-login-link" disabled={submitting || access.loading} onClick={() => {
@@ -236,7 +247,8 @@ export function StaffProfileSelection() {
               <div className={`staff-avatar ${identity.kind === 'admin' ? 'staff-avatar-admin' : 'staff-avatar-recep'}`} aria-hidden="true">{initials(identity.display_name)}</div><strong className="staff-name">{identity.display_name}</strong>{identity.kind === 'admin' && <span>Admin</span>}{identity.kind === 'unlinked' && <span>Pendiente de vincular cuenta · {identity.branch_profiles[0]?.branch_name}</span>}
             </Button>)}
           </div></section>}
-          {admin.status === 'authenticated' && <Button variant="secondary" disabled={submitting} onClick={() => void signOut()}>Cerrar sesión</Button>}
+          {admin.status === 'authenticated' && !showAdminSignIn && <Button variant="secondary" disabled={submitting} onClick={() => void signOut()}>Cerrar sesión</Button>}
+          {station && !showAdminSignIn && !access.loading && <Button variant="secondary" className="staff-login-link" onClick={() => setAdminFormOpen(true)}>Entrar como Admin</Button>}
           {!showAdminSignIn && !cards.length && !access.loading && <p className="muted">No hay perfiles disponibles para esta sesión.</p>}
         </>}
       </main>

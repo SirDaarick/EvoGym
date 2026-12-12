@@ -23,7 +23,7 @@ describe('profile access API', () => {
     const request = vi.fn().mockResolvedValue(json(200, { identities: [row], current_identity_id: uuid }));
     await expect(getAdminProfileChoices(request)).resolves.toMatchObject({ identities: [{ id: uuid }], currentIdentityId: uuid });
     const fetchImpl = vi.fn().mockResolvedValue(json(200, { identities: [row] }));
-    await expect(getPairedProfileChoices({ apiOrigin: 'https://api.example.test', fetchImpl })).resolves.toMatchObject([{ id: uuid }]);
+    await expect(getPairedProfileChoices({ apiOrigin: 'https://api.example.test', fetchImpl })).resolves.toMatchObject({ identities: [{ id: uuid }], device: { kind: 'phone' } });
     expect(fetchImpl).toHaveBeenCalledWith(expect.stringContaining('/auth/profile-access/context'), expect.objectContaining({ credentials: 'include' }));
   });
 

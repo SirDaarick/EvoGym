@@ -6,6 +6,7 @@ import {
   type AdminPendingApproval,
   type AdminSessionCategory,
 } from '../../api/adminAuthApi';
+import { adminEntry } from './adminEntry';
 
 export type AdminAuthStatus = 'restoring' | 'unauthenticated' | 'pendingapproval' | 'authenticated' | 'error';
 
@@ -51,6 +52,7 @@ export function AdminSessionProvider({ client, children }: AdminSessionProviderP
       setApproval(null);
       setError(null);
       setExpiresAt(session?.expiresAt ?? null);
+      if (!session) adminEntry.clear();
       setStatus(session ? 'authenticated' : 'unauthenticated');
     }).catch((reason: unknown) => {
       if (!active || generation.current !== current) return;
@@ -93,6 +95,7 @@ export function AdminSessionProvider({ client, children }: AdminSessionProviderP
 
   const signIn = useCallback(async (loginIdentifier: string, password: string, category?: AdminSessionCategory) => {
     const current = ++generation.current;
+    const hadSession = status === 'authenticated';
     clearTimer();
     setStatus('restoring');
     setApproval(null);
@@ -105,17 +108,21 @@ export function AdminSessionProvider({ client, children }: AdminSessionProviderP
         setApproval(result);
         setStatus('pendingapproval');
       } else {
+        adminEntry.mark();
         setApproval(null);
         setExpiresAt(result.expiresAt);
         setStatus('authenticated');
       }
     } catch (reason) {
       if (generation.current !== current) return;
-      console.error('[AdminSessionProvider] signIn failed:', reason);
+      // A mistyped password must not drop the Admin session that reception was already relying on.
+      const restored = hadSession ? await client.restore().catch(() => null) : null;
+      if (generation.current !== current) return;
       setError(reason instanceof Error ? reason : new Error('Authentication failed.'));
-      setStatus('error');
+      setExpiresAt(restored?.expiresAt ?? null);
+      setStatus(restored ? 'authenticated' : 'error');
     }
-  }, [client, clearTimer]);
+  }, [client, clearTimer, status]);
 
   const pollApproval = useCallback(async () => {
     if (!approval) return;
@@ -126,6 +133,7 @@ export function AdminSessionProvider({ client, children }: AdminSessionProviderP
       if (result.kind === 'pending') {
         setStatus('pendingapproval');
       } else {
+        adminEntry.mark();
         setApproval(null);
         setError(null);
         setExpiresAt(result.expiresAt);
@@ -133,7 +141,6 @@ export function AdminSessionProvider({ client, children }: AdminSessionProviderP
       }
     } catch (reason) {
       if (generation.current !== current) return;
-      console.error('[AdminSessionProvider] pollApproval failed:', reason);
       setError(reason instanceof Error ? reason : new Error('Approval status could not be checked.'));
       setStatus('error');
     }
@@ -146,6 +153,7 @@ export function AdminSessionProvider({ client, children }: AdminSessionProviderP
     try {
       const result = await client.verifyTotpApproval(approval.approvalId, approval.pollToken, code);
       if (generation.current !== current) return;
+      adminEntry.mark();
       setApproval(null);
       setError(null);
       setExpiresAt(result.expiresAt);
@@ -161,6 +169,7 @@ export function AdminSessionProvider({ client, children }: AdminSessionProviderP
 
   const clearLocalSession = useCallback(() => {
     generation.current += 1;
+    adminEntry.clear();
     clearTimer();
     client.clear();
     setApproval(null);
@@ -171,6 +180,7 @@ export function AdminSessionProvider({ client, children }: AdminSessionProviderP
 
   const logout = useCallback(async () => {
     const current = ++generation.current;
+    adminEntry.clear();
     clearTimer();
     client.clear();
     setApproval(null);

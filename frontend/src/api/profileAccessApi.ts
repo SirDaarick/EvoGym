@@ -15,6 +15,14 @@ export interface ProfileIdentityChoice {
   branch_profiles: ProfileBranchChoice[];
 }
 
+/** What an Admin authorized this browser to be. `null` means it was never authorized. */
+export type AuthorizedDevice = { kind: 'phone' } | { kind: 'station'; branchId: string; branchName: string };
+
+export interface PairedProfileChoices {
+  identities: ProfileIdentityChoice[];
+  device: AuthorizedDevice | null;
+}
+
 export interface AdminProfileChoices {
   identities: ProfileIdentityChoice[];
   currentIdentityId: string;
@@ -40,10 +48,10 @@ export type ProfileEntryOutcome = ProfileEntrySession | ProfilePinSetupRequired;
 
 export class ProfileAccessApiError extends Error {
   constructor(readonly status?: number) {
-    super(status === 401 ? 'Authentication failed or the session expired.'
-      : status === 403 ? 'This request is not allowed from this application origin.'
-        : status === 429 ? 'Too many attempts. Try again later.'
-          : 'Profile access could not be completed. Check your connection and try again.');
+    super(status === 401 ? 'No se pudo verificar el acceso o la sesión venció.'
+      : status === 403 ? 'Esta acción no está permitida en este dispositivo.'
+        : status === 429 ? 'Demasiados intentos. Espera unos minutos.'
+          : 'No se pudo completar el acceso. Revisa tu conexión e intenta de nuevo.');
     this.name = 'ProfileAccessApiError';
   }
 }
@@ -118,7 +126,13 @@ export async function pairWithCode(code: string, options: Options = {}): Promise
   if (!isRecord(body) || body.status !== 'paired') throw new ProfileAccessApiError();
 }
 
-export async function getPairedProfileChoices(options: Options = {}): Promise<ProfileIdentityChoice[]> {
+function parseDevice(value: unknown): AuthorizedDevice {
+  if (!isRecord(value) || value.kind !== 'station') return { kind: 'phone' };
+  if (typeof value.branch_id !== 'string' || !UUID.test(value.branch_id) || typeof value.branch_name !== 'string') throw new ProfileAccessApiError();
+  return { kind: 'station', branchId: value.branch_id, branchName: value.branch_name };
+}
+
+export async function getPairedProfileChoices(options: Options = {}): Promise<PairedProfileChoices> {
   const origin = configuredOrigin(options.apiOrigin);
   let response: Response;
   try {
@@ -126,8 +140,21 @@ export async function getPairedProfileChoices(options: Options = {}): Promise<Pr
       credentials: 'include', cache: 'no-store', headers: { Accept: 'application/json' },
     });
   } catch { throw new ProfileAccessApiError(); }
-  if (response.status === 401) return [];
-  return parseIdentities(await readJson(response));
+  if (response.status === 401) return { identities: [], device: null };
+  const body = await readJson(response);
+  return { identities: parseIdentities(body), device: parseDevice(isRecord(body) ? body.device : undefined) };
+}
+
+/** Turns this computer into the reception of one branch. The server ends the Admin session that asked for it. */
+export async function authorizeReceptionStation(request: AdminRequest, branchId: string): Promise<void> {
+  if (!UUID.test(branchId)) throw new ProfileAccessApiError();
+  let response: Response;
+  try {
+    response = await request(`${PROFILE_BASE}/station`, {
+      method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ branch_id: branchId }),
+    });
+  } catch { throw new ProfileAccessApiError(); }
+  if (response.status !== 201) throw new ProfileAccessApiError(response.status);
 }
 
 export async function getAdminProfileChoices(request: AdminRequest): Promise<AdminProfileChoices> {

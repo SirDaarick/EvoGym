@@ -3,6 +3,7 @@ import { listCashRegisters, SHIFT_CHANGED_EVENT, type ApiRequest, type CashRegis
 import { Link, Navigate, useLocation, useNavigate } from 'react-router';
 import { useProductAccess } from '../features/auth/ProductAccessProvider';
 import { useAdminSession } from '../features/auth/AdminSessionProvider';
+import { ReceptionLock } from '../features/auth/ReceptionLock';
 import { MemberSearch } from '../features/members/MemberSearch';
 import { ApiMembers, ApiMemberDetail, ApiNewMember } from './ApiMembers';
 import { ApiStaffAttendance } from './ApiStaffAttendance';
@@ -11,6 +12,7 @@ import { Shifts } from '../features/shifts/Shifts';
 import { Inventory } from '../features/inventory/Inventory';
 import { OwnerManagementPage } from '../features/auth/OwnerManagementPage';
 import { ApiStaffManagement } from '../features/owner/StaffManagement';
+import { ReceptionStations } from '../features/owner/staff/ReceptionStations';
 import { PlanCatalog } from '../features/owner/PlanCatalog';
 import { ExpenseReport } from '../features/owner/ExpenseReport';
 import { AlertCenter } from '../features/owner/AlertCenter';
@@ -108,13 +110,14 @@ export function ApiProductApp() {
 
   async function signOut() {
     try {
-      await access.leaveProfile();
+      await (isAdmin ? access.exit() : access.leaveProfile());
     } finally {
       navigate('/profiles');
     }
   }
   async function switchProfile() {
-    await access.leaveProfile();
+    // Where reception has its own authorization, nothing depends on the Admin session staying open.
+    await (isAdmin && access.device ? access.exit() : access.leaveProfile());
     navigate('/profiles');
   }
   async function unlinkDevice() {
@@ -155,7 +158,7 @@ export function ApiProductApp() {
   } else if (pathname === '/owner/expenses' && isAdmin && admin.status === 'authenticated') {
     content = <ExpenseReport apiRequest={apiRequest} />;
   } else if (pathname === '/owner/staff' && canManageEmployees && admin.status === 'authenticated') {
-    content = <ApiStaffManagement />;
+    content = <><ApiStaffManagement /><ReceptionStations /></>;
   } else if (pathname === '/owner/permissions' && isOwner && admin.status === 'authenticated') {
     content = <OwnerManagementPage request={admin.request} />;
   } else if ((pathname === '/owner/members' || pathname === '/reception/members') && (isAdmin || principal.kind === 'employee')) {
@@ -197,6 +200,6 @@ export function ApiProductApp() {
       {access.error && <span role="alert">{access.error}</span>}
     </> : undefined}
     sidebarBottomItems={appSidebarItems}
-    afterMain={<GimiChatWidget role={role} request={apiRequest} />}
+    afterMain={<><GimiChatWidget role={role} request={apiRequest} /><ReceptionLock onLeave={switchProfile} /></>}
   >{content}</ApplicationShell></AdminBranchProvider>;
 }

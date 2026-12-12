@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router';
 import { QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { AdminAuthClient } from '../../api/adminAuthApi';
@@ -29,7 +29,6 @@ function ExitProbe() {
     <output aria-label="Available identities">{access.identities.map(identity => identity.id).join(',')}</output>
     <output aria-label="Admin session status">{admin.status}</output>
     <button type="button" onClick={() => { void admin.signIn('admin@example.test', 'synthetic-only', 'computer'); }}>Sign in Admin</button>
-    <button type="button" onClick={() => access.enterAdmin(adminIdentity)}>Enter Admin</button>
     <button type="button" onClick={() => { void access.reload(); }}>Reload choices</button>
     <button type="button" onClick={() => { void access.exit().catch(() => undefined); }}>Exit one</button>
     <button type="button" onClick={() => { void access.exit().catch(() => undefined); }}>Exit two</button>
@@ -37,6 +36,8 @@ function ExitProbe() {
 }
 
 describe('live product profile access', () => {
+  beforeEach(() => window.sessionStorage.clear());
+
   it('does not expose unlink when pairing succeeds but paired context is unauthorized', async () => {
     const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
       const path = new URL(String(input)).pathname;
@@ -109,7 +110,7 @@ describe('live product profile access', () => {
     await waitFor(() => expect(screen.getByLabelText('Current principal').textContent).toBe('employee'));
     expect(screen.getByLabelText('Session purpose').textContent).toBe('phone');
     await act(async () => { await unlink().catch(() => undefined); });
-    expect((await screen.findByRole('alert')).textContent).toMatch(/server did not confirm revocation/i);
+    expect((await screen.findByRole('alert')).textContent).toMatch(/el servidor no lo confirmó/i);
     expect(screen.getByLabelText('Current principal').textContent).toBe('employee');
     await act(async () => { await unlink(); });
     await waitFor(() => expect(screen.getByLabelText('Current principal').textContent).toBe('none'));
@@ -183,7 +184,7 @@ describe('live product profile access', () => {
     await waitFor(() => expect(fetchImpl.mock.calls.some(call => String(call[0]).endsWith('/profile-access/sessions/logout'))).toBe(true));
     const cleanup = fetchImpl.mock.calls.find(call => String(call[0]).endsWith('/profile-access/sessions/logout'));
     expect(cleanup?.[1]?.headers).toMatchObject({ Authorization: `Bearer ${'s'.repeat(43)}` });
-    expect(await screen.findByRole('alert')).toHaveTextContent(/late employee session could not be revoked/i);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/No se pudo cerrar la sesión anterior/i);
     fireEvent.click(screen.getByRole('button', { name: 'Retry cleanup' }));
     await waitFor(() => expect(cleanupCount).toBe(2));
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
@@ -216,7 +217,7 @@ describe('live product profile access', () => {
       if (path === '/api/v1/auth/refresh') return response(401);
       if (path === '/api/v1/auth/sessions') return response(201, { access_token: 'x'.repeat(43), token_type: 'bearer', expires_at: new Date(Date.now() + 3600000).toISOString() });
       if (path === '/api/v1/admin/profile-access/choices') return response(200, { current_identity_id: adminId, identities: [adminIdentity] });
-      if (path === '/api/v1/auth/profile-access/context') return response(200, { identities: [] });
+      if (path === '/api/v1/auth/profile-access/context') return response(401);
       if (path === '/api/v1/auth/profile-access/logout') return response(503);
       if (path === '/api/v1/auth/logout') return response(204);
       throw new Error(`Unexpected request: ${path}`);
@@ -225,7 +226,6 @@ describe('live product profile access', () => {
     render(<MemoryRouter><ProductAccessProvider client={client} apiOrigin="https://api.example.test" fetchImpl={fetchImpl as typeof fetch}><ExitProbe /></ProductAccessProvider></MemoryRouter>);
     fireEvent.click(screen.getByRole('button', { name: 'Sign in Admin' }));
     await waitFor(() => expect(screen.getByLabelText('Available identities')).toHaveTextContent(adminId));
-    fireEvent.click(screen.getByRole('button', { name: 'Enter Admin' }));
     await waitFor(() => expect(screen.getByLabelText('Admin session status')).toHaveTextContent('authenticated'));
     fireEvent.click(screen.getByRole('button', { name: 'Exit one' }));
     await waitFor(() => expect(screen.getByLabelText('Admin session status')).toHaveTextContent('unauthenticated'));
@@ -246,7 +246,7 @@ describe('live product profile access', () => {
       if (path === '/api/v1/auth/refresh') return response(401);
       if (path === '/api/v1/auth/sessions') return response(201, { access_token: 'x'.repeat(43), token_type: 'bearer', expires_at: new Date(Date.now() + 3600000).toISOString() });
       if (path === '/api/v1/admin/profile-access/choices') return response(200, { current_identity_id: adminId, identities: [adminIdentity] });
-      if (path === '/api/v1/auth/profile-access/context') return response(200, { identities: [] });
+      if (path === '/api/v1/auth/profile-access/context') return response(401);
       if (path === '/api/v1/auth/profile-access/logout') return response(204);
       if (path === '/api/v1/auth/logout') return response(204);
       throw new Error(`Unexpected request: ${path}`);
@@ -256,9 +256,6 @@ describe('live product profile access', () => {
     render(<MemoryRouter><ProductAccessProvider client={client} queryClient={queryClient} apiOrigin="https://api.example.test" fetchImpl={fetchImpl as typeof fetch}><ExitProbe /></ProductAccessProvider></MemoryRouter>);
     fireEvent.click(screen.getByRole('button', { name: 'Sign in Admin' }));
     await waitFor(() => expect(screen.getByLabelText('Available identities')).toHaveTextContent(adminId));
-    queryClient.setQueryData(['stale-before-enter'], 1);
-    fireEvent.click(screen.getByRole('button', { name: 'Enter Admin' }));
-    await waitFor(() => expect(queryClient.getQueryData(['stale-before-enter'])).toBeUndefined());
     queryClient.setQueryData(['stale-before-exit'], 2);
     fireEvent.click(screen.getByRole('button', { name: 'Exit one' }));
     await waitFor(() => expect(queryClient.getQueryData(['stale-before-exit'])).toBeUndefined());
@@ -270,7 +267,7 @@ describe('live product profile access', () => {
       if (path === '/api/v1/auth/refresh') return response(401);
       if (path === '/api/v1/auth/sessions') return response(201, { access_token: 'x'.repeat(43), token_type: 'bearer', expires_at: new Date(Date.now() + 3600000).toISOString() });
       if (path === '/api/v1/admin/profile-access/choices') return response(200, { current_identity_id: adminId, identities: [adminIdentity] });
-      if (path === '/api/v1/auth/profile-access/context') return response(200, { identities: [] });
+      if (path === '/api/v1/auth/profile-access/context') return response(401);
       throw new Error(`Unexpected request: ${path}`);
     });
     const queryClient = createTestQueryClient();
@@ -281,7 +278,6 @@ describe('live product profile access', () => {
     function Parent() {
       const access = useProductAccess();
       return <>
-        <button type="button" onClick={() => access.enterAdmin(adminIdentity)}>Enter Admin</button>
         {access.principal && <Child />}
       </>;
     }
@@ -292,10 +288,6 @@ describe('live product profile access', () => {
     const client = new AdminAuthClient({ apiOrigin: 'https://api.example.test', fetchImpl });
     render(<QueryClientProvider client={queryClient}><MemoryRouter><ProductAccessProvider client={client} queryClient={queryClient} apiOrigin="https://api.example.test" fetchImpl={fetchImpl as typeof fetch}><SignIn /><Parent /></ProductAccessProvider></MemoryRouter></QueryClientProvider>);
     fireEvent.click(screen.getByRole('button', { name: 'Sign in Admin' }));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Enter Admin' })).toBeInTheDocument());
-    await waitFor(() => expect(fetchImpl.mock.calls.some(call => String(call[0]).endsWith('/admin/profile-access/choices'))).toBe(true));
-    await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
-    fireEvent.click(screen.getByRole('button', { name: 'Enter Admin' }));
     await waitFor(() => expect(screen.getByLabelText('Child query')).toHaveTextContent('success:loaded'));
   });
 
@@ -339,20 +331,19 @@ describe('live product profile access', () => {
       if (path === '/api/v1/auth/sessions') return response(201, { access_token: 'x'.repeat(43), token_type: 'bearer', expires_at: new Date(Date.now() + 3600000).toISOString() });
       if (path === '/api/v1/admin/profile-access/choices') return response(200, { current_identity_id: adminId, identities: [adminIdentity] });
       if (path === '/api/v1/auth/logout') return response(503);
-      if (path === '/api/v1/auth/profile-access/context') return response(200, { identities: [] });
+      if (path === '/api/v1/auth/profile-access/context') return response(401);
       throw new Error(`Unexpected request: ${path}`);
     });
     const client = new AdminAuthClient({ apiOrigin: 'https://api.example.test', fetchImpl });
     render(<MemoryRouter><ProductAccessProvider client={client} apiOrigin="https://api.example.test" fetchImpl={fetchImpl as typeof fetch}><ExitProbe /></ProductAccessProvider></MemoryRouter>);
     fireEvent.click(screen.getByRole('button', { name: 'Sign in Admin' }));
     await waitFor(() => expect(screen.getByLabelText('Available identities')).toHaveTextContent(adminId));
-    fireEvent.click(screen.getByRole('button', { name: 'Enter Admin' }));
     await waitFor(() => expect(screen.getByLabelText('Admin session status')).toHaveTextContent('authenticated'));
     fireEvent.click(screen.getByRole('button', { name: 'Exit one' }));
     await waitFor(() => expect(screen.getByLabelText('Admin session status')).toHaveTextContent('error'));
     expect(fetchImpl.mock.calls.some(call => String(call[0]).endsWith('/auth/profile-access/logout'))).toBe(false);
     expect(screen.getByLabelText('Available identities')).toBeEmptyDOMElement();
-    expect(screen.getByRole('alert')).toHaveTextContent(/revocation.*confirmed/i);
+    expect(screen.getByRole('alert')).toHaveTextContent(/No se pudo confirmar el cierre/i);
     expect(fetchImpl.mock.calls.filter(call => String(call[0]).endsWith('/admin/profile-access/choices'))).toHaveLength(1);
   });
 
@@ -370,7 +361,7 @@ describe('live product profile access', () => {
         choicesRequestCount += 1;
         return choicesRequestCount === 2 ? staleChoices : response(200, { current_identity_id: adminId, identities: [adminIdentity] });
       }
-      if (path === '/api/v1/auth/profile-access/context') return response(200, { identities: [] });
+      if (path === '/api/v1/auth/profile-access/context') return response(401);
       if (path === '/api/v1/auth/logout') return logoutResult;
       throw new Error(`Unexpected request: ${path}`);
     });
@@ -378,7 +369,6 @@ describe('live product profile access', () => {
     render(<MemoryRouter><ProductAccessProvider client={client} apiOrigin="https://api.example.test" fetchImpl={fetchImpl as typeof fetch}><ExitProbe /></ProductAccessProvider></MemoryRouter>);
     fireEvent.click(screen.getByRole('button', { name: 'Sign in Admin' }));
     await waitFor(() => expect(screen.getByLabelText('Available identities')).toHaveTextContent(adminId));
-    fireEvent.click(screen.getByRole('button', { name: 'Enter Admin' }));
     await waitFor(() => expect(screen.getByLabelText('Admin session status')).toHaveTextContent('authenticated'));
     fireEvent.click(screen.getByRole('button', { name: 'Reload choices' }));
     await waitFor(() => expect(choicesRequestCount).toBe(2));
@@ -390,6 +380,114 @@ describe('live product profile access', () => {
     resolveChoices(response(200, { current_identity_id: adminId, identities: [adminIdentity] }));
     await waitFor(() => expect(screen.getByLabelText('Available identities')).toBeEmptyDOMElement());
     expect(fetchImpl.mock.calls.filter(call => String(call[0]).endsWith('/auth/logout'))).toHaveLength(1);
-    expect(fetchImpl.mock.calls.filter(call => String(call[0]).endsWith('/profile-access/context'))).toHaveLength(1);
+  });
+
+  const session = () => ({ access_token: 'x'.repeat(43), token_type: 'bearer', expires_at: new Date(Date.now() + 3600000).toISOString() });
+  const station = { kind: 'station', branch_id: branchId, branch_name: 'Centro' };
+  function AccessProbe() {
+    const access = useProductAccess();
+    const admin = useAdminSession();
+    return <>
+      <output aria-label="Principal">{access.principal?.kind ?? 'none'}</output>
+      <output aria-label="Device">{access.device?.kind ?? 'none'}</output>
+      <output aria-label="People">{access.identities.map(identity => identity.display_name).join(',')}</output>
+      <output aria-label="Can unlink">{String(access.canUnlinkPairedDevice)}</output>
+      <button type="button" onClick={() => { void admin.signIn('admin@example.test', 'synthetic-only', 'computer'); }}>Sign in Admin</button>
+      <button type="button" onClick={() => { void access.leaveProfile(); }}>Change profile</button>
+      <button type="button" onClick={() => { void access.authorizeStation(branchId); }}>Authorize computer</button>
+    </>;
+  }
+  function renderProbe(fetchImpl: ReturnType<typeof vi.fn>) {
+    const client = new AdminAuthClient({ apiOrigin: 'https://api.example.test', fetchImpl: fetchImpl as typeof fetch });
+    return render(<MemoryRouter><ProductAccessProvider client={client} apiOrigin="https://api.example.test" fetchImpl={fetchImpl as typeof fetch}><AccessProbe /></ProductAccessProvider></MemoryRouter>);
+  }
+
+  it('enters as Admin after typing the password, but not from a session restored without it', async () => {
+    let hasCookie = false;
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      const path = new URL(String(input)).pathname;
+      if (path === '/api/v1/auth/refresh') return hasCookie ? response(200, session()) : response(401);
+      if (path === '/api/v1/auth/sessions') { hasCookie = true; return response(201, session()); }
+      if (path === '/api/v1/admin/profile-access/choices') return response(200, { current_identity_id: adminId, identities: [adminIdentity, ...identities] });
+      if (path === '/api/v1/auth/profile-access/context') return response(401);
+      throw new Error(`Unexpected request: ${path}`);
+    });
+    const first = renderProbe(fetchImpl);
+    await waitFor(() => expect(fetchImpl.mock.calls.some(call => String(call[0]).endsWith('/profile-access/context'))).toBe(true));
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in Admin' }));
+    await waitFor(() => expect(screen.getByLabelText('Principal')).toHaveTextContent('admin'));
+
+    // Reloading the same tab keeps the Admin in.
+    first.unmount();
+    const reloaded = renderProbe(fetchImpl);
+    await waitFor(() => expect(screen.getByLabelText('Principal')).toHaveTextContent('admin'));
+
+    // Leaving the profile gives the screen back to reception: the Admin area needs the password again.
+    fireEvent.click(screen.getByRole('button', { name: 'Change profile' }));
+    await waitFor(() => expect(screen.getByLabelText('People')).toHaveTextContent('Admin Evo,Ana Perez'));
+    expect(screen.getByLabelText('Principal')).toHaveTextContent('none');
+    reloaded.unmount();
+    renderProbe(fetchImpl);
+    await waitFor(() => expect(screen.getByLabelText('People')).toHaveTextContent('Admin Evo,Ana Perez'));
+    expect(screen.getByLabelText('Principal')).toHaveTextContent('none');
+  });
+
+  it('lists the branch people of an authorized computer and ends an Admin session left open on it', async () => {
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      const path = new URL(String(input)).pathname;
+      if (path === '/api/v1/auth/refresh') return response(200, session());
+      if (path === '/api/v1/auth/logout') return response(204);
+      if (path === '/api/v1/auth/profile-access/context') return response(200, { identities, device: station });
+      throw new Error(`Unexpected request: ${path}`);
+    });
+    renderProbe(fetchImpl);
+    await waitFor(() => expect(screen.getByLabelText('People')).toHaveTextContent('Ana Perez'));
+    expect(screen.getByLabelText('Device')).toHaveTextContent('station');
+    expect(screen.getByLabelText('Can unlink')).toHaveTextContent('false');
+    expect(fetchImpl.mock.calls.some(call => String(call[0]).endsWith('/auth/logout'))).toBe(true);
+    expect(fetchImpl.mock.calls.some(call => String(call[0]).endsWith('/admin/profile-access/choices'))).toBe(false);
+  });
+
+  it('turns this computer into reception and leaves the Admin area', async () => {
+    let authorized = false;
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = new URL(String(input)).pathname;
+      if (path === '/api/v1/auth/refresh') return response(401);
+      if (path === '/api/v1/auth/sessions') return response(201, session());
+      if (path === '/api/v1/auth/logout') return response(204);
+      if (path === '/api/v1/admin/profile-access/choices') return response(200, { current_identity_id: adminId, identities: [adminIdentity] });
+      if (path === '/api/v1/auth/profile-access/context') return authorized ? response(200, { identities, device: station }) : response(401);
+      if (path === '/api/v1/auth/profile-access/station') {
+        expect(init).toMatchObject({ method: 'POST', credentials: 'include', body: JSON.stringify({ branch_id: branchId }) });
+        authorized = true;
+        return response(201, { status: 'authorized', branch_id: branchId });
+      }
+      throw new Error(`Unexpected request: ${path}`);
+    });
+    renderProbe(fetchImpl);
+    await waitFor(() => expect(fetchImpl.mock.calls.some(call => String(call[0]).endsWith('/profile-access/context'))).toBe(true));
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in Admin' }));
+    await waitFor(() => expect(screen.getByLabelText('Principal')).toHaveTextContent('admin'));
+    fireEvent.click(screen.getByRole('button', { name: 'Authorize computer' }));
+    await waitFor(() => expect(screen.getByLabelText('Device')).toHaveTextContent('station'));
+    expect(screen.getByLabelText('Principal')).toHaveTextContent('none');
+    expect(screen.getByLabelText('People')).toHaveTextContent('Ana Perez');
+  });
+
+  it('keeps the open reception session when someone mistypes the Admin password', async () => {
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      const path = new URL(String(input)).pathname;
+      if (path === '/api/v1/auth/refresh') return response(200, session());
+      if (path === '/api/v1/auth/sessions') return response(401);
+      if (path === '/api/v1/admin/profile-access/choices') return response(200, { current_identity_id: adminId, identities: [adminIdentity, ...identities] });
+      if (path === '/api/v1/auth/profile-access/context') return response(401);
+      throw new Error(`Unexpected request: ${path}`);
+    });
+    renderProbe(fetchImpl);
+    await waitFor(() => expect(screen.getByLabelText('People')).toHaveTextContent('Ana Perez'));
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in Admin' }));
+    await waitFor(() => expect(fetchImpl.mock.calls.filter(call => String(call[0]).endsWith('/admin/profile-access/choices'))).toHaveLength(2));
+    expect(screen.getByLabelText('People')).toHaveTextContent('Ana Perez');
+    expect(screen.getByLabelText('Principal')).toHaveTextContent('none');
   });
 });

@@ -229,6 +229,7 @@ describe('ProductRoutes mode boundary', () => {
       if (path === '/api/v1/admin/staff-accounts/branches') return new Response(JSON.stringify({ branches: [{ id: branchId, code: 'CTR', name: 'Centro' }] }));
       if (path === `/api/v1/admin/staff-accounts/roster-profiles?branch_id=${branchId}`) return new Response(JSON.stringify({ profiles: [{ id: profileId, full_name: 'Ana Pérez', position: 'Recepción', is_active: true, staff_user_id: accountId }] }));
       if (path === `/api/v1/admin/staff-accounts?branch_id=${branchId}`) return new Response(JSON.stringify({ accounts: [{ id: accountId, login_identifier: 'ana@example.test', is_active: true, link_state: 'linked', linked_profile_id: profileId }] }));
+      if (path.startsWith('/api/v1/admin/staff-accounts/reception-stations')) return Response.json({ stations: [] });
       throw new Error('Device API unavailable');
     });
 

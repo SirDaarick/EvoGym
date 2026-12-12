@@ -10,9 +10,16 @@ const identity = { id, kind: 'employee', display_name: 'Ana Perez', is_owner: fa
   branch_profiles: [{ profile_id: id, branch_id: id, branch_name: 'Centro' }] };
 const adminId = '223e4567-e89b-42d3-a456-426614174000';
 
+async function enterAsAdmin() {
+  fireEvent.click(await screen.findByRole('button', { name: 'Admin Evo · Admin' }));
+  fireEvent.change(screen.getByLabelText('Usuario Admin'), { target: { value: 'admin@example.test' } });
+  fireEvent.change(screen.getByLabelText('Contraseña'), { target: { value: 'synthetic-only' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Iniciar sesión Admin' }));
+}
+
 describe('RootApp product access boundary', () => {
   beforeEach(() => {
-    vi.unstubAllGlobals(); vi.unstubAllEnvs();
+    vi.unstubAllGlobals(); vi.unstubAllEnvs(); sessionStorage.clear();
     vi.stubEnv('VITE_API_BASE_URL', 'https://api.example.test');
     window.history.replaceState({}, '', '/');
   });
@@ -46,6 +53,8 @@ describe('RootApp product access boundary', () => {
     const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
       const path = new URL(String(input)).pathname;
       if (path === '/api/v1/auth/refresh') return response(200, { access_token: 'x'.repeat(43), token_type: 'bearer', expires_at: new Date(Date.now() + 3600000).toISOString() });
+      if (path === '/api/v1/auth/sessions') return response(201, { access_token: 'x'.repeat(43), token_type: 'bearer', expires_at: new Date(Date.now() + 3600000).toISOString() });
+      if (path === '/api/v1/auth/profile-access/context') return response(401);
       if (path === '/api/v1/admin/profile-access/choices') return response(200, { current_identity_id: adminId, identities: [
         { id: adminId, kind: 'admin', display_name: 'Admin Evo', is_owner: false, can_manage_employees: true, branch_profiles: [] }, identity,
       ] });
@@ -53,7 +62,7 @@ describe('RootApp product access boundary', () => {
     });
     vi.stubGlobal('fetch', fetchImpl);
     render(<MemoryRouter><RootApp /></MemoryRouter>);
-    fireEvent.click(await screen.findByRole('button', { name: 'Admin Evo · Admin' }));
+    await enterAsAdmin();
     expect(await screen.findByRole('heading', { name: 'Resumen del negocio' })).toBeInTheDocument();
     expect(screen.getByTestId('application-shell')).toHaveClass('app-shell');
     expect(screen.getAllByLabelText('Navegación principal')[0].querySelector('.sidebar-icon')).toBeTruthy();
@@ -74,18 +83,20 @@ describe('RootApp product access boundary', () => {
       const path = new URL(String(input)).pathname;
       paths.push(path);
       if (path === '/api/v1/auth/refresh') return response(200, { access_token: 'x'.repeat(43), token_type: 'bearer', expires_at: new Date(Date.now() + 3600000).toISOString() });
+      if (path === '/api/v1/auth/sessions') return response(201, { access_token: 'x'.repeat(43), token_type: 'bearer', expires_at: new Date(Date.now() + 3600000).toISOString() });
+      if (path === '/api/v1/auth/profile-access/context') return response(401);
       if (path === '/api/v1/admin/profile-access/choices') return response(200, { current_identity_id: adminId, identities: [adminChoice, identity] });
       throw new Error(`Unexpected request: ${path}`);
     }));
     render(<MemoryRouter><RootApp /></MemoryRouter>);
-    const adminCard = await screen.findByRole('button', { name: 'Admin Evo · Admin' });
+    await screen.findByRole('button', { name: 'Admin Evo · Admin' });
     expect(screen.getByRole('button', { name: 'Ana Perez · Personal' })).toBeInTheDocument();
-    fireEvent.click(adminCard);
+    await enterAsAdmin();
     expect(await screen.findByRole('heading', { name: 'Resumen del negocio' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Cambiar perfil' }));
     expect(await screen.findByRole('button', { name: 'Admin Evo · Admin' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Ana Perez · Personal' })).toBeInTheDocument();
-    await waitFor(() => expect(paths.filter(path => path === '/api/v1/admin/profile-access/choices')).toHaveLength(2));
+    await waitFor(() => expect(paths.filter(path => path === '/api/v1/admin/profile-access/choices')).toHaveLength(3));
     expect(paths.some(path => path.includes('/logout'))).toBe(false);
   });
   it('enters a paired employee only after PIN and provides full application operational access', async () => {

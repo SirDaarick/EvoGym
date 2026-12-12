@@ -1,0 +1,15 @@
+.reception-dialog:has(.reception-lock)::backdrop { background: var(--color-canvas); }
+.reception-lock {
+  display: grid;
+  gap: 1rem;
+  justify-items: center;
+  box-sizing: border-box;
+  width: min(24rem, calc(100vw - 2rem));
+  margin: auto;
+  padding: 2rem 1.5rem;
+  text-align: center;
+  color: var(--color-ink);
+  background: var(--color-surface);
+  border-radius: 1rem;
+}
+.reception-lock h2, .reception-lock p { margin: 0; }
