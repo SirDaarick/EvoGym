@@ -50,6 +50,16 @@ jobs:
         run: python -m pip install -e "api[test]"
       - name: Check dependency consistency
         run: python -m pip check
+      - name: Make pgvector visible to the isolated test schemas
+        run: |
+          python - <<'PY'
+          import os
+          from sqlalchemy import create_engine, text
+          # The suites search only their private schema; pg_catalog is always searched as well.
+          with create_engine(os.environ["EVOGYM_DATABASE_URL"]).begin() as connection:
+              connection.execute(text("SET LOCAL allow_system_table_mods = on"))
+              connection.execute(text("CREATE EXTENSION vector SCHEMA pg_catalog"))
+          PY
       - name: Prepare a fresh PostgreSQL 0003 predecessor for the 0004 upgrade test
         working-directory: api
         run: python -m alembic upgrade 0003_authorization_sessions
