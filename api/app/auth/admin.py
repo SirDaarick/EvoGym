@@ -383,10 +383,10 @@ def verify_admin_login_totp(
         try:
             secret = decrypt_secret(credential.totp_secret_encrypted, signing_secret)
         except ValueError:
-            return None
+            secret = None  # the signing secret changed: backup codes must still let the Admin in
 
         verified = False
-        matched_step = verify_totp_code(
+        matched_step = None if secret is None else verify_totp_code(
             secret, code, now=now, last_used_step=credential.totp_last_used_step,
         )
         if matched_step is not None:

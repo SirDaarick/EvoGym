@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 from urllib.parse import parse_qs, urlsplit
 
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine, event, select
 from sqlalchemy.orm import sessionmaker
 
 from app.auth.totp import (
@@ -11,10 +11,12 @@ from app.auth.totp import (
     decrypt_secret,
     encrypt_secret,
     generate_secret,
+    hash_backup_code,
     totp_code,
     verify_totp_code,
 )
 from app.db.base import Base
+from app.db.models import AdminPasswordCredential, AdminTotpBackupCode
 from app.main import create_app
 from tests.test_admin_auth import FakeRecoveryDelivery, complete_device_login, configured_settings, seed_admin
 
@@ -219,3 +221,20 @@ def test_admin_totp_rate_limit_body_limit_and_lockout(tmp_path):
             "code": next_code,
         })
         assert locked.status_code == 401
+
+
+def test_backup_code_still_works_when_the_stored_secret_cannot_be_decrypted(tmp_path):
+    app, factory, _ = _make_app(tmp_path)
+    with factory.begin() as session:
+        credential = session.scalar(select(AdminPasswordCredential))
+        credential.totp_secret_encrypted = encrypt_secret("JBSWY3DPEHPK3PXP", "a-previous-signing-secret-of-32-bytes-or-more")
+        credential.totp_enabled_at = datetime.now(timezone.utc)
+        session.add(AdminTotpBackupCode(staff_id=credential.staff_id, code_digest=hash_backup_code("ABCD-EFGH"),
+                                        created_at=datetime.now(timezone.utc)))
+    with TestClient(app) as client:
+        pending = client.post("/api/v1/auth/sessions", json={
+            "login_identifier": "owner@example.invalid", "password": "synthetic-admin-password", "category": "computer",
+        }).json()
+        path = f"/api/v1/auth/devices/approval/{pending['approval_id']}/totp"
+        assert client.post(path, json={"poll_token": pending["poll_token"], "code": "000000"}).status_code == 401
+        assert client.post(path, json={"poll_token": pending["poll_token"], "code": "ABCD-EFGH"}).status_code == 200
