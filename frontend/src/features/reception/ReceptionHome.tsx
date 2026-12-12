@@ -1,4 +1,5 @@
 import { isComposing } from '../../shared/isComposing';
+import { useIsDarkMode } from '../../shared/theme';
 import { formatMoney, parseMoney } from '@/shared/formatters/money';
 import { memberStatus } from '@/domain/membership';
 import { useEffect, useRef, useState } from 'react';
@@ -152,26 +153,7 @@ export function ReceptionHome() {
     });
   }
 
-  // Theme observer for JellyRadio & AnimatedList light/dark mode adaptation
-  const [dark, setDark] = useState(() => {
-    if (typeof document === 'undefined') return false;
-    const currentTheme = document.documentElement.dataset.theme;
-    return currentTheme ? currentTheme === 'dark' : (window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false);
-  });
-
-  useEffect(() => {
-    function syncTheme() {
-      const currentTheme = document.documentElement.dataset.theme;
-      if (currentTheme) {
-        setDark(currentTheme === 'dark');
-      } else {
-        setDark(window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false);
-      }
-    }
-    const observer = new MutationObserver(syncTheme);
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-    return () => observer.disconnect();
-  }, []);
+  const dark = useIsDarkMode();
 
   // Member search in cart
   const memberSearchContainerRef = useRef<HTMLDivElement>(null);

@@ -129,7 +129,7 @@ export function LiveGimiDashboard({ apiRequest }: { apiRequest: AuthenticatedReq
     { id: 'vault', label: `Bóveda RAG (${chunks.length})` },
     { id: 'outbox', label: `Cola de Notificaciones (${notifications.length})` },
   ] as const;
-  const panelProps = { role: 'tabpanel', 'aria-labelledby': `${tabsId}-${activeTab}` };
+  const panelProps = { id: `${tabsId}-panel-${activeTab}`, role: 'tabpanel', 'aria-labelledby': `${tabsId}-${activeTab}` };
 
   return (
     <div className="gimi-dashboard">
@@ -155,6 +155,7 @@ export function LiveGimiDashboard({ apiRequest }: { apiRequest: AuthenticatedReq
             role="tab"
             id={`${tabsId}-${tab.id}`}
             aria-selected={activeTab === tab.id}
+            aria-controls={activeTab === tab.id ? `${tabsId}-panel-${tab.id}` : undefined}
             tabIndex={activeTab === tab.id ? 0 : -1}
             className={`gimi-tab-btn tab-btn ${activeTab === tab.id ? 'active' : ''}`}
             onClick={() => setActiveTab(tab.id)}

@@ -1,4 +1,5 @@
 import { isComposing } from '../../shared/isComposing';
+import { useIsDarkMode } from '../../shared/theme';
 import { formatMoney } from '@/shared/formatters/money';
 import { calculateNextMonthExpiry } from '@/domain/lockers';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -175,11 +176,7 @@ export function CasillerosModal({
     type: 'success' | 'error' | 'warning';
   } | null>(null);
 
-  const [dark, setDark] = useState(() => {
-    if (typeof document === 'undefined') return false;
-    const currentTheme = document.documentElement.dataset.theme;
-    return currentTheme ? currentTheme === 'dark' : (window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false);
-  });
+  const dark = useIsDarkMode();
 
   const refreshLive = useCallback(async () => {
     try {
@@ -233,20 +230,6 @@ export function CasillerosModal({
       clearTimeout(timer);
     };
   }, [isOpen, apiRequest, memberQuery]);
-
-  useEffect(() => {
-    function syncTheme() {
-      const currentTheme = document.documentElement.dataset.theme;
-      if (currentTheme) {
-        setDark(currentTheme === 'dark');
-      } else {
-        setDark(window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false);
-      }
-    }
-    const observer = new MutationObserver(syncTheme);
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-    return () => observer.disconnect();
-  }, []);
 
   useEffect(() => {
     if (!isOpen) return;

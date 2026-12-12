@@ -222,7 +222,10 @@ describe('LiveGimiDashboard', () => {
     expect(monitor).toHaveAttribute('aria-selected', 'true');
     expect(monitor).toHaveAttribute('tabindex', '0');
     expect(chat).toHaveAttribute('tabindex', '-1');
-    expect(screen.getByRole('tabpanel', { name: 'Monitor de Operaciones' })).toBeVisible();
+    const monitorPanel = screen.getByRole('tabpanel', { name: 'Monitor de Operaciones' });
+    expect(monitorPanel).toBeVisible();
+    expect(monitor).toHaveAttribute('aria-controls', monitorPanel.id);
+    expect(chat).not.toHaveAttribute('aria-controls');
 
     await userEvent.keyboard('{End}');
     expect(outbox).toHaveFocus();

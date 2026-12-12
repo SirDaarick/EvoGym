@@ -6,6 +6,7 @@ import { useDemo } from '../../demo/DemoProvider';
 import { quoteSupplementCart, registerSupplementCart } from '../../demo/supplementOperations';
 import { Button, Notice } from '../../shared/ui';
 import { isComposing } from '../../shared/isComposing';
+import { useIsDarkMode } from '../../shared/theme';
 import AnimatedList from '../catalog/react-bits/AnimatedList';
 import SwipeToast from '../catalog/react-bits/SwipeToast';
 import { CurrentPurchaseCard, type CheckoutPaymentBreakdown } from './CurrentPurchaseCard';
@@ -55,6 +56,7 @@ function DemoSuplementosModal({ isOpen, onClose }: SuplementosModalProps) {
   const [memberQuery, setMemberQuery] = useState('');
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [selectedMemberIndex, setSelectedMemberIndex] = useState(-1);
+  const titleId = useId();
   const memberSearchContainerRef = useRef<HTMLDivElement>(null);
   const memberInputRef = useRef<HTMLInputElement>(null);
 
@@ -65,36 +67,7 @@ function DemoSuplementosModal({ isOpen, onClose }: SuplementosModalProps) {
     type: 'success' | 'error' | 'warning';
   } | null>(null);
 
-  const [dark, setDark] = useState(() => {
-    if (typeof document === 'undefined') return false;
-    const currentTheme = document.documentElement.dataset.theme;
-    return currentTheme ? currentTheme === 'dark' : (window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false);
-  });
-
-  useEffect(() => {
-    function syncTheme() {
-      const currentTheme = document.documentElement.dataset.theme;
-      if (currentTheme) {
-        setDark(currentTheme === 'dark');
-      } else {
-        setDark(window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false);
-      }
-    }
-    const observer = new MutationObserver(syncTheme);
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-    return () => observer.disconnect();
-  }, []);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') {
-        onClose();
-      }
-    }
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+  const dark = useIsDarkMode();
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent | PointerEvent) {
@@ -262,24 +235,17 @@ function DemoSuplementosModal({ isOpen, onClose }: SuplementosModalProps) {
   }
 
   return (
-    <div
-      className="staff-modal-overlay"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="suplementos-modal-title"
-      onClick={e => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
+    <ReceptionDialog labelledBy={titleId} onClose={onClose}>
       <div className="staff-modal-card suplementos-modal-card">
         {/* Header */}
         <div className="guantes-modal-header">
           <div className="guantes-modal-title-group">
-            <h2 id="suplementos-modal-title">Suplementos</h2>
+            <h2 id={titleId}>Suplementos</h2>
             <p className="muted">Venta de suplementos por porción (scoop)</p>
           </div>
           <button
             type="button"
+            data-initial-focus
             className="guantes-close-btn"
             aria-label="Cerrar modal de suplementos"
             onClick={onClose}
@@ -359,6 +325,7 @@ function DemoSuplementosModal({ isOpen, onClose }: SuplementosModalProps) {
                             setSelectedMemberIndex(-1);
                           }}
                           onKeyDown={e => {
+                            if (isComposing(e.nativeEvent)) return;
                             if (e.key === 'Escape') {
                               setIsSearchOpen(false);
                             } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -374,7 +341,6 @@ function DemoSuplementosModal({ isOpen, onClose }: SuplementosModalProps) {
                               }
                             } else if (e.key === 'Enter') {
                               e.preventDefault();
-                              if (isComposing(e.nativeEvent)) return;
                               if (selectedMemberIndex >= 0 && selectedMemberIndex < flatActiveMembers.length) {
                                 handleAssignMember(flatActiveMembers[selectedMemberIndex].id);
                               }
@@ -522,6 +488,6 @@ function DemoSuplementosModal({ isOpen, onClose }: SuplementosModalProps) {
           />
         </div>
       )}
-    </div>
+    </ReceptionDialog>
   );
 }

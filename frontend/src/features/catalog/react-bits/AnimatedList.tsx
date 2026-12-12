@@ -541,10 +541,11 @@ const AnimatedList = ({
     const bottom = top + item.offsetHeight;
     const room = Math.max(0, (viewport.clientHeight - item.offsetHeight) / 2);
     const margin = Math.min(showGradients ? Math.max(12, fadeSize) : 12, room);
+    const behavior: ScrollBehavior = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
     if (top < viewport.scrollTop + margin) {
-      viewport.scrollTo({ top: Math.max(0, top - margin), behavior: 'smooth' });
+      viewport.scrollTo({ top: Math.max(0, top - margin), behavior });
     } else if (bottom > viewport.scrollTop + viewport.clientHeight - margin) {
-      viewport.scrollTo({ top: bottom - viewport.clientHeight + margin, behavior: 'smooth' });
+      viewport.scrollTo({ top: bottom - viewport.clientHeight + margin, behavior });
     }
   }, [selected, fadeSize, showGradients]);
 

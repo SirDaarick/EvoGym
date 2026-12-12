@@ -57,4 +57,22 @@ describe('ApplicationShell theme', () => {
     expect(color.content).toBe('#F7F7F5');
     expect(scheme.content).toBe('light');
   });
+
+  it('ignores edge-swipe navigation gestures starting inside a native dialog', () => {
+    const { container } = render(
+      <MemoryRouter>
+        <ApplicationShell items={[{ label: 'Inicio', to: '/' }]}>
+          <dialog open>
+            <p>Contenido</p>
+          </dialog>
+        </ApplicationShell>
+      </MemoryRouter>,
+    );
+    const content = screen.getByText('Contenido');
+    fireEvent.touchStart(content, { touches: [{ clientX: 32, clientY: 100 }] });
+    fireEvent.touchEnd(content, { touches: [], changedTouches: [{ clientX: 140, clientY: 100 }] });
+
+    expect(container.querySelector('.workspace')).not.toHaveAttribute('inert');
+    expect(screen.queryByRole('dialog', { name: 'Navegación principal' })).not.toBeInTheDocument();
+  });
 });

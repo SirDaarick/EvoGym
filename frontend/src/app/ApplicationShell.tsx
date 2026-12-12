@@ -142,7 +142,7 @@ export function ApplicationShell({ items, brandTo = '/', caption = 'Acceso verif
     touchStart.current = null;
     if (event.touches.length !== 1) return;
     const target = event.target as HTMLElement;
-    if ((window.getSelection()?.toString().length ?? 0) > 0 || target.closest('input, textarea, select, button, a, [contenteditable="true"], [data-horizontal-scroll], .animated-list__viewport, [role="listbox"], [role="dialog"]')) return;
+    if ((window.getSelection()?.toString().length ?? 0) > 0 || target.closest('input, textarea, select, button, a, [contenteditable="true"], [data-horizontal-scroll], .animated-list__viewport, [role="listbox"], dialog, [role="dialog"]')) return;
     const touch = event.touches[0];
     touchStart.current = touch ? { x: touch.clientX, y: touch.clientY } : null;
   }

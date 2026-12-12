@@ -1,6 +1,7 @@
 import { formatMoney } from '@/shared/formatters/money';
-import { useEffect, useState } from 'react';
+import { useContext, useEffect, useId, useState } from 'react';
 import { Button } from '../../shared/ui';
+import { ReceptionDialog, ReceptionDialogContext } from './ReceptionDialog';
 import './PointPaymentModal.css';
 
 export interface PointVoucher {
@@ -31,6 +32,8 @@ export function PointPaymentModal({
   onReject,
   autoSimulateDelayMs = null, // Default to null so developer/cashier can interactively test card scenarios
 }: PointPaymentModalProps) {
+  const inNativeStack = useContext(ReceptionDialogContext);
+  const titleId = useId();
   const [phase, setPhase] = useState<'sending' | 'approved' | 'rejected'>('sending');
   const [rejectReason, setRejectReason] = useState<'insufficient_funds' | 'declined'>('insufficient_funds');
   const [voucher, setVoucher] = useState<PointVoucher | null>(null);
@@ -108,13 +111,7 @@ export function PointPaymentModal({
     onCancel();
   }
 
-  return (
-    <div
-      className="point-modal-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="point-modal-title"
-    >
+  const card = (
       <div className="point-modal-card">
         {phase === 'sending' && (
           <>
@@ -128,7 +125,7 @@ export function PointPaymentModal({
             </div>
 
             <div>
-              <h2 id="point-modal-title" className="point-modal-title">
+              <h2 id={titleId} className="point-modal-title">
                 Esperando tarjeta en la terminal Point...
               </h2>
               <p className="point-modal-desc" style={{ marginTop: '6px' }}>
@@ -246,7 +243,7 @@ export function PointPaymentModal({
             </div>
 
             <div>
-              <h2 id="point-modal-title" className="point-modal-title" style={{ color: '#DC2626' }}>
+              <h2 id={titleId} className="point-modal-title" style={{ color: '#DC2626' }}>
                 {rejectReason === 'insufficient_funds'
                   ? 'Cobro Rechazado: Fondos Insuficientes'
                   : 'Cobro Rechazado: Tarjeta Declinada'}
@@ -292,7 +289,7 @@ export function PointPaymentModal({
             </div>
 
             <div>
-              <h2 id="point-modal-title" className="point-modal-title" style={{ color: '#15803D' }}>
+              <h2 id={titleId} className="point-modal-title" style={{ color: '#15803D' }}>
                 ¡Cobro Aprobado en Terminal!
               </h2>
               <p className="point-modal-desc">
@@ -334,6 +331,9 @@ export function PointPaymentModal({
           </>
         )}
       </div>
-    </div>
   );
+
+  return inNativeStack
+    ? <ReceptionDialog labelledBy={titleId} onClose={onCancel} dismissOnBackdrop={false}>{card}</ReceptionDialog>
+    : <div className="point-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby={titleId}>{card}</div>;
 }

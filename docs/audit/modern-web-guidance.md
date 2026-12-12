@@ -12,6 +12,7 @@ The inventory below records the original assessment, not a current defect count.
 - Verification: TypeScript and production build passed. Vite warned about mixed static/dynamic imports and chunks above 500 kB. Chromium passed three demo flows and isolated dialog probes, including nested focus restoration and repeated Escape while locked.
 - Vitest: 1,150 of 1,152 passed in the full run. Both failures reproduced on the baseline: two active locker fixtures had expired. Pinning only the test date restored all eight cases in that file; the full suite was not rerun after this test-only correction.
 - Independent probes verified abort during response-body reads, unchanged offline data after cancellation, recovery and replacement of pending installation prompts. No production API, Safari, Firefox, device, assistive technology or field-performance certification is implied.
+- Review follow-up: synced `ReceptionDialog` `onClose` when `dismissible` is `true`, fixed `DemoSuplementosModal` IME `preventDefault` ordering and migrated it alongside `PointPaymentModal` to `ReceptionDialog`, excluded native `<dialog>` elements from `ApplicationShell` edge-swipe, honored `prefers-reduced-motion` in `AnimatedList` keyboard scrolling, added `aria-controls` linkage in `LiveGimiDashboard`, and consolidated four read-only theme observers onto `useIsDarkMode`.
 
 ## Method
 

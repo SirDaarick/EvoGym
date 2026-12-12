@@ -48,8 +48,10 @@ export function ReceptionDialog({
       }}
       onClose={event => {
         const dialog = event.currentTarget;
+        if (event.target !== dialog || !mounted.current || dialog.open) return;
         // Without closedby support a repeated close request may bypass cancel.
-        if (event.target === dialog && mounted.current && !dismissible && !dialog.open) showDialog(dialog);
+        if (dismissible) onClose();
+        else showDialog(dialog);
       }}
       onPointerDown={event => {
         pressStartedOnBackdrop.current = event.target === event.currentTarget;

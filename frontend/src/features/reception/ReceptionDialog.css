@@ -18,7 +18,7 @@
 }
 
 .reception-dialog:modal,
-.reception-dialog > :is(.staff-modal-card, .modal-card) {
+.reception-dialog > :is(.staff-modal-card, .modal-card, .point-modal-card) {
   overscroll-behavior: contain;
 }
 

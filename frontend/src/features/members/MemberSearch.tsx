@@ -1,4 +1,5 @@
 import { isComposing } from '../../shared/isComposing';
+import { useIsDarkMode } from '../../shared/theme';
 import { memberSearchGroups, memberStatus, memberStatusLabels, type MemberStatus } from '@/domain/membership';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
@@ -205,21 +206,7 @@ function MemberSearchCombobox({
 
   const [selectedIndex, setSelectedIndex] = useState(-1);
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('all');
-  const [dark, setDark] = useState(() => {
-    if (typeof document === 'undefined') return false;
-    const currentTheme = document.documentElement.dataset.theme;
-    return currentTheme ? currentTheme === 'dark' : (window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false);
-  });
-
-  useEffect(() => {
-    function syncTheme() {
-      const currentTheme = document.documentElement.dataset.theme;
-      setDark(currentTheme ? currentTheme === 'dark' : (window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false));
-    }
-    const observer = new MutationObserver(syncTheme);
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-    return () => observer.disconnect();
-  }, []);
+  const dark = useIsDarkMode();
 
   const countActive = groups.find(g => g.status === 'active')?.items.length ?? 0;
   const countExpired = groups.find(g => g.status === 'expired')?.items.length ?? 0;
