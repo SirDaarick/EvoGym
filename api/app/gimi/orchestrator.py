@@ -46,6 +46,28 @@ class GimiOrchestratorResponse:
     data: dict[str, Any] = field(default_factory=dict)
 
 
+def _is_affirmative(text: str) -> bool:
+    """Whole words only: "así no" contains "si" but must never confirm a sale or an expense."""
+    words = set(re.findall(r"\w+", text.lower()))
+    if words & {"no", "cancela", "cancelar", "cancelo", "espera", "todavía", "todavia"}:
+        return False
+    return bool(words & {"si", "sí", "confirmo", "adelante", "proceder", "procede", "dale", "ok", "correcto"}) or "de acuerdo" in text.lower()
+
+
+def _plain_reply(result: DispatchResult) -> str:
+    """User-facing text without the LLM. Several summaries are instructions for the model, not for people."""
+    if result.status == DispatchStatus.AMBIGUOUS:
+        return (
+            "No logré identificar con claridad tu solicitud. ¿Podrías indicarme si deseas consultar tu "
+            "membresía, revisar adeudos, o consultar el reglamento de EvoGym?"
+        )
+    if result.status == DispatchStatus.NEEDS_CONFIRMATION:
+        return "Esta acción necesita tu confirmación antes de guardarse. ¿Deseas proceder? (Responde Sí para confirmar)."
+    if result.status == DispatchStatus.EXECUTION_ERROR:
+        return "No pude completar la acción. Revisa los datos e intenta de nuevo."
+    return result.summary_for_llm
+
+
 class GimiOrchestrator:
     """End-to-end conversational agent coordinating Jev routing, Domain Dispatch, and OpenRouter LLM."""
 
@@ -240,13 +262,9 @@ class GimiOrchestrator:
         cached_tool: str | None = None,
     ) -> GimiOrchestratorResponse:
         clean_text = message.strip()
-        lowered = clean_text.lower()
 
         # Check for explicit confirmation of a prior draft
-        affirmative_words = ("si", "sí", "confirmo", "adelante", "proceder", "dale", "ok", "correcto", "de acuerdo")
-        is_confirming = confirmed or (
-            cached_draft is not None and any(word in lowered for word in affirmative_words)
-        )
+        is_confirming = confirmed or (cached_draft is not None and _is_affirmative(clean_text))
 
         # 1. Jev Routing (or resume cached tool if confirming)
         if is_confirming and cached_tool:
@@ -302,16 +320,7 @@ class GimiOrchestrator:
 
         # Deterministic fallback when no API key is configured or offline
         if not api_key:
-            if dispatch_res.status == DispatchStatus.AMBIGUOUS:
-                return (
-                    "No logré identificar con claridad tu solicitud. ¿Podrías indicarme si deseas consultar tu "
-                    "membresía, revisar adeudos, o consultar el reglamento de EvoGym?"
-                )
-            if dispatch_res.status == DispatchStatus.NEEDS_PARAMETERS:
-                return dispatch_res.summary_for_llm
-            if dispatch_res.status == DispatchStatus.NEEDS_CONFIRMATION:
-                return f"{dispatch_res.summary_for_llm} ¿Deseas proceder? (Responde Sí para confirmar)."
-            return dispatch_res.summary_for_llm
+            return _plain_reply(dispatch_res)
 
         # Call OpenRouter LLM for natural, formatted response
         messages = [
@@ -356,4 +365,4 @@ class GimiOrchestrator:
                 return content.strip()
         except Exception:
             # Graceful degradation on network/API failure
-            return dispatch_res.summary_for_llm
+            return _plain_reply(dispatch_res)

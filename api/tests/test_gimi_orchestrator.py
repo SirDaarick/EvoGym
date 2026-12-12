@@ -260,3 +260,23 @@ def test_orchestrator_vault_answers_are_constrained_to_vault_in_llm_prompt(db_se
     assert "Es obligatorio usar toalla." in prompt
     assert "ÚNICAMENTE la información de la bóveda" in prompt
 
+
+def test_failed_llm_never_shows_model_instructions_to_the_user(db_session):
+    orchestrator = GimiOrchestrator(settings=Settings(environment="test", openrouter_api_key="sk-or-v1-fake-test-key"))
+    with patch("httpx.Client.post", side_effect=RuntimeError("offline")):
+        unclear = orchestrator.interact(db_session, GimiActor(role=GimiRole.MEMBER), "hola como estas el clima de hoy")
+        draft = orchestrator.interact(db_session, GimiActor(role=GimiRole.STAFF),
+                                      "Registra un gasto de 300 pesos de articulos de limpieza")
+    assert "No logré identificar" in unclear.reply_text
+    assert "¿Deseas proceder?" in draft.reply_text
+    assert "Presenta los detalles" not in draft.reply_text
+
+
+@pytest.mark.parametrize("answer", ["así no", "no, todavía no está correcto", "necesito revisarlo", "cancelar"])
+def test_a_draft_is_not_executed_without_a_clear_yes(db_session, answer):
+    orchestrator = GimiOrchestrator(settings=Settings(environment="test", openrouter_api_key=None))
+    actor = GimiActor(role=GimiRole.STAFF)
+    draft = orchestrator.interact(db_session, actor, "Registra un gasto de 300 pesos de articulos de limpieza")
+    result = orchestrator.interact(db_session, actor, answer, cached_draft=draft.draft_action, cached_tool=draft.tool_called)
+    assert "Gasto registrado" not in result.reply_text
+    assert result.status != DispatchStatus.SUCCESS or result.tool_called != draft.tool_called
