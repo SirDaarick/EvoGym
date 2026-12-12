@@ -25,7 +25,7 @@ Runners: `api/.venv/Scripts/python.exe -m pytest` from `api/`; `npx vitest run`,
 - [x] T2 Remove the endpoint without device check (S8) - inline - 99ea543
 - [x] T3 Station UI, Admin password gate (S1, S2, S4, S7, S11, S12) - inline - 6495495, dcb6750
 - [x] T4 Inactivity lock (S10) - inline - 6495495
-- [ ] T5 Audit fixes and full verification - inline, plus one independent verifier (Risk item 2: auth)
+- [x] T5 Audit fixes and full verification - inline, plus one independent verifier (Risk item 2: auth) - 48a4cb9, df7b4f4, dcb6750, 250ffef, 947c292
 
 ## Log
 
@@ -38,3 +38,6 @@ Runners: `api/.venv/Scripts/python.exe -m pytest` from `api/`; `npx vitest run`,
 - 2026-12-12 Checks: frontend 956 Vitest passed (before dead-code removal), `tsc -b` and `vite build` clean; Playwright live flow 3/3 in Chromium against a scratch API (authorize PC with TOTP, sell cash and card, Admin on the same PC, close and open the shift).
 - 2026-12-12 Browser checks: lock appears after 5 real idle minutes and keeps the sale; a wrong PIN stays locked; one day before expiry a PIN renews to 90 days; an expired PC shows only the Admin login; a phone code works once and shows only that employee.
 - 2026-12-12 Audit fixes: 48a4cb9 (Gimi replied with model instructions, and "así no" confirmed a draft), df7b4f4 (backup codes unusable after the signing secret changed), dcb6750 (unused login screens, clearer verification and pairing steps).
+- 2026-12-12 Independent verifier: S1-S9, S11, S12 pass; one S10 blocker (an unlock during an outage replaced the live session) fixed in 250ffef with `ReceptionOutage.test.tsx` (RED on the old code).
+- 2026-12-12 Full suites on the final code: backend green with disposable Postgres (16 stale or environment failures fixed or rerun green), frontend 948 passed. New web against the previous API also keeps the old way of entering working.
+- 2026-12-12 Pushed to `main` (947c292). Pending: deploy the API to the VPS and authorize the reception PC. Risk: item 2 (auth).
