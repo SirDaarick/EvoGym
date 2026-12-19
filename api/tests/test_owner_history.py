@@ -1,6 +1,8 @@
 from datetime import datetime, timedelta, timezone
 
+import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import text
 
 from app.main import create_app
 from admin_session_helpers import approved_admin_headers
@@ -107,9 +109,15 @@ def test_history_union_filters_and_shape(tmp_path):
         engine.dispose()
 
 
-def test_history_pagination_is_stable_with_tied_timestamps(tmp_path):
+@pytest.mark.parametrize("payments_newest", [False, True])
+def test_history_pagination_is_stable_with_tied_timestamps(tmp_path, payments_newest):
     engine, client, delivery, branch, _ = _client(tmp_path, extra_visits=6)
     try:
+        if payments_newest:
+            # Same text SQLite's server default writes: whole seconds, no fraction.
+            newest = (datetime.now(timezone.utc) + timedelta(seconds=1)).strftime("%Y-%m-%d %H:%M:%S")
+            with engine.begin() as connection:
+                connection.execute(text("UPDATE payments SET received_at = :at"), {"at": newest})
         with client:
             headers = approved_admin_headers(client, delivery)
             full = _all(client, headers, f"branch_id={branch}&limit=200")

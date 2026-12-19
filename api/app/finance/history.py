@@ -45,7 +45,7 @@ def _page(session, stmt, column, at_of, start, end, cursor, limit):
         base = base.where(column < low)
     rows = session.execute(base.order_by(column.desc()).limit(limit)).all()
     if len(rows) == limit:
-        oldest = at_of(rows[-1])
+        oldest = at_of(rows[-1]) - timedelta(seconds=1)  # same slack: the cut-off row itself must match
         rows = session.execute(base.where(column >= oldest).order_by(column.desc())).all()
     return [*tied, *rows]
 
