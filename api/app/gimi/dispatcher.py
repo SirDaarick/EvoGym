@@ -10,9 +10,10 @@ import hashlib
 from urllib.parse import urlsplit
 from typing import Any
 from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo
 
 from pydantic import ValidationError
-from sqlalchemy import func, select, update
+from sqlalchemy import and_, false, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.db.models import (
@@ -726,8 +727,6 @@ class GimiDispatcher:
 
     def _handle_owner_financial_overview(self, session: Session, actor: GimiActor, params) -> DispatchResult:
         # Same branch-local windows and money rules as the owner overview endpoint (deposits excluded, refunds netted).
-        from zoneinfo import ZoneInfo
-
         from app.db.models import Branch
         from app.finance import queries as finance_queries
         from app.finance.overview import _by_method, branch_money
@@ -787,9 +786,15 @@ class GimiDispatcher:
         period = getattr(params, "period", "today")
 
         if period == "today":
-            today_start = datetime.combine(now_utc.date(), time.min, tzinfo=timezone.utc)
             period_label = "hoy"
-            period_filter = MemberCheckIn.occurred_at >= today_start
+            # Each branch starts its day at its own local midnight.
+            starts = []
+            for branch in session.scalars(select(Branch)):
+                zone = ZoneInfo(branch.timezone or "America/Mexico_City")
+                midnight = datetime.combine(now_utc.astimezone(zone).date(), time.min, zone)
+                starts.append(and_(MemberCheckIn.branch_id == branch.id,
+                                   MemberCheckIn.occurred_at >= midnight.astimezone(timezone.utc)))
+            period_filter = or_(false(), *starts)
         elif period == "7d":
             period_label = "últimos 7 días"
             period_filter = MemberCheckIn.occurred_at >= (now_utc - timedelta(days=7))
@@ -803,18 +808,9 @@ class GimiDispatcher:
         visits_in_period = session.scalar(select(func.count(MemberCheckIn.id)).where(period_filter)) or 0
         all_time_visits = session.scalar(select(func.count(MemberCheckIn.id))) or 0
 
-        recent_checkins = session.scalar(
-            select(func.count(MemberCheckIn.id)).where(
-                MemberCheckIn.occurred_at >= now_utc - timedelta(hours=2)
-            )
-        ) or 0
-
-        capacity = 50
-        occupancy_pct = round((recent_checkins / capacity) * 100)
-
         summary = (
-            f"Aforo actual en sala (últimas 2h): {recent_checkins}/{capacity} socios ({occupancy_pct}% de capacidad). "
-            f"Visitas registradas ({period_label}): {visits_in_period}. Total histórico acumulado: {all_time_visits} visitas."
+            f"Visitas registradas ({period_label}): {visits_in_period}. Total histórico acumulado: {all_time_visits} visitas. "
+            "No se registran salidas, así que no es posible saber cuántas personas hay ahora en el gimnasio."
         )
 
         return DispatchResult(
@@ -824,8 +820,6 @@ class GimiDispatcher:
             data={
                 "period": period,
                 "visits_in_period": visits_in_period,
-                "current_occupancy": recent_checkins,
-                "capacity": capacity,
                 "total_visits": all_time_visits,
             },
         )

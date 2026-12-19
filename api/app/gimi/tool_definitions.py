@@ -90,7 +90,7 @@ class OwnerFinancialOverviewParams(BaseModel):
 
 
 class OwnerAttendanceAnalyticsParams(BaseModel):
-    """Query live occupancy, peak hours, and attendance trends."""
+    """Query how many visits were registered in a period."""
     period: Literal["today", "7d", "30d"] = Field(default="today", description="Time window for attendance aggregation.")
 
 
@@ -268,7 +268,7 @@ ALL_TOOLS: list[ToolDefinition] = [
     ),
     ToolDefinition(
         name="owner_attendance_analytics",
-        description="Consultar aforo en tiempo real, horas pico, horas valle y analítica de afluencia semanal o mensual.",
+        description="Consultar visitas registradas hoy, en los últimos 7 días o en los últimos 30 días. No hay registro de salidas: no informa cuántas personas hay ahora.",
         kind=ToolKind.QUERY,
         allowed_roles={GimiRole.OWNER},
         requires_confirmation=False,

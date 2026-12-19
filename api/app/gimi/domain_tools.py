@@ -1,11 +1,12 @@
 """Read-only domain tools for Gimi. No free SQL/ORM access is exposed: each tool is a fixed function over
 existing finance/membership readers, scoped to one already-verified member id, returning minimal text."""
-from datetime import date
+from datetime import datetime
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 
-from app.db.models import Member, MembershipPeriod
+from app.db.models import Branch, Member, MembershipPeriod, Order, OrderItem
 from app.finance import queries as q
 from app.gimi.permissions import authorize_tool
 from app.gimi.rag.search import search as _rag_search
@@ -42,10 +43,19 @@ def member_pending_balance(session, member_id: UUID) -> str:
 
 def member_membership_status(session, member_id: UUID) -> str:
     member = session.get(Member, member_id)
-    ends_on = session.scalar(select(func.max(MembershipPeriod.ends_on)).where(MembershipPeriod.member_id == member_id))
-    if ends_on is None:
+    row = session.execute(
+        select(MembershipPeriod.ends_on, Branch.timezone)
+        .outerjoin(OrderItem, OrderItem.id == MembershipPeriod.order_item_id)
+        .outerjoin(Order, Order.id == OrderItem.order_id)
+        .outerjoin(Branch, Branch.id == Order.branch_id)
+        .where(MembershipPeriod.member_id == member_id)
+        .order_by(MembershipPeriod.ends_on.desc()).limit(1)
+    ).first()
+    if row is None:
         return f"{_greeting(member)} No encontramos una membresía registrada."
-    if ends_on >= date.today():
+    ends_on, timezone = row
+    # Same rule as reception: access is already denied on ends_on.
+    if ends_on > datetime.now(ZoneInfo(timezone or "America/Mexico_City")).date():
         return f"{_greeting(member)} Tu membresía está vigente hasta el {ends_on.isoformat()}."
     return f"{_greeting(member)} Tu membresía venció el {ends_on.isoformat()}."
 

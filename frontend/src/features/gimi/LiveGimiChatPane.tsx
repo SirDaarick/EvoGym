@@ -19,13 +19,13 @@ export interface ChatMessageItem {
 const DEFAULT_WELCOME_MESSAGE: ChatMessageItem = {
   id: 'welcome-0',
   sender: 'gimi',
-  text: '¡Hola! Soy **Gimi**, tu copiloto operativo y financiero en EvoGym.\n\nEstoy conectado a Jev para clasificación instantánea y al modelo Gemini 2.0 Flash. Puedo consultar ingresos, aforo, alertas de clientes, inventario o redactar acciones sensibles para que las apruebes antes de ejecutarse.\n\n¿En qué puedo apoyarte hoy?',
+  text: '¡Hola! Soy **Gimi**, tu copiloto operativo y financiero en EvoGym.\n\nEstoy conectado a Jev para clasificación instantánea y al modelo Gemini 2.0 Flash. Puedo consultar ingresos, visitas, alertas de clientes, inventario o redactar acciones sensibles para que las apruebes antes de ejecutarse.\n\n¿En qué puedo apoyarte hoy?',
   timestamp: new Intl.DateTimeFormat('es-MX', { timeStyle: 'short' }).format(new Date()),
 };
 
 const QUICK_PROMPTS = [
   '¿Cómo van los ingresos y el corte de este mes?',
-  '¿Cuál es el aforo en sala y las horas pico?',
+  '¿Cuántas visitas hubo esta semana?',
   '¿Cuáles son las alertas operativas activas?',
   '¿Cuál es el reglamento de uso de toalla?',
 ];
@@ -336,7 +336,7 @@ export function LiveGimiChatPane({ apiRequest }: { apiRequest: AuthenticatedRequ
           type="text"
           value={inputValue}
           onChange={e => setInputValue(e.target.value)}
-          placeholder="Escribe tu consulta o instrucción para Gimi (ej. '¿Cuál es el aforo hoy?')..."
+          placeholder="Escribe tu consulta o instrucción para Gimi (ej. '¿Cuántas visitas hubo hoy?')..."
           disabled={sending}
           className="gimi-chat-input"
           aria-label="Mensaje para Gimi"

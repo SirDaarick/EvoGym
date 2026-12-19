@@ -1,5 +1,6 @@
 from datetime import date, datetime, timedelta, timezone
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 import pytest
 from sqlalchemy import create_engine
@@ -10,6 +11,7 @@ from app.db.models import (
     Branch,
     CashRegister,
     Member,
+    MemberCheckIn,
     MembershipPeriod,
     Order,
     OrderItem,
@@ -22,9 +24,11 @@ from app.db.models import (
     Shift,
     StaffUser,
 )
+from app.db.models.member_check_ins import MemberCheckInVisit
+from app.gimi import dispatcher as dispatcher_module
 from app.gimi.dispatcher import DispatchStatus, GimiActor, GimiDispatcher
 from app.gimi.jev_router import JevRouteDecision
-from app.gimi.tool_definitions import GimiRole
+from app.gimi.tool_definitions import GimiRole, OwnerAttendanceAnalyticsParams
 
 
 @pytest.fixture
@@ -301,11 +305,12 @@ def test_dispatcher_owner_financial_overview_date_filtering(db_session):
     assert res_all.data["total_sales_minor"] == 65000
 
     # Today filter includes it
+    local_today = now_utc.astimezone(ZoneInfo("America/Mexico_City")).date().isoformat()
     res_today = dispatcher.dispatch(
         db_session,
         decision,
         actor,
-        raw_params={"from_date": now_utc.date().isoformat(), "to_date": now_utc.date().isoformat()},
+        raw_params={"from_date": local_today, "to_date": local_today},
     )
     assert res_today.status == DispatchStatus.SUCCESS
     assert res_today.data["total_sales_minor"] == 65000
@@ -333,3 +338,47 @@ def test_dispatcher_slot_filling_needs_parameters(db_session):
     assert "monto" in res.summary_for_llm.lower()
     assert "amount_minor" in res.data["missing_fields"]
 
+
+def test_dispatcher_owner_attendance_reports_visits_not_occupancy(db_session):
+    result = GimiDispatcher()._handle_owner_attendance_analytics(
+        db_session, GimiActor(role=GimiRole.OWNER), OwnerAttendanceAnalyticsParams(period="7d"))
+    assert result.status == DispatchStatus.SUCCESS
+    assert result.data == {"period": "7d", "visits_in_period": 0, "total_visits": 0}
+    assert "No se registran salidas" in result.summary_for_llm
+    assert "Aforo" not in result.summary_for_llm
+
+
+def test_dispatcher_owner_attendance_today_follows_each_branch_timezone(db_session, monkeypatch):
+    # 02:00 UTC on the 6th is 20:00 on the 5th in Mexico City.
+    class FrozenDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 10, 6, 2, 0, tzinfo=timezone.utc).astimezone(tz)
+
+    monkeypatch.setattr(dispatcher_module, "datetime", FrozenDatetime)
+    period = db_session.query(MembershipPeriod).first()
+    branch = db_session.query(Branch).first()
+    other = Branch(code="north", name="Norte", timezone="America/Tijuana", is_active=True)
+    db_session.add(other)
+    db_session.flush()
+    staff = db_session.query(StaffUser).first()
+    for index, (day, hour, where) in enumerate([
+        (5, 13, branch),  # today 07:00 local
+        (6, 1, branch),   # today 19:00 local
+        (5, 5, branch),   # yesterday 23:00 local
+        (5, 14, other),   # today 07:00 local
+        (5, 6, other),    # yesterday 23:00 local, already today in Mexico City
+    ]):
+        when = datetime(2026, 10, day, hour, tzinfo=timezone.utc)
+        visit = MemberCheckInVisit(member_id=period.member_id, started_at=when)
+        db_session.add(visit)
+        db_session.flush()
+        db_session.add(MemberCheckIn(visit_id=visit.id, member_id=period.member_id, period_id=period.id,
+            branch_id=where.id, recorded_by=staff.id, idempotency_key=f"gimi-visit-{index}",
+            request_fingerprint="d" * 64, access_reason="valid", access_warnings=[], occurred_at=when))
+    db_session.commit()
+
+    result = GimiDispatcher()._handle_owner_attendance_analytics(
+        db_session, GimiActor(role=GimiRole.OWNER), OwnerAttendanceAnalyticsParams(period="today"))
+    assert result.data == {"period": "today", "visits_in_period": 3, "total_visits": 5}
+    assert "(hoy): 3." in result.summary_for_llm

@@ -19,7 +19,9 @@ from app.db.models import (
     Shift,
     StaffUser,
 )
+from app.gimi import domain_tools, orchestrator as orchestrator_module
 from app.gimi.dispatcher import DispatchStatus, GimiActor
+from app.gimi.jev_router import JevRouteDecision
 from app.gimi.orchestrator import GimiOrchestrator
 from app.gimi.tool_definitions import GimiRole
 from app.settings import Settings
@@ -280,3 +282,61 @@ def test_a_draft_is_not_executed_without_a_clear_yes(db_session, answer):
     result = orchestrator.interact(db_session, actor, answer, cached_draft=draft.draft_action, cached_tool=draft.tool_called)
     assert "Gasto registrado" not in result.reply_text
     assert result.status != DispatchStatus.SUCCESS or result.tool_called != draft.tool_called
+
+
+@pytest.mark.parametrize(("question", "start", "end"), [
+    ("¿Cuánto vendimos hoy?", "2026-10-31", "2026-10-31"),
+    ("¿Cuánto vendimos ayer?", "2026-10-30", "2026-10-30"),
+    ("¿Cuánto vendimos este mes?", "2026-10-01", "2026-10-31"),
+])
+def test_orchestrator_money_dates_follow_the_branch_day(db_session, monkeypatch, question, start, end):
+    # 02:00 UTC on November 1st is still the evening of October 31st at the gym.
+    class FrozenDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 11, 1, 2, 0, tzinfo=timezone.utc).astimezone(tz)
+
+    monkeypatch.setattr(orchestrator_module, "datetime", FrozenDatetime, raising=False)
+    orchestrator = GimiOrchestrator(settings=Settings(environment="test", openrouter_api_key=None))
+    monkeypatch.setattr(orchestrator.router, "route_intent", lambda *_a, **_k: JevRouteDecision(
+        tool_name="owner_financial_overview", confidence=1.0, is_ambiguous=False, required_threshold=0.5))
+    actor = GimiActor(role=GimiRole.OWNER, branch_id=db_session.query(Branch).first().id)
+
+    result = orchestrator.interact(db_session, actor, question)
+    assert (result.data["from_date"], result.data["to_date"]) == (start, end)
+
+    # The LLM extractor must get the same reference day.
+    prompts = []
+
+    class FakeClient:
+        def __init__(self, **_kwargs): pass
+        def __enter__(self): return self
+        def __exit__(self, *_args): return False
+        def post(self, _url, json, headers):
+            prompts.append(json["messages"][0]["content"])
+            raise RuntimeError("offline")
+
+    monkeypatch.setattr(orchestrator_module.httpx, "Client", FakeClient)
+    monkeypatch.setattr(orchestrator, "_resolve_openrouter_key", lambda: "fake")
+    orchestrator.interact(db_session, actor, question)
+    assert "Today's reference date is: 2026-10-31 (sábado)." in prompts[0]
+
+
+@pytest.mark.parametrize(("branch_timezone", "now", "expected"), [
+    # The membership ends on October 31st; reception already denies access that day.
+    ("America/Mexico_City", datetime(2026, 10, 31, 5, 30, tzinfo=timezone.utc), "vigente"),  # 30th, 23:30 local
+    ("America/Mexico_City", datetime(2026, 10, 31, 6, 30, tzinfo=timezone.utc), "venció"),  # 31st, 00:30 local
+    ("America/Tijuana", datetime(2026, 10, 31, 6, 30, tzinfo=timezone.utc), "vigente"),  # 30th, 23:30 local
+])
+def test_membership_status_matches_reception_on_the_branch_day(db_session, monkeypatch, branch_timezone, now, expected):
+    class FrozenDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return now.astimezone(tz)
+
+    monkeypatch.setattr(domain_tools, "datetime", FrozenDatetime, raising=False)
+    period = db_session.query(MembershipPeriod).one()
+    period.starts_on, period.ends_on = date(2026, 10, 1), date(2026, 10, 31)
+    db_session.query(Branch).one().timezone = branch_timezone
+    db_session.flush()
+    assert expected in domain_tools.member_membership_status(db_session, period.member_id)

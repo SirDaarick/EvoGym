@@ -6,14 +6,17 @@ Orchestrates the entire lifecycle:
 3. OpenRouter Generative Synthesis (Warm, natural presentation to user)
 """
 from dataclasses import dataclass, field
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 import json
 import os
 import re
 from typing import Any
+from zoneinfo import ZoneInfo
+
 import httpx
 from sqlalchemy.orm import Session
 
+from app.db.models import Branch
 from app.gimi.dispatcher import DispatchResult, DispatchStatus, GimiActor, GimiDispatcher
 from app.gimi.jev_router import JevRouteDecision, JevRouter
 from app.gimi.rag.search import search as rag_search
@@ -81,7 +84,7 @@ class GimiOrchestrator:
         self.router = router or JevRouter(api_key=os.getenv("JEV_API_KEY"))
         self.dispatcher = dispatcher or GimiDispatcher()
 
-    def _extract_parameters_with_llm(self, tool_name: str, text: str) -> dict[str, Any]:
+    def _extract_parameters_with_llm(self, tool_name: str, text: str, today: date) -> dict[str, Any]:
         api_key = self._resolve_openrouter_key()
         if not api_key:
             return {}
@@ -91,13 +94,12 @@ class GimiOrchestrator:
             return {}
 
         schema = tool.params_schema.model_json_schema()
-        today_iso = date.today().isoformat()
         day_names = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
-        day_name = day_names[date.today().weekday()]
+        day_name = day_names[today.weekday()]
 
         extraction_system_prompt = (
             "You are a structured parameter extractor for the EvoGym assistant.\n"
-            f"Today's reference date is: {today_iso} ({day_name}).\n"
+            f"Today's reference date is: {today.isoformat()} ({day_name}).\n"
             f"Tool to extract parameters for: '{tool_name}' ({tool.description}).\n"
             f"JSON schema expected:\n{json.dumps(schema, indent=2)}\n\n"
             "Rules:\n"
@@ -143,7 +145,7 @@ class GimiOrchestrator:
             return {}
         return {}
 
-    def _extract_parameters_deterministic(self, tool_name: str, text: str) -> dict[str, Any]:
+    def _extract_parameters_deterministic(self, tool_name: str, text: str, today: date) -> dict[str, Any]:
         """Extract structured parameters using deterministic rules and regex fallbacks."""
         params: dict[str, Any] = {}
         lowered = text.lower()
@@ -194,7 +196,6 @@ class GimiOrchestrator:
             params["query"] = cleaned if len(cleaned) >= 1 else text.strip()
 
         elif tool_name == "owner_financial_overview":
-            today = date.today()
             if "hoy" in lowered:
                 params["from_date"] = today
                 params["to_date"] = today
@@ -228,19 +229,19 @@ class GimiOrchestrator:
 
         return params
 
-    def _extract_parameters(self, tool_name: str, text: str) -> dict[str, Any]:
+    def _extract_parameters(self, tool_name: str, text: str, today: date) -> dict[str, Any]:
         """Combine LLM structured parameter extraction with deterministic fallbacks."""
         tool = TOOL_REGISTRY.get(tool_name)
         if not tool or not tool.params_schema:
             return {}
 
         # 1. Try LLM extraction when available
-        llm_params = self._extract_parameters_with_llm(tool_name, text)
+        llm_params = self._extract_parameters_with_llm(tool_name, text, today)
         if llm_params:
             return llm_params
 
         # 2. Fall back to deterministic regex / heuristic extraction
-        return self._extract_parameters_deterministic(tool_name, text)
+        return self._extract_parameters_deterministic(tool_name, text, today)
 
     @staticmethod
     def _vault_answers(session: Session, actor: GimiActor, text: str) -> bool:
@@ -286,7 +287,10 @@ class GimiOrchestrator:
                     required_threshold=self.router.query_threshold,
                     explanation="Knowledge vault fallback.",
                 )
-            raw_params = self._extract_parameters(decision.tool_name, clean_text)
+            # "Hoy" is the gym's day, not the server's.
+            branch = session.get(Branch, actor.branch_id) if actor.branch_id else None
+            today = datetime.now(ZoneInfo((branch.timezone if branch else None) or "America/Mexico_City")).date()
+            raw_params = self._extract_parameters(decision.tool_name, clean_text, today)
 
         # 2. Execution Dispatcher
         dispatch_res = self.dispatcher.dispatch(
