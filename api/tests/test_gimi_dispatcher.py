@@ -419,3 +419,7 @@ def test_dispatcher_owner_attendance_today_follows_each_branch_timezone(db_sessi
         db_session, GimiActor(role=GimiRole.OWNER), OwnerAttendanceAnalyticsParams(period="today"))
     assert result.data == {"period": "today", "visits_in_period": 3, "total_visits": 5}
     assert "(hoy): 3." in result.summary_for_llm
+    assert "de 7:00 a 8:00 (2 visitas)" in result.summary_for_llm  # each visit in its own branch's local hour
+    month = GimiDispatcher()._handle_owner_attendance_analytics(
+        db_session, GimiActor(role=GimiRole.OWNER), OwnerAttendanceAnalyticsParams(period="30d"))
+    assert "El día con más gente es lunes." in month.summary_for_llm

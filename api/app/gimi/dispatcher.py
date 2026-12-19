@@ -3,6 +3,7 @@
 Bridges Jev Router decisions to domain services, enforcing RBAC, parameter
 validation, Draft & Confirm confirmation gates, and idempotent execution.
 """
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta, timezone
 from enum import Enum
@@ -59,6 +60,8 @@ class DispatchResult:
 
 
 logger = logging.getLogger(__name__)
+
+_WEEKDAY_NAMES = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
 
 
 class GimiDispatcher:
@@ -474,6 +477,26 @@ class GimiDispatcher:
             },
         )
 
+    @staticmethod
+    def _busiest_times(session: Session, period_filter) -> str:
+        hours, days = Counter(), Counter()
+        for moment, zone in session.execute(select(MemberCheckIn.occurred_at, Branch.timezone)
+                                            .join(Branch, Branch.id == MemberCheckIn.branch_id).where(period_filter)):
+            moment = moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
+            local = moment.astimezone(ZoneInfo(zone or "America/Mexico_City"))
+            hours[local.hour] += 1
+            days[local.date()] += 1
+        if not hours:
+            return ""
+        hour, visits = min(hours.items(), key=lambda item: (-item[1], item[0]))
+        text = f"La hora con más gente es de {hour}:00 a {(hour + 1) % 24}:00 ({visits} {'visita' if visits == 1 else 'visitas'}). "
+        if len(days) > 1:
+            weekdays = Counter()
+            for day, count in days.items():
+                weekdays[day.weekday()] += count
+            text += f"El día con más gente es {_WEEKDAY_NAMES[min(weekdays, key=lambda day: (-weekdays[day], day))]}. "
+        return text
+
     def _handle_owner_attendance_analytics(self, session: Session, actor: GimiActor, params) -> DispatchResult:
         now_utc = datetime.now(timezone.utc)
         period = getattr(params, "period", "today")
@@ -504,7 +527,7 @@ class GimiDispatcher:
         all_time_visits = session.scalar(select(func.count(MemberCheckIn.id))) or 0
 
         summary = (
-            f"Visitas registradas ({period_label}): {visits_in_period}. "
+            f"Visitas registradas ({period_label}): {visits_in_period}. {self._busiest_times(session, period_filter)}"
             "No se registran salidas, así que no puedo saber cuántas personas hay ahora en el gimnasio."
         )
 

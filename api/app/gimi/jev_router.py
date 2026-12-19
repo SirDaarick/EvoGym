@@ -45,7 +45,7 @@ _QUERIES = (
     ("staff_lookup_member", r"\b(busca|buscame|buscar|expediente|telefono de|datos de|informacion de|quien es|numero de socio|"
                             r"(cuando|ya) (se )?(le )?(vence|vencio)|cuanto debe|(saldo|adeudo|membresia|plan|vigencia|deuda) de(l)? |"
                             r"debe (algo )?[a-z]+|esta (activ|vencid|al corriente)\w* |puede (entrar|pasar))"),
-    ("owner_attendance_analytics", r"\b(hora pico|aforo|ocupacion|visita|asistencia|afluencia|gente|personas|entradas|entraron|vinieron)"),
+    ("owner_attendance_analytics", r"\b(hora pico|se llena|aforo|ocupacion|visita|asistencia|afluencia|gente|personas|entradas|entraron|vinieron)"),
     ("owner_members_summary", r"\b(cuant\w* (socio|client|miembro|membresia|persona)|socios (activ|nuev|vencid|total)|base de socios|retencion|"
                               r"(como van|resumen de|metricas de)\b.*\b(socio|client|miembro|membresia))"),
     ("gym_prices", r"\b(precio|cuest|costo|tarifa|cuanto vale|a como|en cuanto)"),

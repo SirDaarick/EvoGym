@@ -41,6 +41,7 @@ TODAY = date(2026, 12, 19)  # Saturday
     (OWNER, "¿Cuánto vendimos este mes?", "owner_financial_overview"),
     (OWNER, "¿cuánto gastamos ayer?", "owner_financial_overview"),
     (OWNER, "¿Cuántas visitas hubo hoy?", "owner_attendance_analytics"),
+    (OWNER, "¿a qué hora se llena?", "owner_attendance_analytics"),
     (OWNER, "¿cuántos socios activos tenemos?", "owner_members_summary"),
     (OWNER, "¿qué producto se vende más?", "owner_top_products"),
     (OWNER, "¿Qué necesita mi atención?", "owner_active_alerts"),
@@ -65,6 +66,10 @@ def test_everyday_questions_reach_the_right_tool_without_ai(role, message, tool)
     ("staff_inventory_stock", "¿Cuánta agua queda?", {"product_query": "agua"}),
     ("staff_inventory_stock", "¿qué está por agotarse?", {}),
     ("staff_locker_overview", "¿de quién es el casillero 12?", {"locker_number": 12}),
+    ("owner_attendance_analytics", "¿a qué hora viene más gente?", {"period": "30d"}),
+    ("owner_attendance_analytics", "¿qué día hay más gente?", {"period": "30d"}),
+    ("owner_attendance_analytics", "¿a qué hora vino más gente hoy?", {"period": "today"}),
+    ("owner_attendance_analytics", "¿cuánta gente hay ahora?", {"period": "today"}),
     ("staff_expiring_members", "¿quién vence mañana?", {"when": "expiring", "days": 1}),
     ("staff_expiring_members", "socios con membresía vencida", {"when": "expired", "days": 7}),
 ])

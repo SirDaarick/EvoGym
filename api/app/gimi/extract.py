@@ -110,7 +110,10 @@ def extract(tool_name: str, text: str, today: date) -> dict[str, Any]:
             params = {"from_date": span[0], "to_date": span[1]}
     elif tool_name == "owner_attendance_analytics":
         params = {"period": "yesterday" if re.search(r"\bayer\b", lowered) else "7d" if re.search(r"semana|7 dias", lowered)
-                  else "30d" if re.search(r"\bmes|30 dias", lowered) else "today"}
+                  else "30d" if re.search(r"\bmes|30 dias", lowered)
+                  # One day says nothing about habits: "¿a qué hora viene más gente?" looks at the last month.
+                  else "30d" if re.search(r"\bhoras?\b|\bque dias?\b|llena", lowered) and not re.search(r"\bhoy\b", lowered)
+                  else "today"}
     elif tool_name in ("gym_faq_and_rules", "app_how_to"):
         params = {"query": text[:500]}
     elif tool_name == "report_problem":
