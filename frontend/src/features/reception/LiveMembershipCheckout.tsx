@@ -605,7 +605,7 @@ export function LiveMembershipCheckout({
     ...openDebts.map(d => ({
       id: d.order_id,
       title: d.description_snapshot,
-      description: `Pedido ${d.order_id.slice(0, 8)}… · Adeudo inicial: ${formatMoney(d.initial_outstanding_minor)} MXN`,
+      description: `Adeudo inicial: ${formatMoney(d.initial_outstanding_minor)} MXN`,
       meta: `Resta: ${formatMoney(d.remaining_balance_minor)} MXN`,
     })),
     ...rentalDebts.map(r => ({
@@ -653,7 +653,7 @@ export function LiveMembershipCheckout({
           </p>
           {creditWarning && <p role="alert">{creditWarning}</p>}
           <p>
-            Saldo restante del pedido: {formatMoney(receipt.remainingMinor)} MXN
+            Todavía debe: {formatMoney(receipt.remainingMinor)} MXN
             {receipt.remainingMinor === 0 ? ' · Adeudo liquidado en su totalidad.' : ''}
           </p>
           <p className="muted" style={{ fontSize: '13px' }}>
@@ -723,8 +723,8 @@ export function LiveMembershipCheckout({
             </h3>
             <p>
               {operation === 'debt_payment'
-                ? 'Selecciona el pedido con saldo pendiente en esta sucursal y registra el abono en efectivo.'
-                : 'Selecciona el socio beneficiario, el plan comercial y confirma el cobro.'}
+                ? 'Elige qué va a pagar y cuánto.'
+                : 'Elige al socio, el plan y cobra.'}
             </p>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -765,7 +765,7 @@ export function LiveMembershipCheckout({
               {/* 1. Socio beneficiario */}
               <div>
                 <span style={{ fontSize: '12px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.4px', color: 'var(--color-ink)', display: 'block', marginBottom: '8px' }}>
-                  1. Socio beneficiario
+                  1. Socio
                 </span>
                 {memberField}
               </div>
@@ -806,7 +806,7 @@ export function LiveMembershipCheckout({
                     >
                       {openDebts.map(debt => (
                         <option key={debt.order_id} value={debt.order_id}>
-                          {debt.description_snapshot} · Pedido {debt.order_id.slice(0, 8)} · Restante {formatMoney(debt.remaining_balance_minor)}
+                          {debt.description_snapshot} · Debe {formatMoney(debt.remaining_balance_minor)}
                         </option>
                       ))}
                       {rentalDebts.map(rental => (
@@ -858,7 +858,7 @@ export function LiveMembershipCheckout({
                 step1ActionDisabled={!selectedMember || !hasDebtTarget || !registerId || !shift || debtAmountInvalid || debtsLoading || shiftLoading || submitting}
                 step1ActionLabel={
                   !selectedMember
-                    ? 'Selecciona un socio beneficiario'
+                    ? 'Elige un socio'
                     : owedMinor === null
                     ? 'Selecciona un adeudo'
                     : `Proceder al cobro · ${formatMoney(parsedDebtMinor > 0 && !debtAmountInvalid ? parsedDebtMinor : owedMinor)} MXN →`
@@ -963,7 +963,7 @@ export function LiveMembershipCheckout({
                 {/* 1. Socio beneficiario */}
                 <div>
                   <span style={{ fontSize: '12px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.4px', color: 'var(--color-ink)', display: 'block', marginBottom: '8px' }}>
-                    1. Socio beneficiario
+                    1. Socio
                   </span>
                   {memberField}
                 </div>
@@ -1020,7 +1020,7 @@ export function LiveMembershipCheckout({
                   step1ActionDisabled={!selectedMember || !version || !registerId || !canSubmitCashSale || amountInvalid || submitting}
                   step1ActionLabel={
                     !selectedMember
-                      ? 'Selecciona un socio beneficiario'
+                      ? 'Elige un socio'
                       : !version
                       ? 'Selecciona una membresía'
                       : price !== null

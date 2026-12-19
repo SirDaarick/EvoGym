@@ -1,5 +1,5 @@
 import { formatMoney } from '@/shared/formatters/money';
-import { GYM_TIME_ZONE, localDateKey } from '@/shared/formatters/date';
+import { GYM_TIME_ZONE, formatDay, localDateKey } from '@/shared/formatters/date';
 import { membershipHistory, membershipRenewalStreak } from '@/domain/membership';
 import { openAttendance } from '@/domain/attendance';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
@@ -258,7 +258,7 @@ function RentalCard({
         <p className="member-rental-code-text">{code ? `Identificador ${code}` : 'Sin identificador registrado'}</p>
         {title === 'Casillero' && (
           <p className="member-rental-expiry-text">
-            Vencimiento: {expiresAt ? new Intl.DateTimeFormat('es-MX', { dateStyle: 'medium', timeZone: GYM_TIME_ZONE }).format(new Date(expiresAt)) : 'No registrado'}
+            Vencimiento: {expiresAt ? formatDay(expiresAt) : 'No registrado'}
           </p>
         )}
         {status === 'eviction-status' && (
@@ -410,7 +410,7 @@ export function MemberDetailSections({
   ], []);
   const table = useReactTable({ data: purchases, columns, getCoreRowModel: getCoreRowModel() });
   const membershipRows = useMemo<MembershipRow[]>(() => [
-    ...(liveApi ? (reloadState?.active_periods.map(period => ({ id: period.id, planName: period.plan_name, date: `${period.starts_on} – ${period.ends_on}`, current: period.is_current, period: true })) ?? []) : []),
+    ...(liveApi ? (reloadState?.active_periods.map(period => ({ id: period.id, planName: period.plan_name, date: `${formatDay(period.starts_on)} – ${formatDay(period.ends_on)}`, current: period.is_current, period: true })) ?? []) : []),
     ...(membershipIsCurrent && member.membership && !reloadState?.active_periods.length ? [{ id: `current-${member.id}`, planName: member.membership.planName, date: `${member.membership.startsOn} – ${member.membership.endsOn}`, current: true }] : []),
     ...memberPayments.map(payment => ({ id: payment.id, planName: payment.planName, date: payment.recordedAt, current: false })),
   ], [membershipIsCurrent, member.id, member.membership, memberPayments, reloadState?.active_periods]);
@@ -512,13 +512,13 @@ export function MemberDetailSections({
                   </strong>
                 </div>
                 <Badge tone={activePeriod ? (activePeriod.access_status === 'eligible' ? 'success' : activePeriod.access_status === 'branch_restricted' ? 'warning' : 'error') : (membershipIsCurrent ? 'success' : 'neutral')}>
-                  {activePeriod ? (activePeriod.access_status === 'eligible' ? (activePeriod.is_current ? 'Elegible' : 'Sin membresía vigente') : activePeriod.access_status === 'branch_restricted' ? 'Restringido a otra sucursal' : activePeriod.access_status === 'restricted_unpaid' ? 'Restringido por adeudo' : activePeriod.access_status) : (membershipIsCurrent ? 'Vigente' : 'Inactiva')}
+                  {activePeriod ? (activePeriod.access_status === 'eligible' ? (activePeriod.is_current ? 'Puede entrar' : 'Sin membresía vigente') : activePeriod.access_status === 'branch_restricted' ? 'Solo en otra sucursal' : activePeriod.access_status === 'restricted_unpaid' ? 'Con adeudo' : activePeriod.access_status) : (membershipIsCurrent ? 'Vigente' : 'Inactiva')}
                 </Badge>
               </div>
               {(activePeriod || (membershipIsCurrent && member.membership)) && (
                 <div className="member-plan-hero-meta">
                   <span className="member-plan-hero-date">
-                    📅 Vigencia: <strong>{activePeriod ? `${activePeriod.starts_on} al ${activePeriod.ends_on}` : `${member.membership!.startsOn} al ${member.membership!.endsOn}`}</strong>
+                    📅 Vigencia: <strong>{activePeriod ? `${formatDay(activePeriod.starts_on)} al ${formatDay(activePeriod.ends_on)}` : `${formatDay(member.membership!.startsOn)} al ${formatDay(member.membership!.endsOn)}`}</strong>
                   </span>
                   {activePeriod ? (
                     activePeriod.branch_id === null ? (
@@ -654,7 +654,7 @@ export function MemberDetailSections({
       </div>
     </div>
     {purchaseHistory}
-    {role === 'OWNER' && reloadState?.financial.debts.length ? <Panel><h2>Adeudos pendientes</h2><TableRegion label="Adeudos pendientes"><div className="member-purchase-table-scroll"><table className="member-detail-table"><thead><tr><th scope="col">Pedido</th><th scope="col">Fecha</th><th scope="col">Adeudo</th><th scope="col">Saldo restante</th>{onPayDebt && <th scope="col">Acción</th>}</tr></thead><tbody>{reloadState.financial.debts.map(debt => <tr key={debt.debt_id}><td>{debt.order_id}</td><td>{new Intl.DateTimeFormat('es-MX', { dateStyle: 'medium', timeZone: 'America/Mexico_City' }).format(new Date(debt.created_at))}</td><td>{formatMoney(debt.initial_outstanding_minor)} MXN</td><td>{formatMoney(debt.remaining_balance_minor)} MXN</td>{onPayDebt && <td><Button variant="secondary" className="button-sm" type="button" onClick={() => onPayDebt(debt.order_id)}>Abonar pedido</Button></td>}</tr>)}</tbody></table></div></TableRegion></Panel> : null}
+    {role === 'OWNER' && reloadState?.financial.debts.length ? <Panel><h2>Adeudos pendientes</h2><TableRegion label="Adeudos pendientes"><div className="member-purchase-table-scroll"><table className="member-detail-table"><thead><tr><th scope="col">Fecha</th><th scope="col">Debía</th><th scope="col">Debe hoy</th>{onPayDebt && <th scope="col">Acción</th>}</tr></thead><tbody>{reloadState.financial.debts.map(debt => <tr key={debt.debt_id}><td>{new Intl.DateTimeFormat('es-MX', { dateStyle: 'medium', timeZone: 'America/Mexico_City' }).format(new Date(debt.created_at))}</td><td>{formatMoney(debt.initial_outstanding_minor)} MXN</td><td>{formatMoney(debt.remaining_balance_minor)} MXN</td>{onPayDebt && <td><Button variant="secondary" className="button-sm" type="button" onClick={() => onPayDebt(debt.order_id)}>Cobrar</Button></td>}</tr>)}</tbody></table></div></TableRegion></Panel> : null}
     {!liveApi && <div className="member-detail-habits">
       <Panel>
         <div className="member-habits-header">
@@ -936,7 +936,7 @@ export function MemberCounterView({
               <h2>Membresía</h2>
             </div>
             <Badge tone={accessTone}>
-               {activePeriod ? (activePeriod.access_status === 'eligible' ? (activePeriod.is_current ? 'Elegible' : 'Sin membresía vigente') : activePeriod.access_status === 'branch_restricted' ? 'Restringido a otra sucursal' : activePeriod.access_status === 'restricted_unpaid' ? 'Restringido por adeudo' : activePeriod.access_status) : reloadState && !endsOn ? 'Sin membresía' : statusInfo.badgeLabel}
+               {activePeriod ? (activePeriod.access_status === 'eligible' ? (activePeriod.is_current ? 'Puede entrar' : 'Sin membresía vigente') : activePeriod.access_status === 'branch_restricted' ? 'Solo en otra sucursal' : activePeriod.access_status === 'restricted_unpaid' ? 'Con adeudo' : activePeriod.access_status) : reloadState && !endsOn ? 'Sin membresía' : statusInfo.badgeLabel}
             </Badge>
           </div>
 
@@ -1070,7 +1070,7 @@ export function MemberCounterView({
                     <strong>Casillero</strong>
                     <span className="counter-rental-meta muted">
                       {lockerCode ? `Identificador ${lockerCode}` : 'Sin asignar'}
-                      {lockerExpiresAt && ` · Vence ${new Intl.DateTimeFormat('es-MX', { dateStyle: 'medium', timeZone: 'America/Mexico_City' }).format(new Date(lockerExpiresAt))}`}
+                      {lockerExpiresAt && ` · Vence ${formatDay(lockerExpiresAt)}`}
                     </span>
                   </div>
                 </div>

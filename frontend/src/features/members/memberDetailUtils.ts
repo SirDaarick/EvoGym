@@ -26,7 +26,8 @@ export function getMemberStatusInfo(member: Member, referenceDate?: string) {
 
 export function rentalStatus(expiresAt: string | null | undefined, now: string): 'none' | 'active' | 'overdue' | 'eviction-status' {
   if (!expiresAt) return 'none';
-  const expiry = Date.parse(expiresAt), current = Date.parse(now);
+  // A plain calendar day stays valid until it ends in the gym's zone.
+  const expiry = Date.parse(expiresAt.length === 10 ? `${expiresAt}T23:59:59-06:00` : expiresAt), current = Date.parse(now);
   if (!Number.isFinite(expiry) || !Number.isFinite(current)) return 'none';
   if (current <= expiry) return 'active';
   return (current - expiry) / 86400000 > 14 ? 'eviction-status' : 'overdue';

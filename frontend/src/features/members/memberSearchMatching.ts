@@ -1,12 +1,14 @@
 export const MEMBER_SEARCH_DEBOUNCE_MS = 180;
 
+const fold = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+/** Every typed word must appear, in any order and with or without accents. */
 export function matchesMemberSearch(
   member: { full_name: string; preferred_name?: string | null; phone?: string; member_number?: string | number | null },
   normalizedQuery: string,
 ): boolean {
-  return `${member.preferred_name ?? ''} ${member.full_name} ${member.phone ?? ''} ${member.member_number ?? ''}`
-    .toLocaleLowerCase('es-MX')
-    .includes(normalizedQuery);
+  const text = fold(`${member.preferred_name ?? ''} ${member.full_name} ${member.phone ?? ''} ${member.member_number ?? ''}`);
+  return fold(normalizedQuery).split(/\s+/).every(word => text.includes(word));
 }
 
 export function nextMemberResultIndex(current: number, size: number, direction: 1 | -1): number {

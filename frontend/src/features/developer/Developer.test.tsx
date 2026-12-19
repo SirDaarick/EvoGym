@@ -27,7 +27,7 @@ describe('Developer monitor', () => {
     render(<Developer request={request} />);
     expect(await screen.findByRole('article', { name: 'Tiempo en línea' })).toHaveTextContent('99.5%7 min sin servicio');
     expect(screen.getByRole('article', { name: 'Velocidad' })).toHaveTextContent('1.5 s');
-    expect(screen.getByRole('article', { name: 'Por atender' })).toHaveTextContent('1 errores · 1 reportes');
+    expect(screen.getByRole('article', { name: 'Por atender' })).toHaveTextContent('1 error · 1 reporte');
     expect(screen.getByText('1,000 tokens')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '7 días' }));
     await waitFor(() => expect(request).toHaveBeenLastCalledWith('/api/v1/developer/status?hours=168', expect.anything()));

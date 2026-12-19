@@ -7,10 +7,7 @@ import { PENDING_TRANSFER_VIEW, PendingTransferQueue } from './PendingTransferQu
 export function History({ apiRequest }: { apiRequest: AuthenticatedRequest }) {
   const [params, setParams] = useSearchParams();
   const pending = params.get('view') === PENDING_TRANSFER_VIEW;
-  return <>
-    {pending && <PageHeader eyebrow="HISTORIAL" title="Historial de movimientos"
-      description="Consulta las transferencias que todavía no se han verificado." />}
-    <label className="history-toggle">
+  const toggle = <label className="history-toggle">
       <input type="checkbox" checked={pending} onChange={event => {
         const next = new URLSearchParams(params);
         if (event.target.checked) next.set('view', PENDING_TRANSFER_VIEW);
@@ -18,7 +15,11 @@ export function History({ apiRequest }: { apiRequest: AuthenticatedRequest }) {
         setParams(next);
       }} />
       Solo transferencias pendientes
-    </label>
-    {pending ? <PendingTransferQueue apiRequest={apiRequest} /> : <LiveHistory apiRequest={apiRequest} />}
+    </label>;
+  if (!pending) return <LiveHistory apiRequest={apiRequest} action={toggle} />;
+  return <>
+    <PageHeader eyebrow="HISTORIAL" title="Historial de movimientos"
+      description="Transferencias que todavía nadie ha revisado en el banco." action={toggle} />
+    <PendingTransferQueue apiRequest={apiRequest} />
   </>;
 }

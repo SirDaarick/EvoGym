@@ -177,7 +177,7 @@ describe('member workflow', () => {
       }} /></MemoryRouter>);
       const button = screen.getByRole('button', { name: 'Registrar entrada' });
       expect(button).toBeDisabled();
-      expect(screen.queryByText('Elegible')).not.toBeInTheDocument();
+      expect(screen.queryByText('Puede entrar')).not.toBeInTheDocument();
       await userEvent.click(button);
       expect(onCheckIn).not.toHaveBeenCalled();
     });
@@ -283,7 +283,7 @@ describe('member workflow', () => {
       });
       try {
         render(<MemoryRouter initialEntries={['/reception/members/member-f05']}><ApiMemberDetail role="RECEPTION" request={request} isAdmin={false} /></MemoryRouter>);
-        expect(await screen.findByText('Adeudo pendiente · verificar acceso')).toBeVisible();
+        expect(await screen.findByText('Con adeudo · revisa antes de dar entrada')).toBeVisible();
         await userEvent.click(await screen.findByRole('button', { name: 'Registrar entrada' }));
         if (decision === 'blocked') {
           expect(await screen.findByRole('alert', { name: 'Resultado de asistencia' })).toHaveTextContent('La transferencia está pendiente');
@@ -327,7 +327,7 @@ describe('member workflow', () => {
       expect(await screen.findByRole('heading', { name: 'Socio sin plan' })).toBeVisible();
       expect(screen.queryByRole('dialog', { name: 'Confirmar entrada con adeudo' })).not.toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Registrar entrada' })).toBeDisabled();
-      expect(screen.queryByText('Elegible')).not.toBeInTheDocument();
+      expect(screen.queryByText('Puede entrar')).not.toBeInTheDocument();
       expect(request.mock.calls.filter(([path]) => path.startsWith('/api/v1/member-check-ins/branches/'))).toHaveLength(1);
     });
 
@@ -841,9 +841,9 @@ describe('member workflow', () => {
       // Verify modal is closed
       expect(screen.queryByRole('heading', { name: /Venta de membresía · Marcos Venta/i })).not.toBeInTheDocument();
 
-      // Verify hero badge updated to "Elegible" and check-in button enabled
+      // Verify hero badge updated to "Puede entrar" and check-in button enabled
       await waitFor(() => {
-        expect(screen.getAllByText('Elegible').length).toBeGreaterThanOrEqual(1);
+        expect(screen.getAllByText('Puede entrar').length).toBeGreaterThanOrEqual(1);
       });
       expect(screen.getByRole('button', { name: 'Registrar entrada' })).toBeEnabled();
       expect(screen.getByText(/Vence 30\/11\/2026/)).toBeInTheDocument();

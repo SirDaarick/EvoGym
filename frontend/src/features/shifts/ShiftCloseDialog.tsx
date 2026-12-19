@@ -595,7 +595,7 @@ function ShiftCloseDialogView({ isOpen, shiftName, expectedCashMinor, expectedCa
                       <textarea
                         id="shift-closing-notes"
                         rows={2}
-                        placeholder="Observaciones o arqueo..."
+                        placeholder="Si falta o sobra dinero, escribe por qué"
                         value={draft.closingNotes ?? ''}
                         onChange={event => onUpdateDraft('closingNotes', event.target.value)}
                       />

@@ -4,6 +4,7 @@ import {
   type ErrorItem, type EventLevel, type ProblemReport, type ReportStatus, type RouteStat, type SystemEventItem, type SystemStatus,
 } from '../../api/developerApi';
 import type { ApiRequest } from '../../api/http';
+import { counted } from '../../shared/formatters/count';
 import { BarList, ColumnChart, ShareMeter } from '../../shared/charts';
 import { StatTile } from '../../shared/StatTile';
 import { handleTabKeyDown } from '../../shared/tabNavigation';
@@ -114,7 +115,7 @@ function Status({ data, byDay }: { data: SystemStatus; byDay: boolean }) {
         detail={traffic.failed ? `${number(traffic.failed)} con error` : 'Ninguna con error'} />
       <StatTile label="Velocidad" value={duration(traffic.p95_ms)} detail={`95 de cada 100 tardan menos. Promedio: ${duration(traffic.average_ms)}`} />
       <StatTile label="Por atender" value={number(openErrors + data.reports_open)}
-        detail={`${openErrors} errores · ${data.reports_open} reportes`} />
+        detail={`${counted(openErrors, 'error', 'errores')} · ${counted(data.reports_open, 'reporte', 'reportes')}`} />
     </div>
     <div className="developer-grid">
       <Panel className="developer-span-8"><h2>Peticiones por {byDay ? 'día' : 'hora'}</h2>

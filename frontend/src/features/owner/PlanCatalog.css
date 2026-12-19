@@ -55,9 +55,7 @@
 .plan-kpi-title {
   font-size: 13px;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  color: var(--color-muted);
+  color: var(--color-ink);
   margin: 0;
 }
 

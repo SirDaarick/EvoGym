@@ -897,7 +897,7 @@ export function AlertCenter({ apiRequest: explicitRequest, branchId: explicitBra
           </div>
           {isLiveMode && <p className="muted">
             Los pagos pendientes, casilleros cancelados y cambios de costo aparecen aunque sean de otras fechas.
-            {typeof period !== 'object' && ' Las diferencias de caja e inventario son del periodo del Resumen.'}
+            {typeof period !== 'object' && ' Las diferencias de caja e inventario sí son solo del periodo elegido.'}
           </p>}
       </Panel>
 
@@ -952,12 +952,12 @@ export function AlertCenter({ apiRequest: explicitRequest, branchId: explicitBra
             Falta confirmar que llegaron al banco.
           </p>
           <Link to="/owner/history" className="alert-kpi-link">
-            Auditar historial →
+            Revisar historial →
           </Link>
         </Panel>
 
         <Panel className="alert-chart-card">
-          <h2>Distribución por categoría</h2>
+          <h2>Alertas por tipo</h2>
           <div className="alert-chart-body">
             <div
               className="alert-donut-wrap"
@@ -966,7 +966,7 @@ export function AlertCenter({ apiRequest: explicitRequest, branchId: explicitBra
               {donutDefinition ? (
                 <Chart
                   definition={donutDefinition}
-                  height={170}
+                  height={250}
                   ariaLabel="Distribución de alertas por categoría"
                 />
               ) : (

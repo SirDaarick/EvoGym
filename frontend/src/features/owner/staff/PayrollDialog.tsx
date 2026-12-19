@@ -1,3 +1,4 @@
+import { formatDay } from '@/shared/formatters/date';
 import { useState } from 'react';
 import { formatMoney, parseMoney } from '@/shared/formatters/money';
 import { Button, Field } from '@/shared/ui';
@@ -65,7 +66,7 @@ export function PayrollDialog({ dialog, currentWeekStart, busy, serverError, onS
         Los pagos y adelantos de nómina salen de la cuenta del dueño (no descuenta de la caja del turno).
       </p>
       {dialog.mode === 'advance' ? <>
-        {dialog.targetWeek !== currentWeekStart && <p className="badge badge-neutral">Semana del {dialog.targetWeek}</p>}
+        {dialog.targetWeek !== currentWeekStart && <p className="badge badge-neutral">Semana del {formatDay(dialog.targetWeek)}</p>}
         <Field id="payroll-amount" label="Importe" value={advanceText} error={amountError} disabled={busy}
           onChange={event => setAdvanceText(event.target.value)} />
         <Button variant="secondary" disabled={busy} onClick={() => setAdvanceText((item.daily_minor / 100).toFixed(2))}>
@@ -86,7 +87,7 @@ export function PayrollDialog({ dialog, currentWeekStart, busy, serverError, onS
           Adelantos: −{formatMoney(item.advances_minor)}
           {item.advance_payment_method ? ` (${item.advance_payment_method === 'cash' ? 'Efectivo' : 'Transferencia'})` : ''}
         </p>
-        <p>Neto a liquidar: {formatMoney(item.net_minor)}</p>
+        <p>Total a pagar: {formatMoney(item.net_minor)}</p>
         <div className="field">
           <label htmlFor="payroll-method">Método de pago</label>
           <select id="payroll-method" value={method} disabled={busy} onChange={event => setMethod(event.target.value as 'cash' | 'transfer')}>
@@ -105,7 +106,7 @@ export function PayrollDialog({ dialog, currentWeekStart, busy, serverError, onS
             </select>
           </div>}
           <span className="muted" style={{ fontSize: '0.82rem', display: 'block', marginTop: '4px' }}>
-            Si el personal solicita un anticipo al cobrar su semana, se deducirá del siguiente periodo.
+            Se descontará del pago de la próxima semana.
           </span>
         </div>
       </>}

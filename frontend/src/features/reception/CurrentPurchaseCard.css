@@ -21,7 +21,8 @@
 }
 
 /* Reception operational modals: grow with the content (no clipped details) but keep the footer action on screen. */
-.staff-modal-card .current-purchase-card {
+.staff-modal-card .current-purchase-card,
+.current-purchase-card--modal {
   margin: 0;
   height: auto;
   max-height: calc(100dvh - 140px);
@@ -596,9 +597,10 @@
   font-weight: 600;
   cursor: pointer;
 }
+.current-purchase-card .cart-credit-toggle input { flex: none; width: 18px; height: 18px; min-height: 18px; margin: 0; }
 .current-purchase-card .cart-credit-summary {
   font-size: 12px;
   color: var(--color-muted);
 }
 
-.cart-payment-context label input { width: 100%; }
+.cart-payment-context label input:not([type='checkbox']) { width: 100%; }

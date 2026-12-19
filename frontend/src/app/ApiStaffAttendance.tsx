@@ -50,5 +50,5 @@ export function ApiStaffAttendance() {
 
   if (loading) return <Panel><div role="status">Cargando personal…</div></Panel>;
   if (error) return <Panel><EmptyState title="Asistencia no disponible">{error}</EmptyState></Panel>;
-  return <StaffAttendanceView liveRequest={request} liveStaff={staff} branchId={branchId} />;
+  return <StaffAttendanceView liveRequest={request} liveStaff={staff} branchId={branchId} actorName={principal?.identity.display_name} />;
 }

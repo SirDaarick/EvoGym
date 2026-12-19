@@ -109,6 +109,7 @@
 }
 
 .rubber-segment__copy {
+  height: 100%;
   color: inherit;
   opacity: 1;
   cursor: default;

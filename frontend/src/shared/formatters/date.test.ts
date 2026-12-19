@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GYM_TIME_ZONE, addDays, businessDate, getDayOfWeekInGymTz, getHourInGymTz, getMexicoCityDateKey, localDateKey } from './date';
+import { formatDay, GYM_TIME_ZONE, addDays, businessDate, getDayOfWeekInGymTz, getHourInGymTz, getMexicoCityDateKey, localDateKey } from './date';
 
 describe('businessDate', () => {
   it('uses the gym time zone, not UTC', () => {
@@ -18,6 +18,8 @@ describe('localDateKey', () => {
     expect(localDateKey('2026-11-04T01:30:00Z')).toBe('2026-11-03');
     expect(localDateKey(new Date('2026-11-04T12:00:00Z'))).toBe('2026-11-04');
     expect(localDateKey('nope')).toBe('');
+    expect(formatDay('2027-02-19')).toBe('19 feb 2027');
+    expect(formatDay('2026-11-04T01:30:00Z')).toBe('3 nov 2026');
     expect(getMexicoCityDateKey('nope')).toBeNull();
   });
 });

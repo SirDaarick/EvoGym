@@ -124,7 +124,7 @@ export function MemberSearch({ role, request }: { role: Role; request: Authentic
       buckets[status].push({
         id: item.id,
         title: item.preferred_name || item.full_name,
-        description: formatLiveDescription(item, status),
+        description: [item.preferred_name && item.preferred_name !== item.full_name ? item.full_name : '', formatLiveDescription(item, status)].filter(Boolean).join(' · '),
       });
     }
     return (['active', 'expired', 'inactive'] as const).map(status => ({

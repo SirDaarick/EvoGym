@@ -50,9 +50,7 @@
 .staff-att-kpi-title {
   font-size: 13px;
   font-weight: 600;
-  color: var(--color-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
+  color: var(--color-ink);
   margin: 0;
 }
 
@@ -150,9 +148,7 @@
 .staff-att-filter-label {
   font-size: 12px;
   font-weight: 700;
-  color: var(--color-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.3px;
+  color: var(--color-ink);
 }
 
 .staff-att-pill-group {

@@ -243,6 +243,8 @@
   .field-error { font-size: 14px; color: #A32222; margin: 4px 0; }
   .field input[aria-invalid=true] { border-color: #A32222; }
   .table-region { overflow-x: auto; }
+/* Phones: scroll the table sideways instead of breaking every word. */
+@media (max-width: 640px) { .table-region table, .staff-audit-table { min-width: 640px; } }
   .workspace-footer { font-size: 12px; color: var(--color-muted); padding: 24px 32px 32px; margin-top: auto; border-top: 1px solid var(--color-divider); display: flex; flex-direction: column; gap: 14px; background: var(--color-surface); }
   .reset-status { font-size: 13px; margin: 0; padding: 0; color: #175D3B; min-height: 20px; }
   .workspace-footer-note { margin: 0; font-size: 12px; color: var(--color-muted); }
@@ -3544,8 +3546,10 @@
 .page-header, .header-actions, .header-search-group { flex-wrap: wrap; }
 .page-header > *, .panel > *, .header-search-group > * { min-width: 0; }
 .panel, .clay-card { overflow-wrap: anywhere; }
+/* Table columns keep at least one whole word; the region scrolls when they do not fit. */
+.panel table, .clay-card table { overflow-wrap: break-word; }
 .badge, .button { overflow-wrap: normal; white-space: nowrap; }
-.history-toggle { display: flex; width: fit-content; align-items: center; gap: 10px; min-height: 44px; margin: 0 0 20px auto; padding: 8px 16px; border: 1px solid var(--color-divider); border-radius: var(--radius-control); background: var(--color-surface); font-size: 14px; font-weight: 600; cursor: pointer; }
+.history-toggle { display: flex; width: fit-content; align-items: center; gap: 10px; min-height: 44px; padding: 8px 16px; border: 1px solid var(--color-divider); border-radius: var(--radius-control); background: var(--color-surface); font-size: 14px; font-weight: 600; cursor: pointer; }
 button, select, .button, .header-actions .theme-toggle, .sidebar-toggle { min-height: 44px; }
 button, .button, .header-actions .theme-toggle, .sidebar-toggle { min-width: 44px; }
 @media (max-width: 640px) {

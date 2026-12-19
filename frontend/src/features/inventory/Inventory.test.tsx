@@ -128,11 +128,11 @@ describe('Inventory catalog preview', () => {
     expect(screen.getByLabelText(/Cantidad de Suero 500ml/)).toHaveTextContent('5');
 
     // Confirm restock
-    const confirmBtn = screen.getByRole('button', { name: 'Confirmar recepción' });
+    const confirmBtn = screen.getByRole('button', { name: 'Guardar entrada' });
     expect(confirmBtn).toBeEnabled();
     fireEvent.click(confirmBtn);
 
-    expect(await screen.findByText('Recepción de 5 unidad(es) confirmada.')).toBeInTheDocument();
+    expect(await screen.findByText('Entrada guardada: 5 unidades más en el inventario.')).toBeInTheDocument();
     expect(mockRequest).toHaveBeenCalledWith(
       '/api/v1/inventory/branches/branch-1/movements',
       expect.objectContaining({ method: 'POST' })

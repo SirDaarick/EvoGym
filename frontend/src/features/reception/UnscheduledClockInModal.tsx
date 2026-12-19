@@ -316,7 +316,7 @@ export function UnscheduledClockInModal({
                 padding: '2px 8px',
                 borderRadius: '6px',
                 background: 'rgba(34, 197, 94, 0.12)',
-                color: '#15803d',
+                color: 'var(--color-success)',
                 fontWeight: 600,
               }}
             >

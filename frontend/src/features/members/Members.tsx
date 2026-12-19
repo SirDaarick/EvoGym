@@ -894,7 +894,7 @@ function LiveMemberDetail({
           action={
             <div className="member-hero-actions">
               <Badge tone={statusTone}>
-                {currentPeriod ? (currentPeriod.access_status === 'eligible' ? (isEligible ? 'Elegible' : 'Sin membresía vigente') : currentPeriod.access_status === 'branch_restricted' ? 'Restringido a otra sucursal' : currentPeriod.access_status === 'restricted_unpaid' ? (canVerifyWithDebt ? 'Adeudo pendiente · verificar acceso' : 'Restringido por adeudo') : currentPeriod.access_status) : ({ active: 'Sin membresía vigente', inactive: 'Inactivo', expired: 'Vencido', suspended: 'Suspendido', pending: 'Pendiente' } as Record<string, string>)[status] ?? 'Estado no disponible'}
+                {currentPeriod ? (currentPeriod.access_status === 'eligible' ? (isEligible ? 'Puede entrar' : 'Sin membresía vigente') : currentPeriod.access_status === 'branch_restricted' ? 'Solo en otra sucursal' : currentPeriod.access_status === 'restricted_unpaid' ? (canVerifyWithDebt ? 'Con adeudo · revisa antes de dar entrada' : 'Con adeudo') : currentPeriod.access_status) : ({ active: 'Sin membresía vigente', inactive: 'Inactivo', expired: 'Vencido', suspended: 'Suspendido', pending: 'Pendiente' } as Record<string, string>)[status] ?? 'Estado no disponible'}
               </Badge>
               {onCheckIn && (
                 <div className="member-attendance-action">

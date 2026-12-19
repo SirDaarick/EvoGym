@@ -123,6 +123,8 @@ describe('member detail presentation', () => {
     expect(rentalStatus('2026-09-30T00:00:00-06:00', '2026-10-01T00:00:00-06:00')).toBe('overdue');
     expect(rentalStatus('2026-09-16T00:00:00-06:00', '2026-10-01T00:00:00-06:00')).toBe('eviction-status');
     expect(rentalStatus(null, '2026-10-01T00:00:00-06:00')).toBe('none');
+    expect(rentalStatus('2026-10-01', '2026-10-01T20:00:00-06:00')).toBe('active');
+    expect(rentalStatus('2026-10-01', '2026-10-02T08:00:00-06:00')).toBe('overdue');
   });
 
   it('shows the attributed purchase table without rendering an empty membership table', async () => {
@@ -355,8 +357,8 @@ describe('member reload contract consumption (P2.4)', () => {
 
     expect(screen.queryByText('Estado sincronizado del socio')).not.toBeInTheDocument();
     expect(screen.getByText('Membresía Semestral Élite')).toBeVisible();
-    expect(screen.getByText(/2026-10-01 al 2027-04-01/)).toBeVisible();
-    expect(screen.getByText('Elegible')).toBeVisible();
+    expect(screen.getByText(/1 oct 2026 al 1 abr 2027/)).toBeVisible();
+    expect(screen.getByText('Puede entrar')).toBeVisible();
     expect(screen.getByText('Multisucursal')).toBeVisible();
 
     expect(screen.getByText('Muestra Muay Thai')).toBeVisible();

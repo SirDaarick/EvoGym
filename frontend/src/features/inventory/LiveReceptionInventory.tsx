@@ -1,3 +1,4 @@
+import { counted } from '../../shared/formatters/count';
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { EmptyState, Notice, SkeletonProductGrid } from '../../shared/ui';
@@ -71,8 +72,8 @@ export function LiveReceptionInventory({ apiRequest }: { apiRequest: Authenticat
       setWasteReason('');
       setMovementSuccess(
         movementKind === 'restock'
-          ? `Recepción de ${quantity} unidad(es) confirmada.`
-          : `Merma de ${quantity} unidad(es) registrada.`
+          ? `Entrada guardada: ${counted(quantity, 'unidad', 'unidades')} más en el inventario.`
+          : `Merma guardada: ${counted(quantity, 'unidad', 'unidades')} menos en el inventario.`
       );
     } catch (err) {
       setActionError(messageOf(err, 'Error al registrar movimiento.'));
@@ -113,7 +114,7 @@ export function LiveReceptionInventory({ apiRequest }: { apiRequest: Authenticat
     <>
       <InventoryHeading
         eyebrow="INVENTARIO"
-        description="Selecciona productos y ajusta las cantidades para registrar recepciones, mermas o compras."
+        description="Elige un producto y la cantidad para registrar lo que llegó, lo que se perdió o lo que compraste."
         search={inv.search}
         onSearchChange={inv.setSearch}
       />

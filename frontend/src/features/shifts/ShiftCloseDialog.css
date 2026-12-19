@@ -419,7 +419,7 @@
   border-color: var(--color-primary);
 }
 .denomination-input-wrap input[aria-invalid="true"] {
-  border-color: #b42318;
+  border-color: var(--color-danger);
 }
 .shift-close-subtotal {
   min-height: 0.95rem;
@@ -475,7 +475,7 @@
   font-size: 1.15rem;
 }
 .shift-close-summary .shift-close-difference dd.is-negative {
-  color: #b42318;
+  color: var(--color-danger);
 }
 .shift-close-summary .shift-close-difference dd.is-positive {
   color: var(--color-primary-ink);

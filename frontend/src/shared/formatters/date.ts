@@ -106,6 +106,12 @@ export function formatExpenseTime(timestamp: string): string {
   return `${displayTimeFormatter.format(d)} hrs`;
 }
 
+/** `2026-11-22` or a timestamp → `22 nov 2026`; a plain calendar day is never shifted by the time zone. */
+export function formatDay(value: string): string {
+  const timeZone = value.length === 10 ? 'UTC' : GYM_TIME_ZONE;
+  return new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short', year: 'numeric', timeZone }).format(new Date(value));
+}
+
 /** `2026-11-22` → `22/11/2026` without timezone conversion (the key is already a local calendar day). */
 export function formatDateKey(key: string): string {
   return /^\d{4}-\d{2}-\d{2}$/.test(key) ? key.split('-').reverse().join('/') : key;

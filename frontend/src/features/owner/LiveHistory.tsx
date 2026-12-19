@@ -1,5 +1,5 @@
 import { categoryLabels, validPeriod, type HistoryCategory, type ReportingPeriod } from '@/domain/reporting';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import type { AuthenticatedRequest } from '../../api/membershipCheckoutApi';
 import { getOwnerHistory, type OwnerHistoryRecord } from '../../api/ownerHistoryApi';
@@ -13,7 +13,7 @@ import { PeriodFields } from './PeriodFields';
 const PAGE_SIZE = 50;
 const LOAD_ERROR = 'No se pudo cargar el historial de movimientos.';
 
-export function LiveHistory({ apiRequest }: { apiRequest: AuthenticatedRequest }) {
+export function LiveHistory({ apiRequest, action }: { apiRequest: AuthenticatedRequest; action?: ReactNode }) {
   // Period starts null: the server resolves the default range using the branch business date/timezone.
   const [period, setPeriod] = useState<ReportingPeriod | null>(null);
   const [timezone, setTimezone] = useState<string | undefined>(undefined);
@@ -74,6 +74,7 @@ export function LiveHistory({ apiRequest }: { apiRequest: AuthenticatedRequest }
         eyebrow="HISTORIAL"
         title="Historial de movimientos"
         description="Todo lo que se cobró, vendió, contó o cambió en el gimnasio."
+        action={action}
       />
       <Panel>
         {period && <PeriodFields period={period} onChange={setPeriod} timezone={timezone} />}

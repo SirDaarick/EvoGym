@@ -694,7 +694,7 @@ function LiveInventoryAnalytics({ apiRequest }: { apiRequest: AuthenticatedReque
         {/* KPI 2: Unidades vendidas e ingresos */}
         <Panel className="inventory-kpi-card">
           <div className="inventory-kpi-header">
-            <p className="inventory-kpi-title">Ventas de productos ({analytics.period === 'all' ? 'Histórico' : analytics.period})</p>
+            <p className="inventory-kpi-title">Ventas {({ today: 'de hoy', week: 'de la semana', month: 'del mes' } as Record<string, string>)[analytics.period] ?? 'de siempre'}</p>
             <div className="inventory-kpi-icon-wrap" aria-hidden="true">
               <HugeiconsIcon icon={Cash01Icon} size={20} />
             </div>
@@ -713,7 +713,7 @@ function LiveInventoryAnalytics({ apiRequest }: { apiRequest: AuthenticatedReque
         {/* KPI 3: Alertas de rotación */}
         <Panel className="inventory-kpi-card">
           <div className="inventory-kpi-header">
-            <p className="inventory-kpi-title">Alertas de rotación</p>
+            <p className="inventory-kpi-title">Por resurtir</p>
             <div className="inventory-kpi-icon-wrap" aria-hidden="true">
               <HugeiconsIcon icon={Alert01Icon} size={20} />
             </div>
@@ -783,9 +783,9 @@ function LiveInventoryAnalytics({ apiRequest }: { apiRequest: AuthenticatedReque
         <Panel className="inventory-chart-panel">
           <div className="inventory-panel-header">
             <div>
-              <h2 className="inventory-panel-title">Ranking de rotación</h2>
+              <h2 className="inventory-panel-title">Lo que más se mueve</h2>
               <p className="inventory-panel-desc">
-                Ordenado por {chartMetric === 'units' ? 'unidades desplazadas' : 'ingreso total'}
+                Ordenado por {chartMetric === 'units' ? 'piezas vendidas' : 'ingreso total'}
               </p>
             </div>
           </div>

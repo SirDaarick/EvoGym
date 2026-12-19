@@ -332,7 +332,7 @@ describe('API product routes', () => {
     expect(screen.getByRole('region', { name: 'Períodos de membresía' })).toBeInTheDocument();
     expect(await screen.findByText('Plan adicional')).toBeInTheDocument();
     expect(await screen.findByText('Adeudos pendientes')).toBeInTheDocument();
-    expect(screen.getByText('order-1')).toBeInTheDocument();
+    expect(screen.queryByText('order-1')).not.toBeInTheDocument();
     expect(screen.getByText('$150.00 MXN')).toBeInTheDocument();
     expect(screen.getByText('$125.00 MXN')).toBeInTheDocument();
     expect(screen.queryByText(/0 meses/i)).not.toBeInTheDocument();

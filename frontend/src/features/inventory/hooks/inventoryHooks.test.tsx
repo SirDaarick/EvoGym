@@ -51,8 +51,8 @@ describe('inventory hooks', () => {
     mount(request);
     expect(await screen.findByText('Stock: 20')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Seleccionar Suero/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Confirmar recepción' }));
-    expect(await screen.findByText('Recepción de 1 unidad(es) confirmada.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar entrada' }));
+    expect(await screen.findByText('Entrada guardada: 1 unidad más en el inventario.')).toBeInTheDocument();
     expect(await screen.findByText('Stock: 21')).toBeInTheDocument();
     expect(request.mock.calls.filter(([p]) => String(p).includes('/stock?')).length).toBeGreaterThanOrEqual(2);
   });

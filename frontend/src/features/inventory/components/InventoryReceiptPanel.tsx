@@ -33,12 +33,12 @@ export function InventoryReceiptPanel(props: InventoryReceiptPanelProps) {
       <Panel className="inventory-receipt-panel">
         <p className="eyebrow">OPERACIÓN</p>
         <h2 id="inventory-receipt-heading">
-          {kind === 'restock' ? 'Recepción de inventario' : 'Merma de inventario'}
+          {kind === 'restock' ? 'Entrada de mercancía' : 'Merma'}
         </h2>
 
         <div className="inventory-mode-toggle" role="group" aria-label="Tipo de movimiento">
           <Button type="button" variant={kind === 'restock' ? 'primary' : 'secondary'} onClick={() => props.onKindChange('restock')} aria-pressed={kind === 'restock'}>
-            Recepción
+            Entrada
           </Button>
           <Button type="button" variant={kind === 'waste' ? 'primary' : 'secondary'} onClick={() => props.onKindChange('waste')} aria-pressed={kind === 'waste'}>
             Merma
@@ -115,7 +115,7 @@ export function InventoryReceiptPanel(props: InventoryReceiptPanelProps) {
             disabled={isSubmitting || !product || quantity <= 0 || (kind === 'waste' && !wasteReason.trim())}
             onClick={props.onConfirm}
           >
-            {kind === 'waste' ? 'Confirmar merma' : 'Confirmar recepción'}
+            {kind === 'waste' ? 'Confirmar merma' : 'Guardar entrada'}
           </Button>
         </div>
 

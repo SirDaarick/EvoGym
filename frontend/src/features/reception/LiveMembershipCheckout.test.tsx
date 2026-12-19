@@ -288,7 +288,7 @@ describe('LiveMembershipCheckout', () => {
 
     expect(await screen.findByRole('heading', { name: 'Abono registrado' })).toBeInTheDocument();
     expect(screen.getByText(/Abono en efectivo confirmado por \$100\.00/)).toBeInTheDocument();
-    expect(screen.getByText(/Saldo restante del pedido: \$150\.00 MXN/)).toBeInTheDocument();
+    expect(screen.getByText(/Todavía debe: \$150\.00 MXN/)).toBeInTheDocument();
     expect(onSaleCompleted).toHaveBeenCalledTimes(1);
     unmount();
 
