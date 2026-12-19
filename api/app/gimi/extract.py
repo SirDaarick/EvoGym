@@ -54,6 +54,9 @@ def _expense(text: str) -> dict[str, Any]:
     concept = re.sub(r"\s+", " ", rest).strip(" .,;:¿?¡!$")
     while (shorter := re.sub(r"^(de|del|en|por|para|que|y|a)\s+|\s+(de|del|en|por|para|y|a)$|^(de|del|en|por|para|que|y|a)$", "", concept, flags=re.IGNORECASE)) != concept:
         concept = shorter
+    # Only a capitalized name counts as a person or shop: "recarga a extintores" keeps its whole concept.
+    if payee := re.search(r"^(.{3,}?)\s+(?:[Pp]agad[oa]s?\s+)?(?:a|al)\s+(?:la\s+|el\s+)?([A-ZÁÉÍÓÚÑ].{1,159})$", concept):
+        concept, params["payee_name"] = payee.group(1), payee.group(2)
     if len(concept) >= 3:
         params["concept"] = concept[0].upper() + concept[1:255]
         found = fold(concept)

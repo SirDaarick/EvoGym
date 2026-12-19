@@ -202,6 +202,15 @@ def test_list_members_query_search_and_status(tmp_path):
             assert res_name.total == 1
             assert res_name.items[0].member_number == "SOC-0001"
 
+            # Accents, case and word order do not matter
+            renamed = session.query(Member).filter_by(member_number="SOC-0005").one()
+            original, renamed.full_name = renamed.full_name, "José Núñez Ávila"
+            session.flush()
+            for typed in ("jose nunez", "NÚÑEZ José", "avila"):
+                assert [m.member_number for m in list_members(session, search=typed).items] == ["SOC-0005"], typed
+            renamed.full_name = original
+            session.flush()
+
             # Search by phone
             res_phone = list_members(session, search="555-1003")
             assert res_phone.total == 1

@@ -5,7 +5,7 @@ from typing import NamedTuple
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import case, func, or_, select
+from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -13,7 +13,19 @@ from app.db.models.members import Member, MemberEligibilityRecord, MemberNote
 from app.db.models.membership_debts import MembershipDebt
 from app.db.models.membership_debt_payments import MembershipDebtPayment
 from app.db.models.memberships import MembershipPeriod
+from app.gimi.text import fold
 from app.members.schemas import CreateMemberDTO, UpdateMemberDTO
+
+
+_ACCENTS = (("á", "a"), ("é", "e"), ("í", "i"), ("ó", "o"), ("ú", "u"), ("ü", "u"), ("ñ", "n"))
+
+
+def _folded(column):
+    """Column without accents or case, so "jose nunez" finds "José Núñez" on PostgreSQL and SQLite."""
+    folded = func.lower(func.coalesce(column, ""))
+    for accented, plain in _ACCENTS:
+        folded = func.replace(func.replace(folded, accented.upper(), plain), accented, plain)
+    return folded
 
 
 DIRECT_SORT_COLUMNS = {
@@ -141,9 +153,9 @@ def list_members(
     if search is not None and search.strip():
         term = f"%{search.strip()}%"
         digits = "".join(ch for ch in search if ch.isdigit())
+        names = _folded(Member.preferred_name).concat(" ").concat(_folded(Member.full_name))
         conditions = [
-            Member.full_name.ilike(term),
-            Member.preferred_name.ilike(term),
+            and_(*(names.contains(word, autoescape=True) for word in fold(search).split())),
             Member.phone.ilike(term),
             Member.member_number.ilike(term),
         ]

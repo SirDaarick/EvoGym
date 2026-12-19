@@ -91,6 +91,10 @@ def test_postgres_audit_commits_with_caller_and_probe_is_bounded(monkeypatch):
                 occurred_at=now,
                 locked_until=now + timedelta(minutes=5),
             ))
+        # A previous suite may have installed pgvector in public; the schema's own tables still resolve first.
+        monkeypatch.setenv("EVOGYM_DATABASE_URL", base_url.update_query_dict({
+            "options": f"-c search_path={schema},public -c statement_timeout=15000 -c lock_timeout=5000",
+        }).render_as_string(hide_password=False))
         command.upgrade(config, "head")
         with factory() as session:
             assert session.scalar(select(StaffCredential).where(StaffCredential.staff_id == staff_id)) is not None
