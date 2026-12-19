@@ -235,7 +235,7 @@ function MemberDirectory({
       {
         id: 'phone',
         accessorFn: member => member.phone || '',
-        header: 'Numero',
+        header: 'Número',
         cell: ({ row }) => {
           const phone = row.original.phone;
           return (
@@ -256,7 +256,7 @@ function MemberDirectory({
           return (
             <div className="member-plan-cell">
               <span className="member-plan-name">
-                {member.membership ? member.membership.planName : apiStatus ? 'Estado registrado' : 'Sin membresía'}
+                {member.membership ? member.membership.planName : apiStatus ? null : 'Sin membresía'}
               </span>
               <Badge tone={apiStatus === 'active' ? 'success' : apiStatus ? 'neutral' : info.tone}>{apiStatus ? ({ active: 'Activo', inactive: 'Inactivo', expired: 'Vencido', suspended: 'Suspendido', pending: 'Pendiente' } as Record<string, string>)[apiStatus] ?? apiStatus : info.badgeLabel}</Badge>
             </div>
@@ -266,7 +266,7 @@ function MemberDirectory({
       {
         id: 'endsOn',
         accessorFn: member => member.membership?.endsOn ?? statuses?.[member.id]?.endsOn ?? '',
-        header: 'Fecha vencimiento',
+        header: 'Vence',
         cell: ({ row }) => {
           const member = row.original;
           const endsOn = member.membership?.endsOn ?? statuses?.[member.id]?.endsOn ?? null;
@@ -349,8 +349,8 @@ function MemberDirectory({
         title={role === 'OWNER' ? 'Directorio de socios' : 'Socios y membresías'}
         description={
           role === 'OWNER'
-            ? 'Consulta socios, estado de membresía y fechas de vencimiento registrados en el sistema.'
-            : 'Encuentra a la persona antes de registrar una operación.'
+            ? 'Busca a un socio y revisa su membresía y fecha de vencimiento.'
+            : 'Busca al socio para cobrarle, renovar o registrar su entrada.'
         }
         action={
           <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
@@ -365,7 +365,7 @@ function MemberDirectory({
             <Field
               id="member-search"
               label="Buscar socio"
-              placeholder={statuses ? 'Nombre, teléfono o número de socio' : 'Nombre, teléfono o referencia local'}
+              placeholder={statuses ? 'Nombre, teléfono o número de socio' : 'Nombre o teléfono'}
               value={activeQuery}
               onChange={event => handleQueryChange(event.target.value)}
             />
@@ -477,7 +477,7 @@ function MemberDirectory({
           </>
         ) : !error ? (
           <EmptyState title={hasActiveFilters ? 'Sin coincidencias' : 'Sin socios registrados'}>
-            {hasActiveFilters ? 'Busca otro nombre o ajusta los filtros.' : 'La API no devolvió socios para esta consulta.'}
+            {hasActiveFilters ? 'Busca otro nombre o ajusta los filtros.' : 'Todavía no hay socios en esta lista.'}
           </EmptyState>
         ) : null}
       </Panel>

@@ -16,7 +16,7 @@ describe('OfflineStatusBadge', () => {
     });
 
     render(<OfflineStatusBadge />);
-    expect(screen.getByText('Modo Contingencia')).toBeDefined();
+    expect(screen.getByText('Sin internet')).toBeDefined();
     expect(screen.getByText('5')).toBeDefined();
   });
 
@@ -31,7 +31,7 @@ describe('OfflineStatusBadge', () => {
     });
 
     render(<OfflineStatusBadge />);
-    expect(screen.getByText('Sincronizando (3)')).toBeDefined();
+    expect(screen.getByText('Enviando (3)')).toBeDefined();
   });
 
   it('renders Reintentar button when status is error and calls flushNow on click', () => {
@@ -46,7 +46,7 @@ describe('OfflineStatusBadge', () => {
     });
 
     render(<OfflineStatusBadge />);
-    const button = screen.getByText('Reintentar sync (2)');
+    const button = screen.getByText('Reintentar envío (2)');
     expect(button).toBeDefined();
 
     fireEvent.click(button);
@@ -64,7 +64,7 @@ describe('OfflineStatusBadge', () => {
     });
 
     render(<OfflineStatusBadge />);
-    expect(screen.getByText('Sincronizado')).toBeDefined();
+    expect(screen.getByText('En línea')).toBeDefined();
   });
 
   it('does not claim synchronization while queued events remain', () => {
@@ -72,7 +72,7 @@ describe('OfflineStatusBadge', () => {
       status: 'synced', isOnline: true, pendingCount: 2, lastSyncAt: null, error: null, flushNow: vi.fn(),
     });
     render(<OfflineStatusBadge />);
-    expect(screen.getByText('Pending sync (2)')).toBeInTheDocument();
+    expect(screen.getByText('Por enviar (2)')).toBeInTheDocument();
     expect(screen.queryByText('Sincronizado')).not.toBeInTheDocument();
   });
 });

@@ -12,7 +12,7 @@ describe('AdminDeviceApprovalPage', () => {
     const token = 'a'.repeat(43);
     const approveDevice = vi.fn();
     render(<AdminDeviceApprovalPage token={token} client={client(approveDevice)} />);
-    expect(screen.getByRole('button', { name: 'Approve this device' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Autorizar' })).toBeInTheDocument();
     expect(approveDevice).not.toHaveBeenCalled();
     expect(document.body).not.toHaveTextContent(token);
     expect(localStorage.length).toBe(0);
@@ -23,8 +23,8 @@ describe('AdminDeviceApprovalPage', () => {
     let finish!: () => void;
     const approveDevice = vi.fn(() => new Promise<void>(resolve => { finish = resolve; }));
     render(<AdminDeviceApprovalPage token={'b'.repeat(43)} client={client(approveDevice)} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Approve this device' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Approving…' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Autorizar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Autorizando…' }));
     expect(approveDevice).toHaveBeenCalledTimes(1);
     finish();
     expect(await screen.findByRole('status')).toHaveTextContent('Return to the original browser');
@@ -35,7 +35,7 @@ describe('AdminDeviceApprovalPage', () => {
     let finish!: () => void;
     const approveDevice = vi.fn(() => new Promise<void>(resolve => { finish = resolve; }));
     const view = render(<AdminDeviceApprovalPage token={'c'.repeat(43)} client={client(approveDevice)} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Approve this device' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Autorizar' }));
     view.unmount();
     finish();
     await waitFor(() => expect(approveDevice).toHaveBeenCalledTimes(1));

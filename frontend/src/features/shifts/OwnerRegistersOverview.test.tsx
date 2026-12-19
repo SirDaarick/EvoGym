@@ -153,11 +153,11 @@ describe('owner register overview', () => {
 
   it('keeps the empty and failed register-list states visible', async () => {
     const view = mount(api([]));
-    expect(await screen.findByText('No hay cajas activas autorizadas para esta sesión.')).toBeVisible();
+    expect(await screen.findByText('No hay cajas disponibles para ti.')).toBeVisible();
     expect(screen.queryByRole('article')).not.toBeInTheDocument();
     view.unmount();
     mount(api([], { list: true }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('El servidor no pudo completar la operación.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('No pudimos completar la operación. Intenta de nuevo en un momento.');
     expect(screen.queryByRole('article')).not.toBeInTheDocument();
   });
 });

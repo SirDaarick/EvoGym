@@ -1,0 +1,13 @@
+.period-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; padding: 14px 20px; }
+.period-bar__presets { display: flex; flex-wrap: wrap; gap: 8px; }
+.period-chip { min-height: 44px; padding: 8px 16px; border: 1px solid var(--color-divider); border-radius: var(--radius-control); background: var(--color-canvas); color: var(--color-ink); font-size: 14px; font-weight: 600; cursor: pointer; }
+.period-chip:hover { border-color: var(--color-card-hover); }
+.period-chip[aria-pressed='true'] { border-color: var(--color-primary); color: var(--color-primary-ink); }
+.period-bar__dates { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.period-bar__dates .field { display: flex; align-items: center; gap: 8px; margin: 0; }
+.period-bar__dates .field label { margin: 0; }
+.period-bar__dates .field input { width: 158px; }
+.period-bar__extra { display: flex; flex: 1 1 auto; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 12px; }
+.period-bar__extra label { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; }
+.period-bar__extra select { width: auto; }
+.period-bar__error { flex-basis: 100%; }

@@ -82,8 +82,8 @@ async function requestJson<T>(request: ApiRequest, path: string, init?: RequestI
     } catch {
       // not JSON
     }
-    const messages: Record<number, string> = { 401: 'La sesión expiró o fue revocada.', 403: 'No tienes autorización para consultar estos datos.', 404: 'No se encontró el turno solicitado.', 409: 'El turno cambió. Actualiza los datos e intenta nuevamente.', 422: 'Revisa los datos enviados e intenta nuevamente.' };
-    throw new ShiftApiError(response.status, backendMessage || messages[response.status] || (response.status >= 500 ? 'El servidor no pudo completar la operación.' : `La solicitud falló (${response.status}).`), code);
+    const messages: Record<number, string> = { 401: 'Tu sesión terminó.', 403: 'No tienes permiso para consultar estos datos.', 404: 'No se encontró el turno solicitado.', 409: 'El turno cambió. Actualiza los datos e intenta nuevamente.', 422: 'Revisa los datos e intenta de nuevo.' };
+    throw new ShiftApiError(response.status, backendMessage || messages[response.status] || (response.status >= 500 ? 'No pudimos completar la operación. Intenta de nuevo en un momento.' : `La solicitud falló (${response.status}).`), code);
   }
   return response.json() as Promise<T>;
 }

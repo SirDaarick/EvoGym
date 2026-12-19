@@ -35,7 +35,7 @@ async function json<T>(request: ApiRequest, path: string, init?: RequestInit): P
         code,
       );
     }
-    const messages: Record<number, string> = { 401: 'La sesión expiró o fue revocada.', 403: 'No tienes autorización para esta operación.', 409: 'El turno o el registro cambió. Actualiza e intenta nuevamente.', 422: 'Revisa los datos enviados e intenta nuevamente.', 501: 'La carga de fotos no está disponible.' };
+    const messages: Record<number, string> = { 401: 'Tu sesión terminó.', 403: 'No tienes permiso para esta operación.', 409: 'El turno o el registro cambió. Actualiza e intenta nuevamente.', 422: 'Revisa los datos e intenta de nuevo.', 501: 'La carga de fotos no está disponible.' };
     throw new ExpenseApiError(response.status, backendMessage || messages[response.status] || 'No se pudo completar la operación.', code);
   }
   return response.json() as Promise<T>;

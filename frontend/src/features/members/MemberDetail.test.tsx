@@ -472,7 +472,7 @@ describe('member reload contract consumption (P2.4)', () => {
 
     expect(screen.getByText(/Identificador 14/)).toBeVisible();
     expect(screen.getByText(/Socio habitual/)).toBeVisible();
-    expect(screen.getByText(/4 visitas \/ sem/)).toBeVisible();
+    expect(screen.getByText(/4 visitas por semana/)).toBeVisible();
     expect(screen.getByText('Agua Bonafont 1L')).toBeVisible();
     expect(screen.getByText('Olvidó su toalla ayer, entregar en mostrador.')).toBeVisible();
   });

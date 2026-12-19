@@ -25,7 +25,7 @@ describe('ShiftOpenModal Stepper', () => {
 
   it('keeps an unknown live inventory baseline unknown until staff counts it', () => {
     render(<ShiftOpenModal isOpen liveInventory={{ products: [{ id: 'api-product', name: 'API Producto', expectedQuantity: null, initialized: false }], window: '06:00–14:00', openerName: 'Ana' }} onClose={vi.fn()} onConfirm={vi.fn()} />);
-    fireEvent.click(screen.getByRole('button', { name: /2\. Inventario Inicial/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Contar los productos/ }));
     expect(screen.getByText('Sin registrar')).toBeInTheDocument();
       expect(screen.getByLabelText('Stock físico de API Producto')).toHaveDisplayValue('');
     expect(screen.getByText('No se conoce el stock esperado')).toBeInTheDocument();
@@ -37,13 +37,13 @@ describe('ShiftOpenModal Stepper', () => {
       { id: 'short', name: 'Shortage', expectedQuantity: 5, initialized: true },
       { id: 'surplus', name: 'Surplus', expectedQuantity: 5, initialized: true },
     ], window: '06:00–14:00', openerName: 'Ana' }} onClose={vi.fn()} onConfirm={onConfirm} />);
-    await userEvent.click(screen.getByRole('button', { name: 'Continuar a Inventario →' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Continuar al inventario →' }));
     fireEvent.change(screen.getByLabelText('Stock físico de Shortage'), { target: { value: '4' } });
     fireEvent.change(screen.getByLabelText('Stock físico de Surplus'), { target: { value: '6' } });
     await userEvent.selectOptions(screen.getByLabelText('Motivo de diferencia para Shortage'), 'Merma detectada al abrir');
     await userEvent.selectOptions(screen.getByLabelText('Motivo de diferencia para Surplus'), 'Producto dañado / roto');
-    await userEvent.click(screen.getByRole('button', { name: 'Continuar a Resumen →' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Confirmar e Iniciar Turno' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Continuar al resumen →' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Confirmar y abrir turno' }));
     expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ counts: [
       { productId: 'short', quantity: 4, reason: 'Merma detectada al abrir' },
       { productId: 'surplus', quantity: 6, reason: 'Producto dañado / roto' },
@@ -56,24 +56,24 @@ describe('ShiftOpenModal Stepper', () => {
       { id: 'protein', name: 'Protein', expectedQuantity: 5, initialized: true },
       { id: 'water', name: 'Water', expectedQuantity: 10, initialized: true },
     ], window: '06:00–14:00', openerName: 'Ana' }} onClose={vi.fn()} onConfirm={onConfirm} />);
-    await userEvent.click(screen.getByRole('button', { name: 'Continuar a Inventario →' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Continuar al inventario →' }));
     fireEvent.change(screen.getByLabelText('Stock físico de Protein'), { target: { value: '4' } });
     fireEvent.change(screen.getByLabelText('Stock físico de Water'), { target: { value: '11' } });
 
-    await userEvent.click(screen.getByRole('button', { name: 'Continuar a Resumen →' }));
-    expect(screen.getByText('2. Inventario Inicial')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Continuar al resumen →' }));
+    expect(screen.getByText('Contar los productos')).toBeInTheDocument();
     expect(screen.getByRole('alert')).toHaveTextContent('Indica el motivo de la diferencia de Protein.');
 
     await userEvent.selectOptions(screen.getByLabelText('Motivo de diferencia para Protein'), 'Otro motivo');
     await userEvent.selectOptions(screen.getByLabelText('Motivo de diferencia para Water'), 'Otro motivo');
-    await userEvent.click(screen.getByRole('button', { name: 'Continuar a Resumen →' }));
-    expect(screen.getByText('2. Inventario Inicial')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Continuar al resumen →' }));
+    expect(screen.getByText('Contar los productos')).toBeInTheDocument();
     expect(screen.getByRole('alert')).toHaveTextContent('Indica el motivo de la diferencia de Protein.');
 
     await userEvent.type(screen.getAllByPlaceholderText('Especificar motivo...')[0], 'Conteo físico verificado');
     await userEvent.selectOptions(screen.getByLabelText('Motivo de diferencia para Water'), 'Caducidad');
-    await userEvent.click(screen.getByRole('button', { name: 'Continuar a Resumen →' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Confirmar e Iniciar Turno' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Continuar al resumen →' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Confirmar y abrir turno' }));
     expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ counts: [
       { productId: 'protein', quantity: 4, reason: 'Conteo físico verificado' },
       { productId: 'water', quantity: 11, reason: 'Caducidad' },
@@ -94,7 +94,7 @@ describe('ShiftOpenModal Stepper', () => {
     );
 
     expect(screen.getByRole('dialog')).toHaveAttribute('open');
-    expect(screen.getByText('1. Conteo de Caja Chica')).toBeInTheDocument();
+    expect(screen.getByText('Contar el efectivo')).toBeInTheDocument();
     expect(screen.getByLabelText('Recepcionista Responsable')).toBeInTheDocument();
     expect(screen.getByLabelText('Horario de Turno')).toBeInTheDocument();
 
@@ -135,7 +135,7 @@ describe('ShiftOpenModal Stepper', () => {
 
     // Type invalid float
     await userEvent.type(screen.getByLabelText('Fondo inicial (MXN)'), 'abc');
-    await userEvent.click(screen.getByRole('button', { name: 'Continuar a Inventario →' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Continuar al inventario →' }));
     expect(screen.getByRole('alert')).toHaveTextContent('Ingresa un monto válido');
 
     // Fix manual float
@@ -143,8 +143,8 @@ describe('ShiftOpenModal Stepper', () => {
     await userEvent.type(screen.getByLabelText('Fondo inicial (MXN)'), '450.50');
     expect(screen.getByText('$450.50 MXN')).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole('button', { name: 'Continuar a Inventario →' }));
-    expect(screen.getByText('2. Inventario Inicial')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Continuar al inventario →' }));
+    expect(screen.getByText('Contar los productos')).toBeInTheDocument();
   });
 
   it('navigates through Step 2 (inventory verification) and Step 3 (confirmation)', async () => {
@@ -153,30 +153,30 @@ describe('ShiftOpenModal Stepper', () => {
 
     // Step 1: Input cash ($500 x 1 = $500.00 MXN)
     await userEvent.type(screen.getByLabelText('Billete $500.00 · cantidad'), '1');
-    await userEvent.click(screen.getByRole('button', { name: 'Continuar a Inventario →' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Continuar al inventario →' }));
 
     // Step 2: count one unit less than expected and give the reason
-    expect(screen.getByText('2. Inventario Inicial')).toBeInTheDocument();
+    expect(screen.getByText('Contar los productos')).toBeInTheDocument();
     expect(screen.getByText('Agua')).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Stock físico de Agua'), { target: { value: '9' } });
     expect(screen.getByText('Merma (-1)')).toBeInTheDocument();
     await userEvent.selectOptions(screen.getByLabelText('Motivo de diferencia para Agua'), 'Merma detectada al abrir');
 
-    await userEvent.click(screen.getByRole('button', { name: 'Continuar a Resumen →' }));
-    expect(screen.getByText('3. Resumen y Confirmación')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Continuar al resumen →' }));
+    expect(screen.getByText('Revisar y confirmar')).toBeInTheDocument();
     expect(screen.getByText('Recepcionista Responsable')).toBeInTheDocument();
     expect(screen.getByText('Fondo Inicial de Caja')).toBeInTheDocument();
     expect(screen.getByText('$500.00 MXN')).toBeInTheDocument();
-    expect(screen.getByText('Detalle de Ajustes / Mermas al Abrir')).toBeInTheDocument();
+    expect(screen.getByText('Diferencias encontradas al abrir')).toBeInTheDocument();
     expect(screen.getByText('Merma -1 uds')).toBeInTheDocument();
     expect(screen.getByText(/Merma detectada al abrir/)).toBeInTheDocument();
 
     // Back button allows going back to Step 2 to modify
     await userEvent.click(screen.getByRole('button', { name: '← Modificar' }));
     expect(screen.getByText('Stock Esperado')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Continuar a Resumen →' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Continuar al resumen →' }));
 
-    await userEvent.click(screen.getByRole('button', { name: 'Confirmar e Iniciar Turno' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Confirmar y abrir turno' }));
     expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({
       openingCashMinor: 50000,
       counts: [{ productId: 'water', quantity: 9, reason: 'Merma detectada al abrir' }],
@@ -222,9 +222,9 @@ describe('ShiftOpenModal Stepper', () => {
     // Subtotal reflects $1,500.00 MXN (3 bills of $500)
     expect(screen.getByText('$1,500.00 MXN')).toBeInTheDocument();
     expect(screen.getByText('3 billetes')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Continuar a Inventario →' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Continuar a Resumen →' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Confirmar e Iniciar Turno' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Continuar al inventario →' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Continuar al resumen →' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Confirmar y abrir turno' }));
     expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({
       openingCashMinor: 150000,
       cashDenominations: expect.arrayContaining([{ valueMinor: 50000, quantity: 3 }]),

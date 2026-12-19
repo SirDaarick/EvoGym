@@ -27,9 +27,9 @@ export function StaffFilters({ searchQuery, onSearchChange, statusFilter, onStat
           value={statusFilter}
           onChange={value => onStatusChange(value as StatusFilter)}
           size="sm"
-          chipColor="var(--color-surface-soft, #242424)"
+          chipColor="var(--color-canvas)"
           activeColor="var(--color-primary, #FC6C06)"
-          textColor="var(--color-muted, #a3a3a3)"
+          textColor="var(--color-ink)"
           activeTextColor="#080808"
           ariaLabel="Filtrar por estado"
         />

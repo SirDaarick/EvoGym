@@ -35,8 +35,8 @@ export function OwnerRegistersOverview({ registers, apiRequest, onSelect }: {
   }, [apiRequest, registers, revision]);
 
   return <>
-    <PageHeader eyebrow="PROPIETARIO · TURNOS" title="Resumen de cajas"
-      description="Estado y movimientos del turno actual de cada caja autorizada. Selecciona una para consultar su detalle."
+    <PageHeader eyebrow="TURNOS" title="Resumen de cajas"
+      description="Cómo va cada caja ahora. Elige una para ver su detalle."
       action={<Button variant="secondary" onClick={() => setRevision(value => value + 1)}>Actualizar resumen</Button>} />
     {Object.keys(data).length === 0 && <p role="status">Consultando turnos de las cajas…</p>}
     <section className="stat-grid" aria-label="Cajas autorizadas">

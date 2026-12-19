@@ -48,11 +48,11 @@ export function StaffRosterTable(props: StaffRosterTableProps) {
     <div className="table-region staff-table-region" role="region" aria-label="Listado de recepcionistas">
       <table className="staff-table">
         <thead>
-          <tr><th>Recepcionista</th><th>Turno</th><th>Sueldo mensual</th><th>Credencial</th><th>Estado</th><th style={{ textAlign: 'right' }}>Acciones</th></tr>
+          <tr><th>Recepcionista</th><th>Turno</th><th>Sueldo mensual</th><th>Estado</th><th style={{ textAlign: 'right' }}>Acciones</th></tr>
         </thead>
         <tbody>
           {profiles.length === 0 ? (
-            <tr><td colSpan={6} style={{ textAlign: 'center', padding: '32px', color: 'var(--color-muted)' }}>{props.emptyMessage}</td></tr>
+            <tr><td colSpan={5} style={{ textAlign: 'center', padding: '32px', color: 'var(--color-muted)' }}>{props.emptyMessage}</td></tr>
           ) : profiles.map(profile => {
             const account = profile.staff_user_id
               ? accounts.find(row => row.id === profile.staff_user_id && row.linked_profile_id === profile.id)
@@ -73,29 +73,27 @@ export function StaffRosterTable(props: StaffRosterTableProps) {
                 <td>{formatScheduleSummary(activeSeriesFor(series, profile.id))}</td>
                 <td>
                   <span className="staff-salary-cell">
-                    <strong>{profile.monthly_salary_minor === undefined ? 'No disponible en API' : formatMoney(profile.monthly_salary_minor)}</strong>
+                    <strong>{profile.monthly_salary_minor === undefined ? 'Sin registrar' : formatMoney(profile.monthly_salary_minor)}</strong>
                     {item && <span className="muted payroll-status">{payrollStatus(item)}</span>}
                   </span>
                 </td>
-                <td>No disponible en API</td>
                 <td><span className={`badge ${profile.is_active ? 'badge-success' : 'badge-neutral'}`}>{profile.is_active ? '● Activo' : '○ Inactivo'}</span></td>
                 <td>
                   <div style={{ display: 'inline-flex', gap: '8px', justifyContent: 'flex-end', width: '100%', flexWrap: 'wrap' }}>
                     {item && payrollWeekStart && <PayrollActions item={item} weekStart={payrollWeekStart} onPayroll={props.onPayroll} />}
+                    <Button variant="secondary" onClick={() => props.onEdit(profile)}>Editar</Button>
+                    <details className="staff-more"><summary className="button button-secondary">Acceso</summary><div>
                     <Button variant="secondary" disabled={!profile.staff_user_id || pinIssuingId === profile.id}
-                      onClick={() => props.onIssuePin(profile)} title={profile.staff_user_id ? 'Emitir PIN inicial desde la API' : 'Vincula una cuenta antes de emitir el PIN'}>
+                      onClick={() => props.onIssuePin(profile)} title={profile.staff_user_id ? 'Generar un PIN nuevo para esta persona' : 'Vincula una cuenta antes de emitir el PIN'}>
                       {pinIssuingId === profile.id ? 'Emitiendo…' : 'Emitir PIN'}
                     </Button>
                     <Button variant="secondary" disabled={!account?.is_active || !profile.is_active}
-                      onClick={() => props.onPairDevice(profile)} title="Gestionar dispositivos vinculados desde la API">Vincular Dispositivo</Button>
-                    <Button variant="secondary" onClick={() => props.onEdit(profile)}>Editar</Button>
+                      onClick={() => props.onPairDevice(profile)} title="Conectar o quitar celulares de esta persona">Vincular Dispositivo</Button>
                     <Button variant="secondary" disabled={!account || deactivationBusy}
                       onClick={() => props.onDeactivation(profile, Boolean(account?.is_active))}>
                       {account?.is_active ? 'Desactivar cuenta' : 'Consultar venta pendiente'}
                     </Button>
-                    <Button variant="secondary" disabled title="La activación y desactivación aún no están disponibles en la API.">
-                      {profile.is_active ? 'Desactivar' : 'Activar'}
-                    </Button>
+                    </div></details>
                   </div>
                 </td>
               </tr>

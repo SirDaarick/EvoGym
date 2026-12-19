@@ -1,3 +1,9 @@
 .reception-stations-list { display: grid; gap: .75rem; margin: 1rem 0 0; padding: 0; list-style: none; }
 .reception-stations-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; }
 .reception-stations-list small { display: block; }
+.staff-more summary { list-style: none; cursor: pointer; }
+.staff-more summary::after { content: '▾'; margin-left: 6px; }
+.staff-more[open] { flex-basis: 100%; }
+.staff-more[open] summary { margin-left: auto; width: fit-content; }
+.staff-more > div { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+.staff-info { display: flex; flex-direction: column; }

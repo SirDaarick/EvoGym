@@ -12,7 +12,8 @@ import {
   type NotificationOutboxItem,
   type CreateRulePayload,
 } from '../../api/ownerGimiApi';
-import { Badge, Button, EmptyState, Notice, PageHeader, Panel } from '../../shared/ui';
+import { Badge, Button, EmptyState, Notice, PageHeader, Panel, TableRegion } from '../../shared/ui';
+import { ConfirmDialog } from '../../shared/components/ui/ConfirmDialog';
 import { StatTile } from '../../shared/StatTile';
 import { Dialog } from '../../shared/components/ui/Dialog';
 import { handleTabKeyDown } from '../../shared/tabNavigation';
@@ -20,15 +21,30 @@ import { LiveGimiChatPane } from './LiveGimiChatPane';
 import './GimiDashboard.css';
 
 const CATEGORY_LABELS: Record<string, string> = {
-  tariffs_promos: 'Tarifas y Promociones',
-  schedules_classes: 'Horarios y Clases',
-  regulations: 'Normativa y Políticas',
-  supplements_store: 'Suplementos y Tienda',
+  schedules_classes: 'Horarios y clases',
+  regulations: 'Reglamento',
+  tariffs_promos: 'Promociones',
+  supplements_store: 'Tienda',
 };
+const OUTCOMES: Record<string, { label: string; tone: 'success' | 'warning' | 'neutral' }> = {
+  answered: { label: 'Respondido', tone: 'success' },
+  unverified: { label: 'Número sin registrar', tone: 'warning' },
+  ignored: { label: 'Sin respuesta', tone: 'neutral' },
+};
+const DELIVERY: Record<string, { label: string; tone: 'success' | 'warning' | 'error' }> = {
+  sent: { label: 'Enviado', tone: 'success' },
+  pending: { label: 'Por enviar', tone: 'warning' },
+  sending: { label: 'Enviando', tone: 'warning' },
+  failed: { label: 'Se intentará de nuevo', tone: 'warning' },
+  dead: { label: 'No se pudo enviar', tone: 'error' },
+};
+const NOTICE_KINDS: Record<string, string> = { welcome: 'Bienvenida', staff_human_handoff: 'Pide hablar con una persona', gimi_reply: 'Respuesta de Gimi' };
+const when = (value: string | null) => value ? new Date(value).toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' }) : '—';
+const slug = (text: string) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 120);
 
 export function LiveGimiDashboard({ apiRequest }: { apiRequest: AuthenticatedRequest }) {
   const tabsId = useId();
-  const [activeTab, setActiveTab] = useState<'chat' | 'monitor' | 'vault' | 'outbox'>('chat');
+  const [activeTab, setActiveTab] = useState<'chat' | 'vault' | 'whatsapp'>('chat');
   const [overview, setOverview] = useState<GimiOverviewResponse | null>(null);
   const [chunks, setChunks] = useState<KnowledgeChunk[]>([]);
   const [notifications, setNotifications] = useState<NotificationOutboxItem[]>([]);
@@ -38,7 +54,7 @@ export function LiveGimiDashboard({ apiRequest }: { apiRequest: AuthenticatedReq
 
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [formRef, setFormRef] = useState('');
+  const [deleting, setDeleting] = useState<KnowledgeChunk | null>(null);
   const [formCategory, setFormCategory] = useState<CreateRulePayload['category']>('regulations');
   const [formTitle, setFormTitle] = useState('');
   const [formContent, setFormContent] = useState('');
@@ -61,7 +77,7 @@ export function LiveGimiDashboard({ apiRequest }: { apiRequest: AuthenticatedReq
       setChunks(chData);
       setNotifications(notifData);
     } catch {
-      setError('No se pudo conectar con el servicio en vivo de Gimi y Notificaciones.');
+      setError('No se pudo cargar la información de Gimi. Intenta de nuevo.');
     } finally {
       setLoading(false);
     }
@@ -73,37 +89,36 @@ export function LiveGimiDashboard({ apiRequest }: { apiRequest: AuthenticatedReq
 
   const handleAddRule = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formRef.trim() || !formTitle.trim() || !formContent.trim()) return;
+    if (!slug(formTitle) || !formContent.trim()) return;
 
     setSubmitting(true);
     try {
       await createKnowledgeRule(apiRequest, {
-        ref: formRef.trim(),
+        ref: slug(formTitle), // the same title replaces its earlier text
         category: formCategory,
         title: formTitle.trim(),
         content: formContent.trim(),
       });
       setIsModalOpen(false);
-      setFormRef('');
       setFormTitle('');
       setFormContent('');
-      setActionNotice({ message: 'Documento indexado con éxito en la bóveda RAG.', tone: 'success' });
+      setActionNotice({ message: 'Listo. Gimi ya puede responder con esta información.', tone: 'success' });
       await loadAll();
     } catch {
-      setActionNotice({ message: 'Error al indexar el documento en la base de datos.', tone: 'error' });
+      setActionNotice({ message: 'No se pudo guardar. Intenta de nuevo.', tone: 'error' });
     } finally {
       setSubmitting(false);
     }
   };
 
-  const handleDeleteChunk = async (id: string, title: string) => {
-    if (!window.confirm(`¿Confirmas eliminar el documento "${title}"?`)) return;
+  const handleDeleteChunk = async (id: string) => {
+    setDeleting(null);
     try {
       await deleteKnowledgeChunk(apiRequest, id);
-      setActionNotice({ message: 'Documento eliminado de la bóveda.', tone: 'success' });
+      setActionNotice({ message: 'Información eliminada. Gimi ya no la usará.', tone: 'success' });
       await loadAll();
     } catch {
-      setActionNotice({ message: 'No se pudo eliminar el documento.', tone: 'error' });
+      setActionNotice({ message: 'No se pudo eliminar. Intenta de nuevo.', tone: 'error' });
     }
   };
 
@@ -112,12 +127,12 @@ export function LiveGimiDashboard({ apiRequest }: { apiRequest: AuthenticatedReq
     try {
       const result = await deliverOutboxBatch(apiRequest, 10);
       setActionNotice({
-        message: `Despacho ejecutado: ${result.attempted} notificaciones procesadas.`,
+        message: result.attempted ? `Se procesaron ${result.attempted} mensajes.` : 'No hay mensajes por enviar o WhatsApp no está conectado.',
         tone: 'success',
       });
       await loadAll();
     } catch {
-      setActionNotice({ message: 'Fallo al procesar el lote de outbox.', tone: 'error' });
+      setActionNotice({ message: 'No se pudieron enviar los mensajes. Intenta de nuevo.', tone: 'error' });
     } finally {
       setDelivering(false);
     }
@@ -125,20 +140,16 @@ export function LiveGimiDashboard({ apiRequest }: { apiRequest: AuthenticatedReq
 
   const filteredChunks = chunks.filter(c => sourceFilter === 'all' || c.source_kind === sourceFilter);
   const tabs = [
-    { id: 'chat', label: '💬 Chat con Gimi' },
-    { id: 'monitor', label: 'Monitor de Operaciones' },
-    { id: 'vault', label: `Bóveda RAG (${chunks.length})` },
-    { id: 'outbox', label: `Cola de Notificaciones (${notifications.length})` },
+    { id: 'chat', label: 'Preguntar' },
+    { id: 'vault', label: 'Lo que sabe del gimnasio' },
+    { id: 'whatsapp', label: 'WhatsApp' },
   ] as const;
   const panelProps = { id: `${tabsId}-panel-${activeTab}`, role: 'tabpanel', 'aria-labelledby': `${tabsId}-${activeTab}` };
 
   return (
-    <div className="gimi-dashboard">
-      <PageHeader
-        eyebrow="PROPIETARIO · ASISTENTE Y NOTIFICACIONES"
-        title="Monitor y Conocimiento de Gimi"
-        description="Supervisión en tiempo real de conversaciones de WhatsApp, motor de outbox y bóveda vectorial RAG."
-      />
+    <div className="gimi-dashboard-root">
+      <PageHeader eyebrow="ASISTENTE" title="Gimi"
+        description="Tu asistente: responde sobre el negocio y contesta a los socios con la información que agregues aquí." />
 
       {error && <Notice tone="error">{error}</Notice>}
       {actionNotice && (
@@ -148,7 +159,7 @@ export function LiveGimiDashboard({ apiRequest }: { apiRequest: AuthenticatedReq
       )}
 
       {/* Tabs */}
-      <div className="gimi-header-nav-tabs tab-buttons mb-4" role="tablist" aria-label="Secciones de Gimi" onKeyDown={handleTabKeyDown}>
+      <div className="page-chips" role="tablist" aria-label="Secciones de Gimi" onKeyDown={handleTabKeyDown}>
         {tabs.map(tab => (
           <button
             key={tab.id}
@@ -158,7 +169,6 @@ export function LiveGimiDashboard({ apiRequest }: { apiRequest: AuthenticatedReq
             aria-selected={activeTab === tab.id}
             aria-controls={activeTab === tab.id ? `${tabsId}-panel-${tab.id}` : undefined}
             tabIndex={activeTab === tab.id ? 0 : -1}
-            className={`gimi-tab-btn tab-btn ${activeTab === tab.id ? 'active' : ''}`}
             onClick={() => setActiveTab(tab.id)}
           >
             {tab.label}
@@ -173,77 +183,46 @@ export function LiveGimiDashboard({ apiRequest }: { apiRequest: AuthenticatedReq
       ) : loading && !overview ? (
         <div {...panelProps} tabIndex={0}>
           <Panel>
-            <div className="p-8 text-center text-muted">Cargando datos de Gimi y notificaciones...</div>
+            <div className="p-8 text-center text-muted">Cargando…</div>
           </Panel>
         </div>
       ) : (
-        <div {...panelProps} tabIndex={activeTab === 'monitor' ? 0 : undefined}>
-          {activeTab === 'monitor' && overview && (
+        <div {...panelProps} tabIndex={activeTab === 'whatsapp' ? 0 : undefined}>
+          {activeTab === 'whatsapp' && overview && (
             <div className="space-y-6">
               <div className="stat-grid">
-                <StatTile label="Total Conversaciones" value={overview.kpis.total_conversations} detail="Entrantes en WhatsApp" />
-                <StatTile label="Autonomía" value={<span className="text-success">{overview.kpis.autonomous_rate}%</span>}
-                  detail="Respuestas sin escalación" />
-                <StatTile label="Documentos RAG" value={overview.kpis.knowledge_chunks_count} detail="Indexados con embeddings" />
-                <StatTile label="Cola de Notificaciones" value={overview.outbox.total} detail="Mensajes en outbox" />
+                <StatTile label="Mensajes recibidos" value={overview.kpis.total_conversations} detail="De socios por WhatsApp" />
+                <StatTile label="Respondidos" value={overview.outcomes.answered || 0} detail="Por Gimi, sin ayuda" />
+                <StatTile label="Números sin registrar" value={overview.outcomes.unverified || 0} detail="No coinciden con ningún socio" />
+                <StatTile label="Por enviar" value={overview.outbox.statuses.pending || 0} detail="Mensajes en espera" />
               </div>
-
-              {/* Outcomes Breakdown */}
               <Panel>
-                <h3 className="font-bold text-base mb-4">Desglose por Resultado de Mensajes</h3>
-                <div className="grid grid-cols-3 gap-4 text-center">
-                  <div className="p-4 rounded bg-surface">
-                    <div className="text-2xl font-bold text-success">{overview.outcomes.answered || 0}</div>
-                    <div className="text-sm text-muted">Atendidos por IA</div>
-                  </div>
-                  <div className="p-4 rounded bg-surface">
-                    <div className="text-2xl font-bold text-warning">{overview.outcomes.unverified || 0}</div>
-                    <div className="text-sm text-muted">Números No Registrados</div>
-                  </div>
-                  <div className="p-4 rounded bg-surface">
-                    <div className="text-2xl font-bold text-muted">{overview.outcomes.ignored || 0}</div>
-                    <div className="text-sm text-muted">Duplicados / Ignorados</div>
-                  </div>
-                </div>
+                <h2>Mensajes recibidos</h2>
+                {overview.recent_messages.length === 0
+                  ? <EmptyState title="Sin mensajes">Aquí verás los mensajes que lleguen por WhatsApp.</EmptyState>
+                  : <TableRegion label="Mensajes recibidos"><table className="gimi-table">
+                      <thead><tr><th>Fecha</th><th>Resultado</th></tr></thead>
+                      <tbody>{overview.recent_messages.map(message => {
+                        const outcome = OUTCOMES[message.outcome] ?? OUTCOMES.ignored;
+                        return <tr key={message.id}><td>{when(message.received_at)}</td><td><Badge tone={outcome.tone}>{outcome.label}</Badge></td></tr>;
+                      })}</tbody>
+                    </table></TableRegion>}
               </Panel>
-
-              {/* Recent WhatsApp Messages */}
               <Panel>
-                <h3 className="font-bold text-base mb-4">Actividad Reciente de WhatsApp</h3>
-                {overview.recent_messages.length === 0 ? (
-                  <EmptyState title="Sin mensajes registrados">
-                    No se han registrado mensajes entrantes de WhatsApp todavía.
-                  </EmptyState>
-                ) : (
-                  <div className="overflow-x-auto">
-                    <table className="gimi-table w-full">
-                      <thead>
-                        <tr>
-                          <th>ID Mensaje</th>
-                          <th>Tipo</th>
-                          <th>Resultado</th>
-                          <th>Herramienta</th>
-                          <th>Fecha y Hora</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {overview.recent_messages.map(msg => (
-                          <tr key={msg.id}>
-                            <td className="font-mono text-xs">{msg.provider_message_id}</td>
-                            <td>{msg.message_type}</td>
-                            <td>
-                              <Badge tone={msg.outcome === 'answered' ? 'success' : msg.outcome === 'unverified' ? 'warning' : 'neutral'}>
-                                {msg.outcome}
-                              </Badge>
-                            </td>
-                            <td><span className="font-mono text-xs">{msg.tool || '—'}</span></td>
-                            <td className="text-sm text-muted">{msg.received_at ? new Date(msg.received_at).toLocaleString('es-MX') : '—'}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
+                <div className="gimi-vault-head-row">
+                  <h2>Mensajes a socios</h2>
+                  <Button variant="secondary" onClick={handleDeliverOutbox} disabled={delivering}>{delivering ? 'Enviando…' : 'Enviar pendientes'}</Button>
+                </div>
+                {notifications.length === 0
+                  ? <EmptyState title="Sin mensajes">Aquí verás las respuestas y los avisos que se envían a los socios.</EmptyState>
+                  : <TableRegion label="Mensajes a socios"><table className="gimi-table">
+                      <thead><tr><th>Teléfono</th><th>Motivo</th><th>Mensaje</th><th>Estado</th><th>Fecha</th></tr></thead>
+                      <tbody>{notifications.map(item => {
+                        const delivery = DELIVERY[item.status] ?? DELIVERY.pending;
+                        return <tr key={item.id}><td>{item.recipient}</td><td>{NOTICE_KINDS[item.kind] ?? 'Aviso'}</td>
+                          <td className="gimi-summary-cell">{item.body}</td><td><Badge tone={delivery.tone}>{delivery.label}</Badge></td><td>{when(item.created_at)}</td></tr>;
+                      })}</tbody>
+                    </table></TableRegion>}
               </Panel>
             </div>
           )}
@@ -251,38 +230,38 @@ export function LiveGimiDashboard({ apiRequest }: { apiRequest: AuthenticatedReq
           {activeTab === 'vault' && (
             <div className="space-y-6">
               <div className="flex flex-wrap items-center justify-between gap-4">
-                <div className="flex gap-2">
+                <div className="page-chips" role="group" aria-label="Mostrar">
                   <button
                     type="button"
-                    className={`gimi-filter-pill${sourceFilter === 'all' ? 'active' : ''}`}
+                    aria-pressed={sourceFilter === 'all'}
                     onClick={() => setSourceFilter('all')}
                   >
                     Todos ({chunks.length})
                   </button>
                   <button
                     type="button"
-                    className={`gimi-filter-pill${sourceFilter === 'rule' ? 'active' : ''}`}
+                    aria-pressed={sourceFilter === 'rule'}
                     onClick={() => setSourceFilter('rule')}
                   >
-                    Reglas y Políticas ({chunks.filter(c => c.source_kind === 'rule').length})
+                    Agregados por ti ({chunks.filter(c => c.source_kind === 'rule').length})
                   </button>
                   <button
                     type="button"
-                    className={`gimi-filter-pill${sourceFilter === 'plan' ? 'active' : ''}`}
+                    aria-pressed={sourceFilter === 'plan'}
                     onClick={() => setSourceFilter('plan')}
                   >
-                    Planes del Catálogo ({chunks.filter(c => c.source_kind === 'plan').length})
+                    Planes ({chunks.filter(c => c.source_kind === 'plan').length})
                   </button>
                 </div>
                 <Button variant="primary" onClick={() => setIsModalOpen(true)}>
-                  + Nuevo Documento
+                  Agregar información
                 </Button>
               </div>
 
               {filteredChunks.length === 0 ? (
                 <Panel>
-                  <EmptyState title="Bóveda vacía">
-                    No se encontraron documentos en la bóveda con el filtro seleccionado.
+                  <EmptyState title="Sin información">
+                    Agrega horarios, reglas o promociones para que Gimi pueda responderlas.
                   </EmptyState>
                 </Panel>
               ) : (
@@ -292,20 +271,18 @@ export function LiveGimiDashboard({ apiRequest }: { apiRequest: AuthenticatedReq
                       <div>
                         <div className="flex items-center justify-between gap-2 mb-2">
                           <span className="text-xs font-semibold uppercase tracking-wider text-primary">
-                            {chunk.source_kind === 'plan' ? 'Plan Publicado' : (CATEGORY_LABELS[chunk.source_ref.split('/')[0]] || chunk.source_ref)}
+                            {chunk.source_kind === 'plan' ? 'Plan a la venta' : (CATEGORY_LABELS[chunk.source_ref.split('/')[0]] || 'Información')}
                           </span>
-                          <span className="text-xs text-muted">Bóveda activa</span>
                         </div>
                         <h3 className="text-lg font-bold mb-2">{chunk.title}</h3>
                         <p className="text-sm text-muted whitespace-pre-line line-clamp-4">{chunk.content}</p>
                       </div>
                       <div className="mt-4 pt-3 border-t flex items-center justify-between">
-                        <span className="text-xs text-muted">Disponible para respuestas</span>
                         {chunk.source_kind === 'rule' && (
                           <button
                             type="button"
                             className="text-xs text-danger hover:underline"
-                            onClick={() => handleDeleteChunk(chunk.id, chunk.title)}
+                            onClick={() => setDeleting(chunk)}
                           >
                             Eliminar
                           </button>
@@ -318,78 +295,6 @@ export function LiveGimiDashboard({ apiRequest }: { apiRequest: AuthenticatedReq
             </div>
           )}
 
-          {activeTab === 'outbox' && (
-            <div className="space-y-6">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h3 className="text-base font-bold">Cola de Salida de Notificaciones</h3>
-                  <p className="text-sm text-muted">Garantía transaccional de entrega con reintentos exponenciales.</p>
-                </div>
-                <Button
-                  variant="primary"
-                  onClick={handleDeliverOutbox}
-                  disabled={delivering}
-                >
-                  {delivering ? 'Despachando...' : 'Despachar Cola Ahora'}
-                </Button>
-              </div>
-
-              {notifications.length === 0 ? (
-                <Panel>
-                  <EmptyState title="Cola limpia">
-                    La cola de notificaciones se encuentra vacía.
-                  </EmptyState>
-                </Panel>
-              ) : (
-                <Panel>
-                  <div className="overflow-x-auto">
-                    <table className="gimi-table w-full">
-                      <thead>
-                        <tr>
-                          <th>Destino</th>
-                          <th>Canal</th>
-                          <th>Tipo</th>
-                          <th>Estatus</th>
-                          <th>Intentos</th>
-                          <th>Mensaje</th>
-                          <th>Fecha</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {notifications.map(item => (
-                          <tr key={item.id}>
-                            <td className="font-mono text-sm">{item.recipient}</td>
-                            <td><Badge tone="neutral">{item.channel}</Badge></td>
-                            <td>{item.kind}</td>
-                            <td>
-                              <Badge
-                                tone={
-                                  item.status === 'sent'
-                                    ? 'success'
-                                    : item.status === 'pending'
-                                    ? 'warning'
-                                    : 'error'
-                                }
-                              >
-                                {item.status}
-                              </Badge>
-                            </td>
-                            <td>{item.attempts} / {item.max_attempts}</td>
-                            <td className="text-xs text-muted max-w-xs truncate" title={item.body}>
-                              {item.body}
-                            </td>
-                            <td className="text-xs text-muted">
-                              {item.created_at ? new Date(item.created_at).toLocaleString('es-MX') : '—'}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </Panel>
-              )}
-            </div>
-          )}
         </div>
       )}
 
@@ -397,23 +302,11 @@ export function LiveGimiDashboard({ apiRequest }: { apiRequest: AuthenticatedReq
       <Dialog
         open={isModalOpen}
         onClose={() => setIsModalOpen(false)}
-        title="Nuevo Documento de Conocimiento"
+        title="Agregar información"
       >
         <form onSubmit={handleAddRule} className="space-y-4">
           <div className="field">
-            <label htmlFor="rule-ref">Identificador / Referencia</label>
-            <input
-              id="rule-ref"
-              type="text"
-              required
-              placeholder="ej. reglamento-toalla"
-              value={formRef}
-              onChange={e => setFormRef(e.target.value)}
-              className="gimi-date-input w-full"
-            />
-          </div>
-          <div className="field">
-            <label htmlFor="rule-category">Categoría de Contenido</label>
+            <label htmlFor="rule-category">Tema</label>
             <select
               id="rule-category"
               value={formCategory}
@@ -431,19 +324,19 @@ export function LiveGimiDashboard({ apiRequest }: { apiRequest: AuthenticatedReq
               id="rule-title"
               type="text"
               required
-              placeholder="Título descriptivo del documento"
+              placeholder="Ej. Horario de domingo" maxLength={200}
               value={formTitle}
               onChange={e => setFormTitle(e.target.value)}
               className="gimi-date-input w-full"
             />
           </div>
           <div className="field">
-            <label htmlFor="rule-content">Contenido del Documento</label>
+            <label htmlFor="rule-content">Qué debe responder Gimi</label>
             <textarea
               id="rule-content"
               required
               rows={5}
-              placeholder="Redacta la política o instrucción detallada para la IA..."
+              placeholder="Ej. Los domingos abrimos de 8:00 a 14:00." maxLength={10000}
               value={formContent}
               onChange={e => setFormContent(e.target.value)}
               className="gimi-textarea w-full"
@@ -454,11 +347,13 @@ export function LiveGimiDashboard({ apiRequest }: { apiRequest: AuthenticatedReq
               Cancelar
             </Button>
             <Button variant="primary" type="submit" disabled={submitting}>
-              {submitting ? 'Indexando...' : 'Guardar e Indexar'}
+              {submitting ? 'Guardando…' : 'Guardar'}
             </Button>
           </div>
         </form>
       </Dialog>
+      {deleting && <ConfirmDialog open title="Eliminar información" message={`Gimi dejará de usar «${deleting.title}».`} confirmLabel="Eliminar"
+        onConfirm={() => void handleDeleteChunk(deleting.id)} onCancel={() => setDeleting(null)} />}
     </div>
   );
 }

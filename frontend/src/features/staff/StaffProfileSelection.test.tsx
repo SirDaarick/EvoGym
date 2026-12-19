@@ -135,7 +135,7 @@ describe('live StaffProfileSelection', () => {
     renderSelector(fetchImpl);
     await screen.findByRole('button', { name: /Ana Perez/ });
     fireEvent.click(screen.getByRole('button', { name: 'Desvincular este dispositivo' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent(/el servidor no lo confirmó/i);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/no se pudo desvincular/i);
     expect(screen.getByRole('button', { name: 'Desvincular este dispositivo' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Desvincular este dispositivo' }));
     await waitFor(() => expect(screen.getByRole('form', { name: 'Acceso de administrador' })).toBeInTheDocument());

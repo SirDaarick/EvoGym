@@ -92,13 +92,13 @@ test('reception closes the shift with a cash difference and opens the next one',
   await page.getByRole('button', { name: /^Abrir turno$/i }).first().click();
   // Opening fund matches the $1.00 counted at close, so no difference comment is needed.
   await page.getByRole('textbox', { name: /^Moneda \$1\.00 · cantidad/ }).fill('1');
-  await page.getByRole('button', { name: 'Continuar a Inventario →' }).click();
+  await page.getByRole('button', { name: 'Continuar al inventario →' }).click();
   for (const input of await page.getByLabel(/^Stock físico de /).all()) await input.fill('0');
   for (const reason of await page.getByLabel(/^Motivo de diferencia para /).all()) await reason.selectOption({ index: 1 });
-  await page.getByRole('button', { name: 'Continuar a Resumen →' }).click();
+  await page.getByRole('button', { name: 'Continuar al resumen →' }).click();
   const notes = page.getByLabel(/observaciones|comentario/i);
   if (await notes.count()) await notes.first().fill('Prueba e2e: fondo distinto al cierre.');
-  await page.getByRole('button', { name: 'Confirmar e Iniciar Turno' }).click();
+  await page.getByRole('button', { name: 'Confirmar y abrir turno' }).click();
   await expect(page.getByText('Turno abierto exitosamente.')).toBeVisible({ timeout: 15000 });
   await expect(page.locator('#shift-close-trigger')).toBeVisible();
 });

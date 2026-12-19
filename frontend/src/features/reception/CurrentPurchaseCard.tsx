@@ -595,7 +595,7 @@ export function CurrentPurchaseCard({
                     )}
                     <span className="payment-method-icon">
                       {isM1Completed ? (
-                        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#175D3B" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--color-success)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                           <polyline points="20 6 9 17 4 12" />
                         </svg>
                       ) : (
@@ -607,6 +607,10 @@ export function CurrentPurchaseCard({
                 );
               })}
             </div>}
+
+            {isProductCheckout && !assignedMember && !fullyCoveredByCredit && disabledMethods.includes('transfer') && (
+              <p className="cart-payment-methods-hint">Para cobrar por transferencia, primero asigna un socio.</p>
+            )}
 
             {allowMixed && selectedMethods.length === 1 && (
               <p className="cart-payment-methods-hint">
@@ -631,7 +635,7 @@ export function CurrentPurchaseCard({
                 {tenderedMinor !== null && tenderedMinor < totalMinor && (
                   <Notice tone={isProductCheckout ? (assignedMember ? 'neutral' : 'error') : 'warning'}>
                     {assignedMember ? (
-                      <>Monto ingresado: <strong>{formatMoney(tenderedMinor)} MXN</strong>. Al pulsar cobrar se abrirá el modal para marcar el faltante de <strong>{formatMoney(totalMinor - tenderedMinor)} MXN</strong> como saldo pendiente a <strong>{assignedMember.name}</strong>.</>
+                      <>Monto ingresado: <strong>{formatMoney(tenderedMinor)} MXN</strong>. Al cobrar te pediremos confirmar el faltante de <strong>{formatMoney(totalMinor - tenderedMinor)} MXN</strong> como saldo pendiente a <strong>{assignedMember.name}</strong>.</>
                     ) : (
                       <>Faltan <strong>{formatMoney(totalMinor - tenderedMinor)} MXN</strong>. Asigna un socio en el Paso 1 para poder registrar saldo pendiente.</>
                     )}
@@ -672,11 +676,11 @@ export function CurrentPurchaseCard({
                 )}
                 {isProductCheckout ? (
                   <p className="reception-cash-note">
-                    Confirma solo después de recibir el efectivo. El registro local no procesa pagos ni calcula cambio bancario.
+                    Confirma cuando ya tengas el efectivo en la mano.
                   </p>
                 ) : (
                   <Notice tone="warning">
-                    Confirma solo después de recibir el efectivo. El registro local no procesa pagos ni calcula cambio bancario.
+                    Confirma cuando ya tengas el efectivo en la mano.
                   </Notice>
                 )}
               </div>
@@ -688,7 +692,7 @@ export function CurrentPurchaseCard({
                   <strong>Cobro en terminal bancaria:</strong> {formatMoney(totalMinor)} MXN.
                   <br />
                   <span style={{ fontSize: '12px' }}>
-                    Fórmula de comisión Clip/banco: <code>Precio - (Precio × 0.0406)</code> · Comisión estimada (4.06%): {formatMoney(Math.round(totalMinor * 0.0406))} MXN · Neto: {formatMoney(totalMinor - Math.round(totalMinor * 0.0406))} MXN.
+                    Comisión aproximada de la terminal (4.06%): {formatMoney(Math.round(totalMinor * 0.0406))} MXN · El gimnasio recibe: {formatMoney(totalMinor - Math.round(totalMinor * 0.0406))} MXN.
                   </span>
                 </Notice>
               </div>
@@ -713,7 +717,7 @@ export function CurrentPurchaseCard({
             ) : selectedMethods.length === 1 && selectedMethods[0] === 'transfer' && (
               <div className="cart-payment-context">
                 <Notice tone="warning">
-                  <strong>Control de seguridad de transferencia (T03):</strong> Verifica que el comprobante recibido coincida exactamente con {formatMoney(totalMinor)} MXN. La compra se registrará con estado <em>pendiente</em> sin cobro confirmado ni descuento de inventario.
+                  <strong>Antes de continuar:</strong> Verifica que el comprobante recibido coincida exactamente con {formatMoney(totalMinor)} MXN. La compra se registrará con estado <em>pendiente</em> sin cobro confirmado ni descuento de inventario.
                 </Notice>
               </div>
             )}
@@ -733,7 +737,7 @@ export function CurrentPurchaseCard({
                     <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--color-muted)' }}>
                       {mixedSubStep === 1 ? `Cobro con ${methodNames[m1]}` : `Cobro con ${methodNames[m2]}`}
                     </span>
-                    <span style={{ fontSize: '12px', fontWeight: 700, color: (mixedSubStep === 1 ? remainingAfterA1 : mixedShortfall) > 0 ? 'var(--color-primary)' : '#175D3B' }}>
+                    <span style={{ fontSize: '12px', fontWeight: 700, color: (mixedSubStep === 1 ? remainingAfterA1 : mixedShortfall) > 0 ? 'var(--color-primary)' : 'var(--color-success)' }}>
                       {(mixedSubStep === 1 ? remainingAfterA1 : mixedShortfall) > 0
                         ? `Faltante: ${formatMoney(mixedSubStep === 1 ? remainingAfterA1 : mixedShortfall)} MXN`
                         : 'Total 100% cubierto'}

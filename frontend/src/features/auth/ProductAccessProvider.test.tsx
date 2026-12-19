@@ -110,7 +110,7 @@ describe('live product profile access', () => {
     await waitFor(() => expect(screen.getByLabelText('Current principal').textContent).toBe('employee'));
     expect(screen.getByLabelText('Session purpose').textContent).toBe('phone');
     await act(async () => { await unlink().catch(() => undefined); });
-    expect((await screen.findByRole('alert')).textContent).toMatch(/el servidor no lo confirmó/i);
+    expect((await screen.findByRole('alert')).textContent).toMatch(/no se pudo desvincular/i);
     expect(screen.getByLabelText('Current principal').textContent).toBe('employee');
     await act(async () => { await unlink(); });
     await waitFor(() => expect(screen.getByLabelText('Current principal').textContent).toBe('none'));

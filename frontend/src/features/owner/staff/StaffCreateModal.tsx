@@ -14,7 +14,7 @@ export function StaffCreateModal({ branchId, onCreated, onClose }: {
   const valid = Boolean(name.trim() && position.trim());
   const create = useMutation({
     mutationFn: () => {
-      if (!request) throw new Error('La sesión Admin no está disponible.');
+      if (!request) throw new Error('Tu sesión terminó.');
       return createStaffProfile(request, branchId, { full_name: name.trim(), position: position.trim() });
     },
     onSuccess: onCreated,

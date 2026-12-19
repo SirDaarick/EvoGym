@@ -3,6 +3,7 @@ import { cashCountTotal, demoDenominations, parseCashQuantity } from '@/domain/c
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { CashDenominationCount, ShiftWindow } from '../../domain/models';
 import { Badge, Button, Notice } from '../../shared/ui';
+import { counted } from '../../shared/formatters/count';
 import { BillIcon, CoinIcon, billColors } from './ShiftCloseDialog';
 import './ShiftCloseDialog.css';
 import './ShiftOpenModal.css';
@@ -181,7 +182,7 @@ export function ShiftOpenModal({ isOpen, liveInventory, onClose, onConfirm }: Sh
       return;
     }
     if (expectedOpeningCashMinor !== null && openingCashDifference !== 0 && !openingNotes.trim()) {
-      setStep1Error('Se requiere un comentario cuando hay diferencia en el fondo inicial de efectivo.');
+      setStep1Error('El efectivo no coincide con el del cierre anterior. Escribe el motivo en Observaciones.');
       return;
     }
     setStep1Error('');
@@ -207,7 +208,7 @@ export function ShiftOpenModal({ isOpen, liveInventory, onClose, onConfirm }: Sh
   async function handleConfirmOpening() {
     if (submittingRef.current || calculatedOpeningCashMinor === null || calculatedOpeningCashMinor < 0) return;
     if (expectedOpeningCashMinor !== null && openingCashDifference !== 0 && !openingNotes.trim()) {
-      setStep1Error('Se requiere un comentario cuando hay diferencia en el fondo inicial de efectivo.');
+      setStep1Error('El efectivo no coincide con el del cierre anterior. Escribe el motivo en Observaciones.');
       setStep(1);
       return;
     }
@@ -292,7 +293,7 @@ export function ShiftOpenModal({ isOpen, liveInventory, onClose, onConfirm }: Sh
     >
       <div className="shift-open-shell">
         <header className="shift-open-header">
-          <h2 id="shift-open-title">Iniciar Nuevo Turno de Trabajo</h2>
+          <h2 id="shift-open-title">Abrir turno</h2>
           <button className="shift-open-x" type="button" aria-label="Cerrar diálogo" disabled={isSubmitting} onClick={closeDialog}>×</button>
         </header>
 
@@ -304,7 +305,7 @@ export function ShiftOpenModal({ isOpen, liveInventory, onClose, onConfirm }: Sh
             onClick={() => setStep(1)}
           >
             <span className="shift-step-number">{step > 1 ? '✓' : '1'}</span>
-            <span>1. Conteo de Caja Chica</span>
+            <span>Contar el efectivo</span>
           </button>
           <span className="shift-step-separator" aria-hidden="true" />
           <button
@@ -317,7 +318,7 @@ export function ShiftOpenModal({ isOpen, liveInventory, onClose, onConfirm }: Sh
             disabled={calculatedOpeningCashMinor === null || calculatedOpeningCashMinor < 0}
           >
             <span className="shift-step-number">{step > 2 ? '✓' : '2'}</span>
-            <span>2. Inventario Inicial</span>
+            <span>Contar los productos</span>
           </button>
           <span className="shift-step-separator" aria-hidden="true" />
           <button
@@ -327,11 +328,11 @@ export function ShiftOpenModal({ isOpen, liveInventory, onClose, onConfirm }: Sh
             disabled={calculatedOpeningCashMinor === null || calculatedOpeningCashMinor < 0}
           >
             <span className="shift-step-number">3</span>
-            <span>3. Resumen y Confirmación</span>
+            <span>Revisar y confirmar</span>
           </button>
         </nav>
 
-        <div className="shift-open-scroll">
+        <div key={step} className="shift-open-scroll">
           {/* STEP 1: Conteo de Caja Chica */}
           {step === 1 && (
             <form noValidate onSubmit={handleNextToInventory}>
@@ -366,7 +367,7 @@ export function ShiftOpenModal({ isOpen, liveInventory, onClose, onConfirm }: Sh
               </div>
 
               <div className="shift-open-cash-banner clay-card" role="status" aria-live="polite">
-                <span>Fondo Inicial de Caja Chica</span>
+                <span>Efectivo inicial en caja</span>
                 <strong>{calculatedOpeningCashMinor === null ? '—' : `${formatMoney(calculatedOpeningCashMinor)} MXN`}</strong>
               </div>
 
@@ -402,7 +403,7 @@ export function ShiftOpenModal({ isOpen, liveInventory, onClose, onConfirm }: Sh
                     <span className={`switch-caption ${entryMode === 'amount' ? 'is-active' : ''}`}>Importe ($)</span>
 
                     {/* Accessible radio buttons for test and AT compatibility */}
-                    <div className="sr-only" role="radiogroup" aria-label="Modo de captura de desglose de apertura">
+                    <div className="sr-only" role="radiogroup" aria-label="Cómo contar el efectivo">
                       <button
                         type="button"
                         role="radio"
@@ -574,18 +575,12 @@ export function ShiftOpenModal({ isOpen, liveInventory, onClose, onConfirm }: Sh
                 />
               </div>
 
-              {step1Error && (
-                <div role="alert" style={{ marginTop: '1rem' }}>
-                  <Notice tone="error">{step1Error}</Notice>
-                </div>
-              )}
             </form>
           )}
 
           {/* STEP 2: Verificación / Ajuste de Inventario Inicial */}
           {step === 2 && (
             <div>
-              {step1Error && <div role="alert"><Notice tone="error">{step1Error}</Notice></div>}
               <div className="shift-open-inventory-toolbar">
                 <div className="shift-open-inventory-search">
                   <input
@@ -700,11 +695,11 @@ export function ShiftOpenModal({ isOpen, liveInventory, onClose, onConfirm }: Sh
               <div style={{ marginTop: '1rem' }}>
                 {adjustmentsList.length === 0 ? (
                   <Notice tone="success">
-                    Todo el inventario coincide con las existencias esperadas en sistema ({products.length} productos verificados).
+                    Todo el inventario coincide ({products.length} productos verificados).
                   </Notice>
                 ) : (
                   <Notice tone="warning">
-                    Se registrarán {adjustmentsList.length} ajuste(s) de inventario al iniciar este turno.
+                    Al abrir el turno se guardará {counted(adjustmentsList.length, 'ajuste', 'ajustes')} de inventario.
                   </Notice>
                 )}
               </div>
@@ -719,7 +714,7 @@ export function ShiftOpenModal({ isOpen, liveInventory, onClose, onConfirm }: Sh
                   <h4>Recepcionista Responsable</h4>
                   <div className="shift-open-summary-val">{responsibleName}</div>
                   <p className="shift-open-summary-detail">
-                    Apertura autenticada por esta persona
+                    Quien abre el turno
                   </p>
                 </div>
 
@@ -763,7 +758,7 @@ export function ShiftOpenModal({ isOpen, liveInventory, onClose, onConfirm }: Sh
                 <div className="shift-open-summary-card">
                   <h4>Estado del Inventario</h4>
                   <div className="shift-open-summary-val">
-                    {adjustmentsList.length === 0 ? '100% Verificado' : `${adjustmentsList.length} ajuste(s)`}
+                    {adjustmentsList.length === 0 ? 'Todo coincide' : counted(adjustmentsList.length, 'ajuste', 'ajustes')}
                   </div>
                   <p className="shift-open-summary-detail">
                     {adjustmentsList.length === 0
@@ -774,7 +769,7 @@ export function ShiftOpenModal({ isOpen, liveInventory, onClose, onConfirm }: Sh
 
                 {adjustmentsList.length > 0 && (
                   <div className="shift-open-adjustments-card">
-                    <h4 style={{ color: 'var(--color-primary-ink)' }}>Detalle de Ajustes / Mermas al Abrir</h4>
+                    <h4 style={{ color: 'var(--color-primary-ink)' }}>Diferencias encontradas al abrir</h4>
                     <ul className="shift-open-adjustments-list">
                       {adjustmentsList.map(item => (
                         <li key={item.product.id}>
@@ -802,6 +797,9 @@ export function ShiftOpenModal({ isOpen, liveInventory, onClose, onConfirm }: Sh
           )}
         </div>
 
+        {/* Outside the scroll area: an error below the fold looks like a button that does nothing. */}
+        {step1Error && <div role="alert" className="shift-open-error"><Notice tone="error">{step1Error}</Notice></div>}
+
         {/* Footer Actions */}
         <footer className="shift-open-footer">
           <Button variant="secondary" disabled={isSubmitting} onClick={closeDialog}>
@@ -811,17 +809,17 @@ export function ShiftOpenModal({ isOpen, liveInventory, onClose, onConfirm }: Sh
           <div className="shift-open-footer-actions">
             {step === 1 && (
               <Button onClick={() => handleNextToInventory()}>
-                Continuar a Inventario →
+                Continuar al inventario →
               </Button>
             )}
 
             {step === 2 && (
               <>
                 <Button variant="secondary" onClick={() => setStep(1)}>
-                  ← Volver a Caja Chica
+                  ← Volver al efectivo
                 </Button>
                 <Button onClick={handleNextToSummary}>
-                  Continuar a Resumen →
+                  Continuar al resumen →
                 </Button>
               </>
             )}
@@ -832,7 +830,7 @@ export function ShiftOpenModal({ isOpen, liveInventory, onClose, onConfirm }: Sh
                   ← Modificar
                 </Button>
                 <Button disabled={isSubmitting} onClick={() => void handleConfirmOpening()}>
-                  Confirmar e Iniciar Turno
+                  Confirmar y abrir turno
                 </Button>
               </>
             )}

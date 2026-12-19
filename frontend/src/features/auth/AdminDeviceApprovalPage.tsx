@@ -29,8 +29,8 @@ export function AdminDeviceApprovalPage({ token, client }: { token: string; clie
     } catch (reason) {
       if (active.current && tokenRef.current === submittedToken) {
         setError(reason instanceof AdminAuthHttpError && reason.status === 429
-          ? 'Too many attempts. Try again later.'
-          : 'This approval link is invalid, expired, or could not be processed. Return to the original browser and check approval status.');
+          ? 'Demasiados intentos. Espera unos minutos.'
+          : 'Este enlace ya no sirve. Regresa al otro equipo y pide uno nuevo.');
       }
     } finally {
       inFlight.current = false;
@@ -39,11 +39,11 @@ export function AdminDeviceApprovalPage({ token, client }: { token: string; clie
   }
 
   return <main aria-labelledby="device-approval-title" style={{ maxWidth: 480, margin: '3rem auto', padding: '1.5rem' }}>
-    <h1 id="device-approval-title">Approve Admin device</h1>
-    <p>Approve the sign-in request for this device. If you did not request it, do not approve.</p>
+    <h1 id="device-approval-title">Autorizar equipo</h1>
+    <p>¿Eres tú quien quiere entrar? Si no lo pediste, no lo autorices.</p>
     {error && <p role="alert">{error}</p>}
     {message ? <p role="status">{message}</p> : <button type="button" onClick={() => void approve()} disabled={submitting}>
-      {submitting ? 'Approving…' : 'Approve this device'}
+      {submitting ? 'Autorizando…' : 'Autorizar'}
     </button>}
   </main>;
 }

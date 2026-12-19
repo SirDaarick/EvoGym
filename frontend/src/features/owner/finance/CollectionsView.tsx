@@ -149,21 +149,21 @@ export function CollectionsView({
     { accessorKey: 'amountMinor', header: 'Importe (MXN)', cell: ({ getValue }) => mxn(Number(getValue())) },
   ], []);
   return <div className="finance-view finance-collections-view">
-    <section className="finance-kpis" aria-label="Totales de cobros filtrados">
+    <section className="finance-kpis" aria-label="Totales de cobros">
       <Panel className="finance-kpi">
-        <span>Cobros brutos filtrados</span>
+        <span>Total cobrado</span>
         <strong>{kpi(grossMinor)}</strong>
-        <small>{filteredRows.filter(row => row.subtype === 'collection').length} registros</small>
+        <small>{filteredRows.filter(row => row.subtype === 'collection').length} cobros</small>
       </Panel>
       <Panel className="finance-kpi">
-        <span>Reembolsos filtrados</span>
+        <span>Devoluciones</span>
         <strong>{loading && collections.length === 0 ? kpi(0) : `−${mxn(refundsMinor)}`}</strong>
-        <small>{filteredRows.filter(row => row.subtype === 'refund').length} eventos</small>
+        <small>{filteredRows.filter(row => row.subtype === 'refund').length} devoluciones</small>
       </Panel>
       <Panel className="finance-kpi">
-        <span>Neto de cobros filtrados</span>
+        <span>Cobrado menos devoluciones</span>
         <strong>{kpi(netMinor)}</strong>
-        <small>Calculado sobre las {filteredRows.length} filas filtradas, antes de paginar</small>
+        <small>Suma de {filteredRows.length} movimientos</small>
       </Panel>
     </section>
     <Panel>
@@ -172,14 +172,14 @@ export function CollectionsView({
           <p className="eyebrow">COBROS CONFIRMADOS</p>
           <h2>Cobros y reembolsos</h2>
           <p className="muted">
-            El total y el gráfico reflejan todos los resultados de los filtros, no solo la página visible.
+            Los totales incluyen todas las páginas.
           </p>
         </div>
       </div>
       <div className="finance-filter-grid">
         <Field
           id="collection-search"
-          label="Buscar concepto, socio, referencia, método o estado"
+          label="Buscar concepto o socio"
           type="search"
           value={collectionFilters.search}
           onChange={event => setCollectionFilters({ search: event.target.value })}
@@ -228,13 +228,13 @@ export function CollectionsView({
       </div>
       <div className="finance-sources-overview">
         <FinanceSourcesDonutChart totals={sourceTotals} />
-        <FinanceRankingChart title="Cobros netos filtrados por origen" totals={sourceTotals} />
+        <FinanceRankingChart title="Cuánto dejó cada concepto" totals={sourceTotals} />
       </div>
       {loading && filteredRows.length === 0 ? (
         <SkeletonTable rows={5} columns={5} label="Cargando cobros…" />
       ) : filteredRows.length ? (
         <FinanceTable
-          label="Movimientos de cobros filtrados"
+          label="Movimientos de cobros"
           rows={filteredRows}
           columns={columns}
           sorting={collectionTable.sorting}
@@ -287,10 +287,10 @@ export function CollectionsView({
     <Panel>
       <div className="finance-section-heading">
         <div>
-          <p className="eyebrow">APARTE DE LO COBRADO</p>
+          <p className="eyebrow">POR COBRAR</p>
           <h2>Transferencias pendientes</h2>
           <p className="muted">
-            Transferencias por confirmar y adeudos en caja según el mismo rango y filtros. No son cobros confirmados ni forman parte de los totales anteriores.
+            Dinero que todavía no llega. No está sumado en los totales de arriba.
           </p>
         </div>
         <strong>

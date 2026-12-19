@@ -65,7 +65,7 @@ describe('UnscheduledClockInModal', () => {
     );
 
     expect(screen.getByRole('dialog')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Confirmar Entrada' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Confirmar entrada' })).toBeInTheDocument();
     expect(screen.getByText(/Carlos Ruiz/)).toBeInTheDocument();
     expect(screen.getByText(/no tiene turno programado para hoy/)).toBeInTheDocument();
 
@@ -81,7 +81,7 @@ describe('UnscheduledClockInModal', () => {
     expect(screen.getByText('Selecciona un compañero de la lista para continuar.')).toBeInTheDocument();
 
     // Confirm button is disabled until a colleague is chosen
-    const confirmBtn = screen.getByRole('button', { name: 'Confirmar Entrada' });
+    const confirmBtn = screen.getByRole('button', { name: 'Confirmar entrada' });
     expect(confirmBtn).toBeDisabled();
   });
 
@@ -97,7 +97,7 @@ describe('UnscheduledClockInModal', () => {
     );
 
     // In support mode, shows the assigned hours panel
-    expect(screen.getByText('Turno de apoyo / Refuerzo extraordinario')).toBeInTheDocument();
+    expect(screen.getAllByText('Turno de apoyo')).toHaveLength(2);
     expect(screen.getByText('Horas asignadas:')).toBeInTheDocument();
     expect(screen.getByText('08:00 - 16:00')).toBeInTheDocument();
     expect(screen.queryByLabelText('Seleccionar compañero a cubrir')).not.toBeInTheDocument();
@@ -118,7 +118,7 @@ describe('UnscheduledClockInModal', () => {
       />
     );
 
-    const confirmBtn = screen.getByRole('button', { name: 'Confirmar Entrada' });
+    const confirmBtn = screen.getByRole('button', { name: 'Confirmar entrada' });
     expect(confirmBtn).toBeDisabled();
 
     // Select Mario Soto in AnimatedList
@@ -156,11 +156,11 @@ describe('UnscheduledClockInModal', () => {
     await user.click(supportRadio);
 
     // Paso 3 panel is now visible
-    expect(screen.getByText('Turno de apoyo / Refuerzo extraordinario')).toBeInTheDocument();
+    expect(screen.getAllByText('Turno de apoyo')).toHaveLength(2);
     expect(screen.getByText('Horas asignadas:')).toBeInTheDocument();
     expect(screen.getByText('08:00 - 16:00')).toBeInTheDocument();
 
-    const confirmBtn = screen.getByRole('button', { name: 'Confirmar Entrada' });
+    const confirmBtn = screen.getByRole('button', { name: 'Confirmar entrada' });
     await user.click(confirmBtn);
 
     expect(handleConfirm).toHaveBeenCalledWith({
@@ -181,7 +181,7 @@ describe('UnscheduledClockInModal', () => {
       />
     );
 
-    const confirmBtn = screen.getByRole('button', { name: 'Confirmar Entrada' });
+    const confirmBtn = screen.getByRole('button', { name: 'Confirmar entrada' });
     expect(confirmBtn).toBeDisabled();
 
     // Select Ana

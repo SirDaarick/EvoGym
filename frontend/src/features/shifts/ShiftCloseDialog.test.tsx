@@ -210,7 +210,7 @@ describe('ShiftCloseDialog', () => {
       ),
     );
     expect(onDraftSaved).toHaveBeenCalledWith(updatedShift);
-    expect(await screen.findByText('Avance guardado en el servidor. El turno sigue abierto y puedes seguir vendiendo.')).toBeInTheDocument();
+    expect(await screen.findByText('Avance guardado. El turno sigue abierto y puedes seguir vendiendo.')).toBeInTheDocument();
     const stored = JSON.parse(localStorage.getItem('evogym.shift.closeDraft.v1.shift-draft-1')!);
     expect(stored.synced).toBe(true);
     expect(stored.draft.manualTotal).toBe('500');

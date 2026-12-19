@@ -19,9 +19,9 @@ export interface AdminSecurityAlertAcknowledgement {
 
 export class AdminSecurityAlertsApiError extends Error {
   constructor(readonly status?: number) {
-    super(status === 401 ? 'Your Admin session could not be verified.'
-      : status === 403 ? 'Employee-management permission is required.'
-        : 'Lockout alerts could not be loaded. Check your Admin session and try again.');
+    super(status === 401 ? 'No pudimos confirmar tu sesión.'
+      : status === 403 ? 'Tu cuenta no puede administrar personal.'
+        : 'No se pudieron cargar los bloqueos. Intenta de nuevo.');
     this.name = 'AdminSecurityAlertsApiError';
   }
 }

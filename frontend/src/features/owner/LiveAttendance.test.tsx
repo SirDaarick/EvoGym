@@ -26,7 +26,7 @@ describe('live attendance', () => {
     render(<MemoryRouter><AttendanceAnalytics apiRequest={request} /></MemoryRouter>);
     expect(await screen.findByRole('article', { name: 'Total de visitas' })).toHaveTextContent('4');
     expect(screen.getByRole('article', { name: 'Hora pico' })).toHaveTextContent('07:00');
-    expect(screen.getByRole('article', { name: 'Día más concurrido' })).toHaveTextContent('Martes');
+    expect(screen.getByRole('article', { name: 'Día con más gente' })).toHaveTextContent('Martes');
     expect(screen.queryByText(/aforo|ocupación|capacidad|en sala|hora valle/i)).toBeNull();
     expect(screen.queryByText('Duración promedio')).toBeNull();
     expect(String(request.mock.calls[0]?.[0])).toMatch(/from=\d{4}-\d{2}-\d{2}&to=/);
@@ -37,13 +37,13 @@ describe('live attendance', () => {
   it('reports request failures', async () => {
     const request = vi.fn(async () => new Response(null, { status: 503 }));
     render(<MemoryRouter><AttendanceAnalytics apiRequest={request} /></MemoryRouter>);
-    expect(await screen.findByRole('alert')).toHaveTextContent('No se pudo cargar la afluencia');
+    expect(await screen.findByRole('alert')).toHaveTextContent('No se pudieron cargar las visitas');
   });
 
   it('shows no numbers if the response belongs to a different branch', async () => {
     const request = vi.fn(async (_path: string) => Response.json(data));
     render(<MemoryRouter initialEntries={['/owner/attendance?branch_id=norte']}><AttendanceAnalytics apiRequest={request} /></MemoryRouter>);
-    expect(await screen.findByRole('alert')).toHaveTextContent('no corresponde a la sucursal seleccionada');
+    expect(await screen.findByRole('alert')).toHaveTextContent('No se pudieron cargar las visitas de esta sucursal');
     expect(screen.queryByText('Total de visitas')).not.toBeInTheDocument();
     expect(request.mock.calls.every(([path]) => path.includes('branch_id=norte'))).toBe(true);
   });

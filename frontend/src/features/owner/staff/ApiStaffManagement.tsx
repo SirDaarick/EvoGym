@@ -129,7 +129,7 @@ export function ApiStaffManagement() {
       <header className="page-header">
         <div>
           <p className="eyebrow">ADMINISTRACIÓN · PERSONAL</p>
-          <h1>Equipo de Recepción</h1>
+          <h1>Personal de recepción</h1>
           <p className="muted">{activeCount} activos · {profiles.length - activeCount} inactivos · {profiles.length} en total</p>
         </div>
         <Button variant="primary" disabled={!branchId || roster.loading}
@@ -157,7 +157,7 @@ export function ApiStaffManagement() {
         />
         {error && <p role="alert" className="staff-pin-error">{error}</p>}
         {notice && <p role="status">{notice}</p>}
-        {roster.loading && filteredProfiles.length === 0 ? <SkeletonTable rows={5} columns={5} label="Cargando personal desde la API…" /> : <div className={roster.loading ? 'is-refreshing' : 'content-enter'} aria-busy={roster.loading || undefined}>
+        {roster.loading && filteredProfiles.length === 0 ? <SkeletonTable rows={5} columns={5} label="Cargando personal…" /> : <div className={roster.loading ? 'is-refreshing' : 'content-enter'} aria-busy={roster.loading || undefined}>
         <StaffRosterTable
           profiles={filteredProfiles} accounts={accounts} series={series} payroll={payroll}
           payrollWeekStart={payrollDate?.weekStart ?? null}

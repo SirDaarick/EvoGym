@@ -21,7 +21,7 @@ describe('FirstPinChangePage', () => {
     render(<MemoryRouter initialEntries={['/staff/first-pin-change?branch_id=bad']}>
       <FirstPinChangePage apiOrigin="https://api.example.test" fetchImpl={fetchImpl} />
     </MemoryRouter>);
-    expect(screen.getByRole('alert')).toHaveTextContent('missing valid branch context');
+    expect(screen.getByRole('alert')).toHaveTextContent('Este enlace no sirve');
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
@@ -29,7 +29,7 @@ describe('FirstPinChangePage', () => {
     render(<MemoryRouter initialEntries={[`/staff/first-pin-change?branch_id=${branchId}`]}>
       <FirstPinChangePage apiOrigin="https://api.example.test" fetchImpl={vi.fn()} />
     </MemoryRouter>);
-    expect(await screen.findByRole('heading', { name: 'Change your initial PIN' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Cambia tu PIN' })).toBeInTheDocument();
     expect(document.querySelector('.staff-selection-page')).toBeInTheDocument();
     expect(document.querySelector('.staff-selection-container')).toBeInTheDocument();
     expect(document.querySelector('.staff-logo-mark img')).toHaveAttribute('alt', 'EvoGym');
@@ -45,18 +45,18 @@ describe('FirstPinChangePage', () => {
         <FirstPinChangePage apiOrigin="https://api.example.test" fetchImpl={fetchImpl} />
       } /></Routes>
     </MemoryRouter>);
-    fireEvent.change(screen.getByLabelText('Login identifier'), { target: { value: 'employee' } });
-    fireEvent.change(screen.getByLabelText('Temporary current PIN'), { target: { value: '123456' } });
-    fireEvent.change(screen.getByLabelText('New six-digit PIN'), { target: { value: '654321' } });
-    fireEvent.change(screen.getByLabelText('Confirm new PIN'), { target: { value: '654321' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Change PIN' }));
+    fireEvent.change(screen.getByLabelText('Usuario'), { target: { value: 'employee' } });
+    fireEvent.change(screen.getByLabelText('PIN temporal'), { target: { value: '123456' } });
+    fireEvent.change(screen.getByLabelText('PIN nuevo (6 números)'), { target: { value: '654321' } });
+    fireEvent.change(screen.getByLabelText('Repite el PIN nuevo'), { target: { value: '654321' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar PIN' }));
     await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1));
 
     fireEvent.click(screen.getByRole('button', { name: 'Switch branch context' }));
-    expect(screen.getByLabelText('Temporary current PIN')).toHaveValue('');
-    expect(screen.getByLabelText('New six-digit PIN')).toHaveValue('');
-    expect(screen.getByLabelText('Confirm new PIN')).toHaveValue('');
-    expect(screen.getByRole('button', { name: 'Changing PIN…' })).toBeDisabled();
+    expect(screen.getByLabelText('PIN temporal')).toHaveValue('');
+    expect(screen.getByLabelText('PIN nuevo (6 números)')).toHaveValue('');
+    expect(screen.getByLabelText('Repite el PIN nuevo')).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'Guardando…' })).toBeDisabled();
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole('button', { name: 'Return branch context' }));
     resolveRequest(response(status));
@@ -69,22 +69,22 @@ describe('FirstPinChangePage', () => {
     render(<MemoryRouter initialEntries={[`/staff/first-pin-change?branch_id=${branchId}`]}>
       <FirstPinChangePage apiOrigin="https://api.example.test" fetchImpl={fetchImpl} />
     </MemoryRouter>);
-    fireEvent.change(screen.getByLabelText('Login identifier'), { target: { value: 'employee@example.test' } });
-    fireEvent.change(screen.getByLabelText('Temporary current PIN'), { target: { value: '123456' } });
-    fireEvent.change(screen.getByLabelText('New six-digit PIN'), { target: { value: '123456' } });
-    fireEvent.change(screen.getByLabelText('Confirm new PIN'), { target: { value: '123456' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Change PIN' }));
-    expect(screen.getByRole('alert')).toHaveTextContent('different from your current PIN');
+    fireEvent.change(screen.getByLabelText('Usuario'), { target: { value: 'employee@example.test' } });
+    fireEvent.change(screen.getByLabelText('PIN temporal'), { target: { value: '123456' } });
+    fireEvent.change(screen.getByLabelText('PIN nuevo (6 números)'), { target: { value: '123456' } });
+    fireEvent.change(screen.getByLabelText('Repite el PIN nuevo'), { target: { value: '123456' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar PIN' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('debe ser diferente al actual');
     expect(fetchImpl).not.toHaveBeenCalled();
 
-    fireEvent.change(screen.getByLabelText('New six-digit PIN'), { target: { value: '654321' } });
-    fireEvent.change(screen.getByLabelText('Confirm new PIN'), { target: { value: '654321' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Change PIN' }));
+    fireEvent.change(screen.getByLabelText('PIN nuevo (6 números)'), { target: { value: '654321' } });
+    fireEvent.change(screen.getByLabelText('Repite el PIN nuevo'), { target: { value: '654321' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar PIN' }));
     await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1));
     expect(await screen.findByRole('status')).toHaveTextContent('Your PIN was changed');
-    expect(screen.getByLabelText('Temporary current PIN')).toHaveValue('');
-    expect(screen.getByLabelText('New six-digit PIN')).toHaveValue('');
-    expect(screen.getByLabelText('Confirm new PIN')).toHaveValue('');
+    expect(screen.getByLabelText('PIN temporal')).toHaveValue('');
+    expect(screen.getByLabelText('PIN nuevo (6 números)')).toHaveValue('');
+    expect(screen.getByLabelText('Repite el PIN nuevo')).toHaveValue('');
     const [url, init] = fetchImpl.mock.calls[0]!;
     expect(url).toBe('https://api.example.test/api/v1/staff/credentials/first-change');
     expect(init).toMatchObject({ credentials: 'omit', cache: 'no-store', method: 'POST' });
@@ -101,35 +101,35 @@ describe('FirstPinChangePage', () => {
     render(<MemoryRouter initialEntries={[`/staff/first-pin-change?branch_id=${branchId}`]}>
       <FirstPinChangePage apiOrigin="https://api.example.test" fetchImpl={fetchImpl} />
     </MemoryRouter>);
-    fireEvent.change(screen.getByLabelText('Login identifier'), { target: { value: 'employee' } });
-    fireEvent.change(screen.getByLabelText('Temporary current PIN'), { target: { value: '123456' } });
-    fireEvent.change(screen.getByLabelText('New six-digit PIN'), { target: { value: '654321' } });
-    fireEvent.change(screen.getByLabelText('Confirm new PIN'), { target: { value: '654321' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Change PIN' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('could not be verified');
+    fireEvent.change(screen.getByLabelText('Usuario'), { target: { value: 'employee' } });
+    fireEvent.change(screen.getByLabelText('PIN temporal'), { target: { value: '123456' } });
+    fireEvent.change(screen.getByLabelText('PIN nuevo (6 números)'), { target: { value: '654321' } });
+    fireEvent.change(screen.getByLabelText('Repite el PIN nuevo'), { target: { value: '654321' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar PIN' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('No pudimos confirmar tu sesión');
     expect(document.body).not.toHaveTextContent('private backend diagnostic');
-    expect(screen.getByLabelText('Temporary current PIN')).toHaveValue('');
-    expect(screen.getByLabelText('New six-digit PIN')).toHaveValue('');
+    expect(screen.getByLabelText('PIN temporal')).toHaveValue('');
+    expect(screen.getByLabelText('PIN nuevo (6 números)')).toHaveValue('');
   });
 
   it.each([
-    [413, 'submitted information is too large'],
-    [503, 'could not be changed. Check your connection'],
+    [413, 'Revisa los datos'],
+    [503, 'No se pudo cambiar el PIN. Revisa tu internet'],
   ])('shows a safe message and clears secrets after HTTP %i', async (status, expectedMessage) => {
     const fetchImpl = vi.fn().mockResolvedValue(new Response(JSON.stringify({ detail: 'secret server diagnostics' }), { status }));
     render(<MemoryRouter initialEntries={[`/staff/first-pin-change?branch_id=${branchId}`]}>
       <FirstPinChangePage apiOrigin="https://api.example.test" fetchImpl={fetchImpl} />
     </MemoryRouter>);
-    fireEvent.change(screen.getByLabelText('Login identifier'), { target: { value: 'employee' } });
-    fireEvent.change(screen.getByLabelText('Temporary current PIN'), { target: { value: '123456' } });
-    fireEvent.change(screen.getByLabelText('New six-digit PIN'), { target: { value: '654321' } });
-    fireEvent.change(screen.getByLabelText('Confirm new PIN'), { target: { value: '654321' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Change PIN' }));
+    fireEvent.change(screen.getByLabelText('Usuario'), { target: { value: 'employee' } });
+    fireEvent.change(screen.getByLabelText('PIN temporal'), { target: { value: '123456' } });
+    fireEvent.change(screen.getByLabelText('PIN nuevo (6 números)'), { target: { value: '654321' } });
+    fireEvent.change(screen.getByLabelText('Repite el PIN nuevo'), { target: { value: '654321' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar PIN' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(expectedMessage);
     expect(document.body).not.toHaveTextContent('secret server diagnostics');
-    expect(screen.getByLabelText('Temporary current PIN')).toHaveValue('');
-    expect(screen.getByLabelText('New six-digit PIN')).toHaveValue('');
-    expect(screen.getByLabelText('Confirm new PIN')).toHaveValue('');
+    expect(screen.getByLabelText('PIN temporal')).toHaveValue('');
+    expect(screen.getByLabelText('PIN nuevo (6 números)')).toHaveValue('');
+    expect(screen.getByLabelText('Repite el PIN nuevo')).toHaveValue('');
   });
 
   it('maps a network failure without showing request or credential details', async () => {
@@ -137,14 +137,14 @@ describe('FirstPinChangePage', () => {
     render(<MemoryRouter initialEntries={[`/staff/first-pin-change?branch_id=${branchId}`]}>
       <FirstPinChangePage apiOrigin="https://api.example.test" fetchImpl={fetchImpl} />
     </MemoryRouter>);
-    fireEvent.change(screen.getByLabelText('Login identifier'), { target: { value: 'employee' } });
-    fireEvent.change(screen.getByLabelText('Temporary current PIN'), { target: { value: '123456' } });
-    fireEvent.change(screen.getByLabelText('New six-digit PIN'), { target: { value: '654321' } });
-    fireEvent.change(screen.getByLabelText('Confirm new PIN'), { target: { value: '654321' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Change PIN' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('could not be changed. Check your connection');
+    fireEvent.change(screen.getByLabelText('Usuario'), { target: { value: 'employee' } });
+    fireEvent.change(screen.getByLabelText('PIN temporal'), { target: { value: '123456' } });
+    fireEvent.change(screen.getByLabelText('PIN nuevo (6 números)'), { target: { value: '654321' } });
+    fireEvent.change(screen.getByLabelText('Repite el PIN nuevo'), { target: { value: '654321' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar PIN' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('No se pudo cambiar el PIN. Revisa tu internet');
     expect(document.body).not.toHaveTextContent('internal fetch diagnostic');
-    expect(screen.getByLabelText('Temporary current PIN')).toHaveValue('');
-    expect(screen.getByLabelText('New six-digit PIN')).toHaveValue('');
+    expect(screen.getByLabelText('PIN temporal')).toHaveValue('');
+    expect(screen.getByLabelText('PIN nuevo (6 números)')).toHaveValue('');
   });
 });

@@ -68,6 +68,8 @@ export function ApiReceptionHome({ request, actorId }: { request: AuthenticatedR
   const locked = !intentLoaded || pending || intent !== null;
   function changeQuantity(id: string, value: number) {
     const maximum = stock.find(item => item.product_id === id)?.quantity ?? 0;
+    // The result of the previous sale must not look like the result of this one.
+    if (!error) setMessage('');
     setQuantities(current => ({ ...current, [id]: Math.max(0, Math.min(value, maximum)) }));
   }
   function changeRegister(id: string) {
@@ -104,7 +106,7 @@ export function ApiReceptionHome({ request, actorId }: { request: AuthenticatedR
         stock={stock} locked={locked} onQuantityChange={changeQuantity} />
     </CurrentPurchaseCard>
     {sale.activeCardIntentId && <div style={{ marginTop: '8px' }}><Button variant="secondary" onClick={() => void sale.cancelCurrentCardIntent()}>Cancelar cobro en terminal</Button></div>}
-    {intent && !sale.activeCardIntentId && <div><p role="status">La compra está pendiente de confirmación. Al resolverla se recupera la venta registrada o se cancela el intento si no se registró.</p><Button disabled={pending} onClick={() => void sale.resolveIntent()}>Resolver compra pendiente</Button></div>}
+    {intent && !sale.activeCardIntentId && <div><p role="status">No sabemos si la última compra se guardó. Toca el botón para revisarla: si se guardó, la verás registrada; si no, podrás cobrarla de nuevo.</p><Button disabled={pending} onClick={() => void sale.resolveIntent()}>Revisar última compra</Button></div>}
   </>;
 
   return <>

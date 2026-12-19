@@ -126,7 +126,7 @@ export async function dispatch(
           const product = await db.catalog.get(line.product_id);
           if (!command.payload.online_idempotency_key &&
               (!product || typeof product.on_hand !== 'number' || product.on_hand < line.quantity)) {
-            throw new Error('No hay existencias suficientes en el inventario local.');
+            throw new Error('No hay suficientes piezas.');
           }
           if (product && typeof product.on_hand === 'number') {
             await db.catalog.update(line.product_id, {

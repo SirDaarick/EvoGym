@@ -1,13 +1,14 @@
+import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { formatMoney } from '@/shared/formatters/money';
 import { formatDateKey } from '@/shared/formatters/date';
 import { validPeriod, type ReportingPeriod } from '@/domain/reporting';
 import type { AuthenticatedRequest } from '../../api/membershipCheckoutApi';
-import type { OwnerOverviewResponse } from '../../api/ownerOverviewApi';
-import { Button, Notice, PageHeader, Panel, SkeletonBentoOverview, TableRegion } from '../../shared/ui';
+import type { OverviewMethodRow, OwnerOverviewResponse } from '../../api/ownerOverviewApi';
+import { Button, Notice, PageHeader, Panel, SkeletonBentoOverview } from '../../shared/ui';
+import { activeHours, BarList, ChangeBadge, ColumnChart, ShareMeter } from '../../shared/charts';
 import { PeriodFields } from './PeriodFields';
 import { LiveOverview } from './LiveOverview';
-import { OverviewGrid } from './OverviewGrid';
 import { PENDING_TRANSFER_VIEW } from './PendingTransferQueue';
 import './Overview.css';
 
@@ -34,8 +35,14 @@ interface OverviewViewProps {
   error?: string;
 }
 
+export const OVERVIEW_DESCRIPTION = 'Cómo va el gimnasio en cada área. Entra a cualquiera para ver su detalle.';
+
 /** Stock and lockers are solved in Inventory; every other category is detailed in the alerts center. */
 const INVENTORY_CATEGORIES = ['Stock bajo', 'Casilleros vencidos'];
+
+const count = (value: number) => value.toLocaleString('es-MX');
+const shortDay = (key: string) => key.slice(5).split('-').reverse().join('/');
+const hourLabel = (hour: number) => `${String(hour).padStart(2, '0')}:00`;
 
 function Stat({ label, value }: { label: string; value: string | number }) {
   return <div className="overview-stat-box">
@@ -44,19 +51,40 @@ function Stat({ label, value }: { label: string; value: string | number }) {
   </div>;
 }
 
+function Area({ title, to, link, className = '', children }: { title: string; to: string; link: string; className?: string; children: ReactNode }) {
+  return <Panel className={`clay-card overview-pillar-card ${className}`}>
+    <h2>{title}</h2>
+    {children}
+    <div className="overview-card-actions"><Link to={to}>{link} →</Link></div>
+  </Panel>;
+}
+
+function methodDetail(row: OverviewMethodRow): ReactNode {
+  const parts = [
+    ...(row.refunds_minor > 0 ? [`Cobrado ${formatMoney(row.gross_minor)} − devuelto ${formatMoney(row.refunds_minor)}`] : []),
+    ...(row.terminals ?? []).map(terminal => `${terminal.terminal_name ?? 'Sin terminal asignada'} (${terminal.count}): ${formatMoney(terminal.amount_minor)}`),
+  ];
+  return parts.length > 0 && parts.map(part => <span key={part} className="block">{part}</span>);
+}
+
 function OverviewSections({ data, transfers }: { data: OwnerOverviewResponse; transfers?: PendingTransfers }) {
-  const { finances, members, attendance, inventory, staff, alerts, operations, cancellations } = data;
+  const { finances, members, attendance, inventory, staff, alerts, operations, cancellations, daily, previous } = data;
   const reportSearch = `?${new URLSearchParams({ branch_id: data.period.branch_id, from: data.period.from, to: data.period.to })}`;
   const pending = [
     ...alerts.category_counts.map(row => ({ label: `${row.category}: ${row.count}`,
       to: INVENTORY_CATEGORIES.includes(row.category) ? '/owner/inventory' : `/owner/alerts${reportSearch}` })),
     ...(transfers?.count ? [{ label: `Transferencias pendientes: ${transfers.count} · ${formatMoney(transfers.amountMinor)} MXN`,
       to: `/owner/history?${new URLSearchParams({ view: PENDING_TRANSFER_VIEW, branch_id: data.period.branch_id })}` }] : []),
-    ...(operations?.open_sync_flags_count ? [{ label: `Incidencias de sincronización: ${operations.open_sync_flags_count}`,
+    ...(operations?.open_sync_flags_count ? [{ label: `Registros sin internet por revisar: ${operations.open_sync_flags_count}`,
       to: `/owner/alerts${reportSearch}` }] : []),
   ];
+  const methods = finances.by_method ?? [
+    { method: 'cash' as const, label: 'Efectivo', count: 0, gross_minor: finances.cash_minor, refunds_minor: 0, amount_minor: finances.cash_minor },
+    { method: 'card' as const, label: 'Tarjeta', count: 0, gross_minor: finances.card_minor, refunds_minor: 0, amount_minor: finances.card_minor },
+  ];
+  const openHours = attendance.hourly && activeHours(attendance.hourly, row => row.visits);
 
-  return <OverviewGrid>
+  return <div className="overview-grid">
     <Panel className="clay-card overview-pillar-card overview-attention">
       <h2>Requiere atención</h2>
       {pending.length > 0 && <ul>{pending.map(item => <li key={item.label}><Link to={item.to}>{item.label}</Link></li>)}</ul>}
@@ -65,107 +93,107 @@ function OverviewSections({ data, transfers }: { data: OwnerOverviewResponse; tr
       {pending.length === 0 && transfers && <p className="muted">Nada pendiente por revisar.</p>}
     </Panel>
 
-    <Panel className="clay-card overview-pillar-card overview-wide">
-      <h2>Dinero</h2>
+    <Area title="Finanzas" to={`/owner/expenses${reportSearch}`} link="Ver finanzas" className="overview-span-8">
       <div className="overview-kpi-highlight">
-        <p className="text-3xl font-bold">{formatMoney(data.pulse.confirmed_minor)} MXN</p>
-        <p className="muted">
-          {finances.confirmed_count ? `${finances.confirmed_count} cobros confirmados. No incluye fondo inicial ni transferencias pendientes.`
-            : 'No hay cobros confirmados en este periodo.'}
-        </p>
+        <p className="overview-figure">{formatMoney(data.pulse.confirmed_minor)} MXN</p>
+        {previous && <ChangeBadge current={data.pulse.confirmed_minor} previous={previous.confirmed_minor} />}
+        <p className="muted">{finances.confirmed_count ? `Cobrado en ${count(finances.confirmed_count)} pagos.` : 'No hay cobros en este periodo.'}
+          {finances.expenses_minor !== undefined && ` Gastos: ${formatMoney(finances.expenses_minor)} MXN.`}</p>
       </div>
-      <TableRegion label="Cobros por método">
-        <table>
-          <caption>{formatDateKey(data.period.from)} a {formatDateKey(data.period.to)} · MXN</caption>
-          <thead><tr><th scope="col">Método</th><th scope="col">Confirmado</th></tr></thead>
-          <tbody>
-            {finances.by_method ? finances.by_method.flatMap(row => [
-              <tr key={row.method}>
-                <td>{row.method === 'credit' ? 'Saldo a favor' : row.label}
-                  {row.refunds_minor > 0 && <p className="muted">Bruto {formatMoney(row.gross_minor)} − reembolsos {formatMoney(row.refunds_minor)}</p>}</td>
-                <td>{formatMoney(row.amount_minor)}</td>
-              </tr>,
-              ...(row.terminals ?? []).map(terminal => (
-                <tr key={`${row.method}-${terminal.terminal_id ?? 'sin-terminal'}`}>
-                  <td className="muted">Point · {terminal.terminal_name ?? 'Sin terminal asignada'} ({terminal.count})</td>
-                  <td>{formatMoney(terminal.amount_minor)}</td>
-                </tr>
-              )),
-            ]) : <>
-              <tr><td>Efectivo</td><td>{formatMoney(finances.cash_minor)}</td></tr>
-              <tr><td>Tarjeta</td><td>{formatMoney(finances.card_minor)}</td></tr>
-            </>}
-          </tbody>
-        </table>
-      </TableRegion>
-      <div className="overview-stats-row">
-        <Stat label="Venta de productos" value={`${formatMoney(inventory.retail_revenue_minor)} MXN · ${inventory.retail_units_sold} unidades`} />
-        {operations && <Stat label="Cajas abiertas ahora" value={`${operations.open_shifts_count} de ${operations.registers_count}`} />}
+      {daily && daily.length > 1 && <ColumnChart ariaLabel="Dinero cobrado por día" format={value => formatMoney(value)}
+        data={daily.map(day => ({ key: day.date, label: shortDay(day.date), value: day.income_minor }))} />}
+      <div className="overview-split">
+        <div><h3>Cómo pagaron</h3>
+          <BarList label="Cobros por método de pago" rows={methods.map(row => ({ key: row.method, label: row.method === 'credit' ? 'Saldo a favor' : row.label,
+            value: row.amount_minor, display: formatMoney(row.amount_minor), detail: methodDetail(row) }))} /></div>
+        <div><h3>Qué se cobró</h3>
+          <BarList label="Cobros por tipo de venta" rows={(finances.by_family ?? [{ label: 'Productos', amount_minor: inventory.retail_revenue_minor }])
+            .map(row => ({ key: row.label, label: row.label, value: row.amount_minor, display: formatMoney(row.amount_minor) }))} />
+          {cancellations && cancellations.total_count > 0 && <div className="overview-note">
+            <h3>Cancelaciones y reembolsos</h3>
+            <ul>
+              {cancellations.product_sales.count > 0 && <li>Ventas canceladas: {cancellations.product_sales.count}</li>}
+              {cancellations.product_refunds.count > 0 && <li>Productos devueltos: {cancellations.product_refunds.count} · {formatMoney(cancellations.product_refunds.amount_minor)} MXN</li>}
+              {cancellations.rental_cancellations.count > 0 && <li>Rentas canceladas: {cancellations.rental_cancellations.count} · devuelto {formatMoney(cancellations.rental_cancellations.refund_amount_minor)} MXN</li>}
+            </ul>
+          </div>}
+        </div>
       </div>
-      {cancellations && cancellations.total_count > 0 && <div>
-        <h3>Cancelaciones y reembolsos</h3>
-        <ul>
-          <li>Ventas de producto canceladas: {cancellations.product_sales.count}</li>
-          <li>Reembolsos de producto: {cancellations.product_refunds.count} · {formatMoney(cancellations.product_refunds.amount_minor)} MXN</li>
-          <li>Rentas canceladas: {cancellations.rental_cancellations.count} · reembolsado {formatMoney(cancellations.rental_cancellations.refund_amount_minor)} MXN · deuda cancelada {formatMoney(cancellations.rental_cancellations.cancelled_debt_minor)} MXN</li>
-        </ul>
-      </div>}
-      {finances.deposits && <p className="muted" data-testid="deposits-line">
-        Depósitos de renta en custodia (no son ingreso): recibidos {formatMoney(finances.deposits.held_minor)} · devueltos {formatMoney(finances.deposits.refunded_minor)} · retenidos {formatMoney(finances.deposits.retained_minor)} MXN
+      {finances.deposits && finances.deposits.held_minor + finances.deposits.refunded_minor + finances.deposits.retained_minor > 0 && <p className="muted" data-testid="deposits-line">
+        Depósitos de casilleros y guantes (no son ganancia): recibidos {formatMoney(finances.deposits.held_minor)} · devueltos {formatMoney(finances.deposits.refunded_minor)} · retenidos {formatMoney(finances.deposits.retained_minor)} MXN
       </p>}
-      <div className="overview-card-actions"><Link to={`/owner/expenses${reportSearch}`}>Ver finanzas →</Link></div>
-    </Panel>
+    </Area>
 
-    <Panel className="clay-card overview-pillar-card">
-      <h2>Socios</h2>
+    <Area title="Visitas" to={`/owner/attendance${reportSearch}`} link="Ver visitas" className="overview-span-4">
       <div className="overview-kpi-highlight">
-        <p className="text-3xl font-bold">{members.active_members} activos</p>
-        <p className="muted">{members.active_percent}% de {members.total_members} socios con membresía registrada.</p>
+        <p className="overview-figure">{count(attendance.total_check_ins)}</p>
+        {previous && <ChangeBadge current={attendance.total_check_ins} previous={previous.total_check_ins} />}
+        <p className="muted">Entradas en el periodo.</p>
       </div>
+      {openHours && <><h3>A qué hora vienen</h3>
+        <ColumnChart tone="visits" highlightMax ariaLabel="Visitas por hora del día" height={140} format={value => `${count(value)} visitas`}
+          data={openHours.map(row => ({ key: String(row.hour), label: hourLabel(row.hour), value: row.visits }))} /></>}
+      {daily && daily.length > 1 && <><h3>Día por día</h3>
+        <ColumnChart tone="visits" ariaLabel="Visitas por día" height={100} format={value => `${count(value)} visitas`}
+          data={daily.map(day => ({ key: day.date, label: shortDay(day.date), value: day.visits }))} /></>}
       <div className="overview-stats-row">
-        <Stat label="Vencen en 7 días" value={members.expiring_soon_count} />
-        <Stat label="Vencidos" value={members.expired_count} />
-        <Stat label="Nuevas en el periodo" value={attendance.memberships_sold_count} />
-        <Stat label="Renovaciones en el periodo" value={attendance.memberships_renewed_count} />
+        <Stat label="Hora pico" value={attendance.peak_hour === null ? 'Sin datos' : hourLabel(attendance.peak_hour)} />
+        {daily && <Stat label="Promedio por día" value={count(Math.round(attendance.total_check_ins / daily.length))} />}
       </div>
-      <div className="overview-card-actions"><Link to="/owner/members">Ver socios →</Link></div>
-    </Panel>
+    </Area>
 
-    <Panel className="clay-card overview-pillar-card">
-      <h2>Visitas</h2>
+    <Area title="Socios" to="/owner/members" link="Ver socios" className="overview-span-4">
       <div className="overview-kpi-highlight">
-        <p className="text-3xl font-bold">{attendance.total_check_ins}</p>
-        <p className="muted">Entradas registradas en el periodo.</p>
+        <p className="overview-figure">{count(members.active_members)} activos</p>
+        <ShareMeter value={members.active_members} total={members.total_members} label={`De ${count(members.total_members)} socios que han tenido membresía`} />
       </div>
       <div className="overview-stats-row">
-        <Stat label="Hora pico" value={attendance.peak_hour === null ? 'Sin datos' : `${String(attendance.peak_hour).padStart(2, '0')}:00`} />
+        <Stat label="Vencen en 7 días" value={count(members.expiring_soon_count)} />
+        <Stat label="Vencidos" value={count(members.expired_count)} />
+        <Stat label="Nuevas en el periodo" value={count(attendance.memberships_sold_count)} />
+        <Stat label="Renovaciones en el periodo" value={count(attendance.memberships_renewed_count)} />
+        {members.debtors_count !== undefined && <Stat label="Deben dinero" value={count(members.debtors_count)} />}
+        {members.debt_minor !== undefined && <Stat label="Total que deben" value={formatMoney(members.debt_minor)} />}
       </div>
-      <div className="overview-card-actions"><Link to={`/owner/attendance${reportSearch}`}>Ver afluencia →</Link></div>
-    </Panel>
+    </Area>
 
-    <Panel className="clay-card overview-pillar-card overview-wide">
-      <h2>Equipo</h2>
-      <div className="overview-stats-row">
-        <Stat label="En turno ahora" value={staff.staff_on_duty_count} />
-        <Stat label="Ausencias hoy" value={staff.staff_absent_count} />
-        <Stat label="Próximo pago" value={`${formatDateKey(staff.next_payday)} (${staff.days_until_payday} días)`} />
-        <Stat label="Nómina semanal estimada" value={`${formatMoney(staff.estimated_payroll_minor)} MXN`} />
+    <Area title="Inventario" to="/owner/inventory" link="Ver inventario" className="overview-span-4">
+      <div className="overview-kpi-highlight">
+        <p className="overview-figure">{formatMoney(inventory.retail_revenue_minor)} MXN</p>
+        <p className="muted">{count(inventory.retail_units_sold)} productos vendidos.</p>
       </div>
-      <div className="overview-card-actions"><Link to="/owner/staff">Ver equipo →</Link></div>
-    </Panel>
-  </OverviewGrid>;
+      {inventory.top_products && <><h3>Lo más vendido</h3>
+        <BarList label="Productos más vendidos" empty="Sin ventas de productos." rows={inventory.top_products.map(row => ({ key: row.name, label: row.name,
+          value: row.units, display: `${count(row.units)} pzas.` }))} /></>}
+      {inventory.low_stock_items && inventory.low_stock_items.length > 0 && <><h3>Por acabarse</h3>
+        <ul className="overview-plain-list">{inventory.low_stock_items.map(row => <li key={row.name}><span>{row.name}</span><strong>{row.quantity <= 0 ? 'Agotado' : `Quedan ${row.quantity}`}</strong></li>)}</ul></>}
+    </Area>
+
+    <div className="overview-span-4 overview-stack">
+      <Area title="Turno" to="/owner/shifts" link="Ver turno">
+        <div className="overview-stats-row">
+          {operations && <Stat label="Cajas abiertas ahora" value={`${operations.open_shifts_count} de ${operations.registers_count}`} />}
+          <Stat label="Cortes con diferencia" value={finances.shift_discrepancies.length} />
+          <Stat label="Diferencia total" value={formatMoney(finances.shift_discrepancies.reduce((total, row) => total + row.difference_minor, 0))} />
+        </div>
+      </Area>
+      <Area title="Personal" to="/owner/staff" link="Ver personal">
+        <div className="overview-stats-row">
+          <Stat label="Trabajando ahora" value={staff.staff_total_count === undefined ? staff.staff_on_duty_count : `${staff.staff_on_duty_count} de ${staff.staff_total_count}`} />
+          <Stat label="Faltas hoy" value={staff.staff_absent_count} />
+          <Stat label="Próximo pago" value={`${formatDateKey(staff.next_payday)} (${staff.days_until_payday === 0 ? 'hoy' : `en ${staff.days_until_payday} ${staff.days_until_payday === 1 ? 'día' : 'días'}`})`} />
+          <Stat label="Sueldos de la semana" value={`${formatMoney(staff.estimated_payroll_minor)} MXN`} />
+        </div>
+      </Area>
+    </div>
+  </div>;
 }
 
 export function OverviewView({ period, setPeriod, data, transfers, timezone, updatedAt, stale, onRefresh, branch, loading, error }: OverviewViewProps) {
   return (
     <div className="overview-page">
-      <PageHeader
-        eyebrow="PROPIETARIO · VISIÓN DEL PERIODO"
-        title="Resumen del negocio"
-        description="Cobros confirmados y diferencias observadas para revisar; no es un estado de resultados."
-      />
-
-      <Panel>
+      <PageHeader eyebrow="RESUMEN" title="Resumen del negocio" description={OVERVIEW_DESCRIPTION} />
+      <PeriodFields period={period} onChange={setPeriod} timezone={timezone}>
         {branch && branch.options.length > 1 && (
           <label>
             Sucursal{' '}
@@ -174,26 +202,17 @@ export function OverviewView({ period, setPeriod, data, transfers, timezone, upd
             </select>
           </label>
         )}
-        <PeriodFields period={period} onChange={setPeriod} source="registros del negocio" timezone={timezone} />
-        <div className="overview-refresh">
-          {data && updatedAt && <span className="muted">
-            Actualizado {updatedAt.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })}
-          </span>}
-          <Button variant="secondary" loading={loading} onClick={onRefresh}>Actualizar</Button>
-        </div>
-      </Panel>
+        {data && updatedAt && <span className="muted">
+          Actualizado {updatedAt.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })}
+        </span>}
+        <Button variant="secondary" loading={loading} onClick={onRefresh}>Actualizar</Button>
+      </PeriodFields>
       {loading && !data && <SkeletonBentoOverview label="Cargando resumen…" />}
       {error && <div role="alert"><Notice tone="error">{error}</Notice></div>}
       {stale && <div role="alert">
-        <Notice tone="warning">No se pudo actualizar el resumen. Se muestran los últimos datos disponibles para esta sucursal y periodo.</Notice>
+        <Notice tone="warning">No se pudo actualizar. Estás viendo los últimos datos disponibles.</Notice>
       </div>}
-      {!validPeriod(period) ? (
-        <div role="alert" className="overview-invalid-alert">
-          <Notice tone="warning">
-            No se calculan resultados para un periodo inválido; la fecha final no puede ser anterior a la inicial.
-          </Notice>
-        </div>
-      ) : data && <OverviewSections data={data} transfers={transfers} />}
+      {validPeriod(period) && data && <OverviewSections data={data} transfers={transfers} />}
     </div>
   );
 }

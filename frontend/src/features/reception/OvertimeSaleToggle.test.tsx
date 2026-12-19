@@ -38,10 +38,10 @@ describe('OvertimeSaleToggle and isShiftTransitionOrOvertime', () => {
     );
 
     // Banner is rendered with status role
-    expect(screen.getByRole('status', { name: /venta en corte de caja y overtime/i })).toBeInTheDocument();
-    expect(screen.getByText(/⚡ Venta en Corte de Caja \/ Overtime/)).toBeInTheDocument();
+    expect(screen.getByRole('status', { name: /venta entre turnos/i })).toBeInTheDocument();
+    expect(screen.getByText(/Venta entre turnos/)).toBeInTheDocument();
     expect(screen.getByText(/🔒 Asignación obligatoria/)).toBeInTheDocument();
-    expect(screen.getByText(/deslindar de responsabilidad al siguiente turno/i)).toBeInTheDocument();
+    expect(screen.getByText(/ni se le carga al siguiente turno/i)).toBeInTheDocument();
 
     // Verify there is NO checkbox (not an option for the receptionist to toggle)
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
@@ -59,7 +59,7 @@ describe('OvertimeSaleToggle and isShiftTransitionOrOvertime', () => {
     );
 
     expect(screen.getByTestId('overtime-sale-banner')).toBeInTheDocument();
-    expect(screen.getByText(/⚡ Venta en Corte de Caja \/ Overtime/)).toBeInTheDocument();
+    expect(screen.getByText(/Venta entre turnos/)).toBeInTheDocument();
   });
 
   it('derives overtime from the open-shift state, not the clock', () => {

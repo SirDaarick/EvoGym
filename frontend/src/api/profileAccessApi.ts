@@ -12,6 +12,9 @@ export interface ProfileIdentityChoice {
   display_name: string;
   is_owner: boolean;
   can_manage_employees: boolean;
+  is_developer?: boolean;
+  /** False only for an account that exists to monitor the system. */
+  has_business_access?: boolean;
   branch_profiles: ProfileBranchChoice[];
 }
 
@@ -103,6 +106,8 @@ function parseIdentities(value: unknown, allowUnlinked = false): ProfileIdentity
     }
     return { id: row.id, kind: row.kind, display_name: row.display_name, is_owner: row.is_owner,
       can_manage_employees: row.can_manage_employees, branch_profiles: branches,
+      ...(row.is_developer === true ? { is_developer: true } : {}),
+      ...(row.has_business_access === false ? { has_business_access: false } : {}),
       ...(row.kind === 'unlinked' ? { source: 'roster_profile' as const, profile_id: row.profile_id as string } : {}) };
   });
 }

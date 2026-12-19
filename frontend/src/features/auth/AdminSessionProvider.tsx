@@ -59,7 +59,7 @@ export function AdminSessionProvider({ client, children }: AdminSessionProviderP
       client.clear();
       setApproval(null);
       setExpiresAt(null);
-      setError(reason instanceof Error ? reason : new Error('Authentication could not be restored.'));
+      setError(reason instanceof Error ? reason : new Error('No pudimos recuperar tu sesión.'));
       setStatus('error');
     });
     return () => {
@@ -86,7 +86,7 @@ export function AdminSessionProvider({ client, children }: AdminSessionProviderP
         client.clear();
         setApproval(null);
         setExpiresAt(null);
-        setError(reason instanceof Error ? reason : new Error('Authentication could not be renewed.'));
+        setError(reason instanceof Error ? reason : new Error('Tu sesión terminó. Inicia sesión de nuevo.'));
         setStatus(reason instanceof AdminAuthHttpError && reason.status === 401 ? 'unauthenticated' : 'error');
       });
     }, delay);
@@ -118,7 +118,7 @@ export function AdminSessionProvider({ client, children }: AdminSessionProviderP
       // A mistyped password must not drop the Admin session that reception was already relying on.
       const restored = hadSession ? await client.restore().catch(() => null) : null;
       if (generation.current !== current) return;
-      setError(reason instanceof Error ? reason : new Error('Authentication failed.'));
+      setError(reason instanceof Error ? reason : new Error('No se pudo iniciar sesión.'));
       setExpiresAt(restored?.expiresAt ?? null);
       setStatus(restored ? 'authenticated' : 'error');
     }
@@ -141,7 +141,7 @@ export function AdminSessionProvider({ client, children }: AdminSessionProviderP
       }
     } catch (reason) {
       if (generation.current !== current) return;
-      setError(reason instanceof Error ? reason : new Error('Approval status could not be checked.'));
+      setError(reason instanceof Error ? reason : new Error('No pudimos revisar la autorización.'));
       setStatus('error');
     }
   }, [approval, client]);
@@ -191,7 +191,7 @@ export function AdminSessionProvider({ client, children }: AdminSessionProviderP
       await client.logout();
       if (generation.current === current) setStatus('unauthenticated');
     } catch (reason) {
-      const failure = reason instanceof Error ? reason : new Error('Logout could not be completed on the server.');
+      const failure = reason instanceof Error ? reason : new Error('No pudimos confirmar el cierre de sesión.');
       if (generation.current === current) {
         setError(failure);
         setStatus('error');

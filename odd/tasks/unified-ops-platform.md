@@ -1,0 +1,41 @@
+# Unified operations platform
+
+Objective: one visual language, plain Spanish copy, a 360 owner dashboard, shared documents, a useful chatbot and a developer console.
+Branch: `feat/unified-ops-platform` (from `origin/feat/simplify-owner-dashboards`, d44d98e). Delivery: work-unit commits, `exception-ok` (the user asked for one deploy).
+Test runners: `api/` pytest, `frontend/` vitest, `tsc`, Vite build, Playwright against the isolated `evogym_qa` database.
+
+## Specs
+
+- **S1** "Unificar la interfaz, teniendo en cuenta que el estilo visual de la parte de recepcion donde es como el estilo que quiero seguir las tarjetas bentobox y el estilo de las tarjetas como con sombras y asi, ya que hay bastantes zonas donde no se ve asi, como que se cambiaron por tarjetas con bordes blancos, entonces por fa ayudame a unificar eso por que incluso hay cosas de la interfaz que no tiene como diseño es solo como html y se ve feo"
+- **S2** "Unificar textos, que sean sencillos pero entendibles para saber que se hace y como, textos en español, enfocados 100% al usuario recepcionista o admin, nada de cosas tecnicas sobre el desarrollo en la interfaz"
+- **S3** "Mejorar el apartado de admin para los dashboards que sean dashboards utiles con buen diseño que aprovechen el espacio y que las graficas utilizadas sean las mejores para su proposito, teniendo cuenta que en la parte de la pantalla principal el objetivo es que sea como una vista 360 a cada aspecto del negocio y que cada apartado mostrado sea una pestaña en el lateral para ver ese apartado mas a detalle"
+- **S4** "Un apartado para poner documentos y lo puedan tener a mano los recepcionistas, el admin sube los documentos"
+- **S5** "Validar que el chatbot sea realmente util"
+- **S6** "Haz pruebas de situaciones que cubran todas las posibilidades del sistema para validar su funcionamiento, comprobando tanto en la interfaz, backend y base de datos se haga lo que se tiene que hacer"
+- **S7** "Generar un perfil de desarrollador, donde yo pueda entrar a monitorizar todo, rendimiento, bug, consumo, logs, tiempo operativo, todo para estar seguros de que todo funciona y agregar un apartado en la pagina como para enviar un reporte de un bug o algo que llegue a ese apartado"
+- **S8** "Subir todo al vps y comprobar que todo funcione bien ahi"
+
+Assumptions: documents are stored in PostgreSQL because the VPS has no object storage; the developer profile is an administrator account with a developer flag.
+
+## Tasks
+
+- [ ] T1 (S1, S2) Shared card style, spacing and plain copy. Route: inline.
+- [ ] T2 (S3) 360 overview and detail dashboards. Route: inline.
+- [ ] T3 (S4) Documents: migration, API, admin and reception pages. Route: inline.
+- [ ] T4 (S5) Chatbot correctness, safety and reception access. Route: inline.
+- [ ] T5 (S7) Developer console, monitoring storage and problem reports. Route: inline.
+- [ ] T6 (S6) Scenario matrix through UI, API and database. Route: inline.
+- [ ] T7 (S8) Deploy and live verification. Route: inline.
+
+## Log
+
+- **L1** (user, verbatim) "quiero que me ayudes a las siguientes cosas," followed by the eight points quoted in S1 to S8.
+- **L2** (user, verbatim) "por favor asegurate de que estaras trabajando con la ultima version". d44d98e contains every local and remote branch; work starts from it.
+- Root cause for S1: containers use `--color-boundary` (control contrast) instead of `--color-divider`.
+
+### 2026-12-19 checkpoint (usage limit)
+- Steps 1-5 done; step 6 (developer page, documents, reports) built, live check partial; step 7 in progress; step 8 (VPS) not started.
+- Verified live (UI + database): open shift, cash/card/transfer/partial/credit sales, expense, extra, waste, return, new member, membership sale, check-in, glove rental and return, Gimi expense and check-in as reception, problem report, reception blocked from admin.
+- Fixed while testing: deadlock between a sale and any authenticated request of the same person (`lock_receptionist_grant`), hidden error when opening a shift, stale "Compra registrada", plan duration unit.
+- Next: locker rental, shift close, debt payment, renewals, payroll, staff attendance, documents upload/read/delete, developer inbox reply, transfer review as admin; Gimi must read "a <payee>" in expenses; screenshots of the developer page with data, mobile and light theme.
+- Then: full pytest, PostgreSQL suites, full vitest, build, push, merge, deploy (backup, migrate, role grants, grant_developer).

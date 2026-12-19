@@ -27,7 +27,7 @@ export function DeactivationDialog({ state, busy, onResolve, onConfirm, onClose 
         <p>Al resolverla, se confirmará si ya se registró; si no, el intento se cancelará para impedir un cobro tardío.</p>
         <Button disabled={busy} onClick={onResolve}>Resolver venta pendiente</Button>
       </> : active ? <>
-        <p>Se revocarán las sesiones y dispositivos vinculados a esta cuenta.</p>
+        <p>Ya no podrá entrar al sistema ni desde su celular.</p>
         <Button disabled={busy} onClick={onConfirm}>Confirmar desactivación de cuenta</Button>
       </> : <p>Esta cuenta está inactiva y no tiene ventas pendientes.</p>}
     </Dialog>

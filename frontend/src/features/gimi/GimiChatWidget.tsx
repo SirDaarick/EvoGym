@@ -1,96 +1,38 @@
 import { isComposing } from '../../shared/isComposing';
 import React, { useState, useEffect, useRef } from 'react';
 import type { Role } from '../../domain/models';
-import type { GimiChatMessage } from '../../domain/gimi';
 import type { AuthenticatedRequest } from '../../api/membershipCheckoutApi';
-import { chatWithGimi } from '../../api/ownerGimiApi';
-import { createEmptyState } from '../../domain/emptyState';
-import {
-  answerGimiQuery,
-  getStoredChatHistory,
-  saveStoredChatHistory,
-} from './gimiStore';
-import { Badge, Button } from '../../shared/ui';
+import { GIMI_SUGGESTIONS, GimiDraft, GimiText, useGimiChat } from './useGimiChat';
+import { Button } from '../../shared/ui';
 import './GimiChatWidget.css';
 
 interface GimiChatWidgetProps {
   role: Role;
-  request?: AuthenticatedRequest;
+  request: AuthenticatedRequest;
 }
-
-const INITIAL_SUGGESTIONS_BY_ROLE: Record<Role, string[]> = {
-  OWNER: [
-    '¿Cómo van las métricas de socios y retención?',
-    '¿Cuáles son las promociones vigentes?',
-    '¿Qué suplementos son los más vendidos?',
-    'Disponibilidad de guantes y casilleros',
-  ],
-  RECEPTION: [
-    '¿Cuáles son los precios de membresías?',
-    '¿Hay promociones activas hoy?',
-    'Disponibilidad de guantes y casilleros',
-    '¿Cómo registro un gasto en caja?',
-  ],
-};
 
 export function GimiChatWidget({ role, request }: GimiChatWidgetProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [inputValue, setInputValue] = useState('');
-  const [isTyping, setIsTyping] = useState(false);
   const [isListening, setIsListening] = useState(false);
   const [speechSupported, setSpeechSupported] = useState(false);
   const [speechError, setSpeechError] = useState('');
 
-  const [messages, setMessages] = useState<GimiChatMessage[]>(() => {
-    const cached = getStoredChatHistory();
-    if (cached.length > 0) return cached;
-    return [
-      {
-        id: 'welcome-1',
-        role: 'assistant',
-        content:
-          `¡Hola! Soy **Gimi**, el asistente inteligente de EvoGym. 🤖✨\n\n` +
-          (role === 'OWNER'
-            ? 'Estoy conectado a los datos de EvoGym para darte métricas en tiempo real, ayudarte con el inventario y consultar las políticas de tu Knowledge Vault.'
-            : 'Estoy aquí para resolver tus dudas de mostrador: tarifas vigentes, disponibilidad de casilleros, horarios de clases y normativas de caja.'),
-        timestamp: new Intl.DateTimeFormat('es-MX', { timeStyle: 'short' }).format(new Date()),
-        suggestions: INITIAL_SUGGESTIONS_BY_ROLE[role],
-      },
-    ];
-  });
+  const { messages, sending: isTyping, send, confirm, cancel, reset } = useGimiChat(request, role);
 
   const chatBodyRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const recognitionRef = useRef<any>(null);
   const launcherRef = useRef<HTMLButtonElement>(null);
-  const responseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const focusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const nearBottomRef = useRef(true);
   const scrollPositionRef = useRef(0);
   const returnFocusRef = useRef(false);
 
-  const cancelPending = () => {
-    if (responseTimerRef.current !== null) clearTimeout(responseTimerRef.current);
-    if (focusTimerRef.current !== null) clearTimeout(focusTimerRef.current);
-    responseTimerRef.current = null;
-    focusTimerRef.current = null;
-  };
-
-  // A new role must never receive a response scheduled for the previous role.
-  useEffect(() => {
-    setIsTyping(false);
-    return cancelPending;
-  }, [role]);
-
   const closeChat = () => {
     returnFocusRef.current = true;
     setIsOpen(false);
   };
-
-  // Sync to session storage
-  useEffect(() => {
-    saveStoredChatHistory(messages);
-  }, [messages]);
 
   // Scroll to bottom on new messages
   useEffect(() => {
@@ -149,7 +91,7 @@ export function GimiChatWidget({ role, request }: GimiChatWidgetProps) {
 
   const handleToggleVoice = () => {
     if (!speechSupported || !recognitionRef.current) {
-      setSpeechError('Tu navegador no tiene activado el soporte para entrada de voz.');
+      setSpeechError('Este navegador no permite dictar por voz. Escribe tu mensaje.');
       return;
     }
     if (isListening) {
@@ -163,61 +105,11 @@ export function GimiChatWidget({ role, request }: GimiChatWidgetProps) {
     }
   };
 
-  const handleSendMessage = (textToSend?: string) => {
-    const text = (textToSend || inputValue).trim();
-    if (!text || isTyping) return;
-
-    const userMsg: GimiChatMessage = {
-      id: `user-${crypto.randomUUID()}`,
-      role: 'user',
-      content: text,
-      timestamp: new Intl.DateTimeFormat('es-MX', { timeStyle: 'short' }).format(new Date()),
-    };
-
-    setMessages(prev => [...prev, userMsg]);
+  const handleSendMessage = (text = inputValue) => {
+    if (!text.trim() || isTyping) return;
+    nearBottomRef.current = true;
     setInputValue('');
-    setIsTyping(true);
-
-    if (request) {
-      chatWithGimi(request, { message: text })
-        .then(res => {
-          const assistantMsg: GimiChatMessage = {
-            id: `gimi-${crypto.randomUUID()}`,
-            role: 'assistant',
-            content: res.reply_text,
-            timestamp: new Intl.DateTimeFormat('es-MX', { timeStyle: 'short' }).format(new Date()),
-            suggestions: INITIAL_SUGGESTIONS_BY_ROLE[role],
-          };
-          setMessages(prev => [...prev, assistantMsg]);
-        })
-        .catch(() => {
-          const errorMsg: GimiChatMessage = {
-            id: `gimi-err-${crypto.randomUUID()}`,
-            role: 'assistant',
-            content: 'No pude conectar con el servicio de Gimi en este momento. Por favor intenta de nuevo.',
-            timestamp: new Intl.DateTimeFormat('es-MX', { timeStyle: 'short' }).format(new Date()),
-          };
-          setMessages(prev => [...prev, errorMsg]);
-        })
-        .finally(() => {
-          setIsTyping(false);
-        });
-    } else {
-      // Simulate intelligent thinking delay
-      responseTimerRef.current = setTimeout(() => {
-        responseTimerRef.current = null;
-        const response = answerGimiQuery(text, role, createEmptyState());
-        const assistantMsg: GimiChatMessage = {
-          id: `gimi-${crypto.randomUUID()}`,
-          role: 'assistant',
-          content: response.content,
-          timestamp: new Intl.DateTimeFormat('es-MX', { timeStyle: 'short' }).format(new Date()),
-          suggestions: response.suggestions,
-        };
-        setMessages(prev => [...prev, assistantMsg]);
-        setIsTyping(false);
-      }, 450);
-    }
+    void send(text);
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -229,44 +121,10 @@ export function GimiChatWidget({ role, request }: GimiChatWidgetProps) {
   };
 
   const handleClearChat = () => {
-    cancelPending();
-    setIsTyping(false);
+    reset();
     setInputValue('');
     nearBottomRef.current = true;
     inputRef.current?.focus();
-    const resetMsg: GimiChatMessage = {
-      id: 'welcome-reset',
-      role: 'assistant',
-      content: '¡Conversación reiniciada! ¿En qué más puedo orientarte?',
-      timestamp: new Intl.DateTimeFormat('es-MX', { timeStyle: 'short' }).format(new Date()),
-      suggestions: INITIAL_SUGGESTIONS_BY_ROLE[role],
-    };
-    setMessages([resetMsg]);
-  };
-
-  // Render markdown-like text with bold, bullets and linebreaks
-  const renderFormattedText = (content: string) => {
-    return content.split('\n').map((line, idx) => {
-      if (!line.trim()) return <div key={idx} className="gimi-msg-spacer" />;
-
-      let processed: React.ReactNode = line;
-      // Bold **text**
-      const boldParts = line.split(/(\*\*.*?\*\*)/g);
-      if (boldParts.length > 1) {
-        processed = boldParts.map((part, pIdx) => {
-          if (part.startsWith('**') && part.endsWith('**')) {
-            return <strong key={pIdx}>{part.slice(2, -2)}</strong>;
-          }
-          return part;
-        });
-      }
-
-      return (
-        <p key={idx} className="gimi-msg-line">
-          {processed}
-        </p>
-      );
-    });
   };
 
   return (
@@ -289,14 +147,14 @@ export function GimiChatWidget({ role, request }: GimiChatWidgetProps) {
               <path d="M9 18h6" />
             </svg>
           </div>
-          <span className="gimi-launcher-label">Gimi AI</span>
+          <span className="gimi-launcher-label">Gimi</span>
           <span className="gimi-launcher-pulse" aria-hidden="true" />
         </button>
       )}
 
       {/* Floating Chat Modal */}
       {isOpen && (
-        <div className="gimi-modal-container" role="dialog" aria-label="Asistente virtual Gimi"
+        <div className="gimi-modal-container" role="dialog" aria-label="Asistente Gimi"
           onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); closeChat(); } }}>
           {/* Header */}
           <div className="gimi-modal-header">
@@ -310,10 +168,8 @@ export function GimiChatWidget({ role, request }: GimiChatWidgetProps) {
                 </svg>
               </div>
               <div>
-                <h3 className="gimi-title">Gimi · Asistente IA</h3>
-                <Badge tone="neutral">
-                  {role === 'OWNER' ? 'Modo Propietario' : 'Modo Recepción'}
-                </Badge>
+                <h3 className="gimi-title">Gimi</h3>
+                <span className="gimi-subtitle">Tu asistente</span>
               </div>
             </div>
 
@@ -358,27 +214,20 @@ export function GimiChatWidget({ role, request }: GimiChatWidgetProps) {
             {messages.map(msg => (
               <div key={msg.id} className={`gimi-message-wrap ${msg.role === 'user' ? 'user-side' : 'bot-side'}`}>
                 <div className={`gimi-message-bubble ${msg.role === 'user' ? 'user-bubble' : 'bot-bubble'}`}>
-                  {renderFormattedText(msg.content)}
+                  <GimiText content={msg.content} />
+                  <GimiDraft message={msg} busy={isTyping} onConfirm={() => void confirm()} onCancel={cancel} />
                   <span className="gimi-message-time">{msg.timestamp}</span>
                 </div>
 
-                {/* Suggestion Chips */}
-                {msg.role === 'assistant' && msg.suggestions && msg.suggestions.length > 0 && (
-                  <div className="gimi-suggestions-row">
-                    {msg.suggestions.map((sug, sIdx) => (
-                      <button
-                        key={sIdx}
-                        type="button"
-                        className="gimi-chip"
-                        onClick={() => handleSendMessage(sug)}
-                      >
-                        {sug}
-                      </button>
-                    ))}
-                  </div>
-                )}
               </div>
             ))}
+            {messages.length === 1 && (
+              <div className="gimi-suggestions-row">
+                {GIMI_SUGGESTIONS[role].map(suggestion => (
+                  <button key={suggestion} type="button" className="gimi-chip" onClick={() => handleSendMessage(suggestion)}>{suggestion}</button>
+                ))}
+              </div>
+            )}
 
             {isTyping && (
               <div className="gimi-message-wrap bot-side">
@@ -416,7 +265,7 @@ export function GimiChatWidget({ role, request }: GimiChatWidgetProps) {
               type="text"
               className="gimi-input"
               aria-label="Mensaje para Gimi"
-              placeholder={isListening ? 'Escuchando tu voz...' : 'Pregúntale a Gimi (ej. tarifas, promos, métricas)...'}
+              placeholder={isListening ? 'Te escucho…' : 'Escribe tu pregunta'}
               value={inputValue}
               onChange={e => setInputValue(e.target.value)}
               onKeyDown={handleKeyDown}

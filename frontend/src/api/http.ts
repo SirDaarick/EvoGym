@@ -8,7 +8,7 @@
 export type ApiRequest = (path: string, init?: RequestInit) => Promise<Response>;
 export type AuthenticatedRequest = ApiRequest;
 
-export const DEFAULT_NETWORK_MESSAGE = 'No se pudo conectar con el servidor.';
+export const DEFAULT_NETWORK_MESSAGE = 'No hay conexión. Revisa tu internet e intenta de nuevo.';
 
 export interface ErrorIssue {
   location: string[];
@@ -109,19 +109,19 @@ export async function parseErrorEnvelope(response: Response): Promise<ParsedErro
 }
 
 export const DEFAULT_ERROR_MESSAGES: ErrorMessageMap = {
-  401: 'La sesión expiró o fue revocada. Inicia sesión nuevamente.',
-  403: 'No tienes autorización para realizar esta acción.',
-  404: 'No se encontró el recurso solicitado.',
-  409: 'La solicitud entra en conflicto con el estado actual.',
-  422: 'Revisa los datos enviados e intenta nuevamente.',
-  429: 'Demasiadas solicitudes. Intenta nuevamente más tarde.',
+  401: 'Tu sesión terminó. Inicia sesión nuevamente.',
+  403: 'No tienes permiso para realizar esta acción.',
+  404: 'No encontramos esa información.',
+  409: 'Alguien cambió esta información. Actualiza la página e intenta de nuevo.',
+  422: 'Revisa los datos e intenta de nuevo.',
+  429: 'Demasiados intentos. Espera un momento e intenta de nuevo.',
 };
 
 export function resolveErrorMessage(status: number, code: string | undefined, messages?: ErrorMessageMap): string {
   if (code && messages?.[code]) return messages[code] as string;
   if (messages?.[status]) return messages[status] as string;
   if (DEFAULT_ERROR_MESSAGES[status]) return DEFAULT_ERROR_MESSAGES[status] as string;
-  if (status >= 500) return 'El servidor no pudo completar la solicitud.';
+  if (status >= 500) return 'No pudimos completar la operación. Intenta de nuevo en un momento.';
   return `La solicitud falló (${status}).`;
 }
 
@@ -178,7 +178,7 @@ export async function requestJson<T>(request: ApiRequest, path: string, opts: Re
       try {
         return (await response.json()) as T;
       } catch {
-        throw new HttpError(response.status, 'Respuesta inválida del servidor.', 'invalid_response');
+        throw new HttpError(response.status, 'No pudimos leer la información. Intenta de nuevo.', 'invalid_response');
       }
     }
     if (attempt < maxRetries && RETRYABLE_STATUS.has(response.status)) {

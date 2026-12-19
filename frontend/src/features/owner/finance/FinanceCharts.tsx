@@ -217,7 +217,7 @@ export function FinanceRankingChart({
         </ul>
       </>
     ) : (
-      <p className="finance-chart-empty">Sin movimientos filtrados por origen.</p>
+      <p className="finance-chart-empty">Sin cobros en este periodo.</p>
     )}
   </section>;
 }
@@ -310,7 +310,7 @@ export function FinanceReconciliationWaterfall({
       <Chart
         definition={definition}
         height={260}
-        ariaLabel="Conciliación del periodo en cascada"
+        ariaLabel="De lo cobrado a lo que queda"
       />
       <ul className="finance-chart-legend" aria-label="Leyenda de conciliación">
         <li><span className="finance-dot finance-dot-income" />Aumentos / Cobros</li>
@@ -319,7 +319,7 @@ export function FinanceReconciliationWaterfall({
       </ul>
       <section
         role="region"
-        aria-label="Desglose de conciliación del periodo"
+        aria-label="Desglose de lo que queda"
         className="finance-sr-only"
       >
         <div className="table-region">
@@ -509,10 +509,10 @@ export function FinancePeriodComparisonChart({
 const sourceFamilyColors: Record<FinanceSourceFamily | string, string> = {
   membership: 'var(--finance-accent, #bd561c)',
   product: 'var(--finance-outflow, #506574)',
-  visit: 'var(--finance-income, #10b981)',
-  supplement: '#8b5cf6',
-  glove: '#d97706',
-  locker: '#0284c7',
+  visit: 'var(--chart-transfer)',
+  supplement: 'var(--chart-credit-sale)',
+  glove: 'var(--chart-transfer)',
+  locker: 'var(--chart-visits)',
   unknown: '#64748b',
 };
 
@@ -622,7 +622,7 @@ export function FinanceSourcesDonutChart({ totals }: FinanceSourcesDonutChartPro
           </section>
         </>
       ) : (
-        <p className="finance-chart-empty">Sin cobros para graficar distribución.</p>
+        <p className="finance-chart-empty">Sin cobros en este periodo.</p>
       )}
     </section>
   );

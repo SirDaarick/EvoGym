@@ -24,6 +24,7 @@ import { browserRequest } from '../../api/http';
 import { useIsDarkMode } from '../../shared/theme';
 import { refreshLocalRoster, markMemberRosterUncertain, clearMemberRosterUncertain } from '../../offline/flushManager';
 import { Button, Notice } from '../../shared/ui';
+import { planDuration } from '../../shared/formatters/count';
 import AnimatedList, { type AnimatedListEntry } from '../catalog/react-bits/AnimatedList';
 import { CurrentPurchaseCard } from './CurrentPurchaseCard';
 import { MemberAssignmentField } from './home/MemberAssignmentField';
@@ -80,7 +81,7 @@ function rentalLabel(item: MemberReceivableItem): string {
 }
 
 const CREDIT_DEPOSIT_FAILED = 'El pago sí se registró, pero no se pudo depositar el saldo a favor. Puedes agregarlo desde el perfil del socio.';
-const LOCAL_ROSTER_REFRESH_FAILED = 'La operación se registró, pero no se pudo actualizar la copia local de socios.';
+const LOCAL_ROSTER_REFRESH_FAILED = 'La operación se registró, pero la lista de socios puede tardar en actualizarse.';
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
@@ -389,7 +390,7 @@ export function LiveMembershipCheckout({
     } catch (reason) {
       if (isObject(reason) && reason.kind === 'network') {
         setUnknownDebtIntent(intent);
-        setError('No se pudo confirmar si el servidor registró el abono. Conservamos la misma solicitud; reintentala para consultar el resultado sin duplicar el cobro.');
+        setError('No pudimos confirmar si el abono quedó guardado. Presiona reintentar: no se cobrará dos veces.');
       } else {
         if (intent.rosterMarker && selectedMemberId) await clearMemberRosterUncertain(selectedMemberId, intent.rosterMarker).catch(() => {});
         setUnknownDebtIntent(null);
@@ -449,7 +450,7 @@ export function LiveMembershipCheckout({
         setError(`El saldo a favor (${formatMoney(intent.creditMinor)}) sí se aplicó; falta registrar ${method} (${formatMoney(intent.tenderMinor)}). Reintenta la misma solicitud. ${message}`);
       } else if (isObject(reason) && reason.kind === 'network') {
         setPendingRentalIntent(intent);
-        setError('No se pudo confirmar si el servidor registró el abono. Conservamos la misma solicitud; reintentala para consultar el resultado sin duplicar el cobro.');
+        setError('No pudimos confirmar si el abono quedó guardado. Presiona reintentar: no se cobrará dos veces.');
       } else {
         setPendingRentalIntent(null);
         setError(message);
@@ -516,7 +517,7 @@ export function LiveMembershipCheckout({
     } catch (reason) {
       if (isObject(reason) && reason.kind === 'network') {
         setUnknownIntent(intent);
-        setError('No se pudo confirmar si el servidor registró la venta. Conservamos la misma solicitud; reintentala para consultar el resultado sin crear otra intención.');
+        setError('No pudimos confirmar si la venta quedó guardada. Presiona reintentar: no se cobrará dos veces.');
       } else {
         if (intent.rosterMarker) await clearMemberRosterUncertain(intent.body.member_id, intent.rosterMarker).catch(() => {});
         setUnknownIntent(null);
@@ -530,7 +531,7 @@ export function LiveMembershipCheckout({
 
   function submit(method: PaymentMethod, overrideCashAmountMinor?: number, creditMinor = 0, changeToCreditMinor = 0) {
     if (method !== 'cash' && !shift && overtimeSourceShiftId) {
-      setError('En overtime solo están permitidos los cobros de membresía en efectivo.');
+      setError('Entre turnos solo se puede cobrar la membresía en efectivo.');
       return;
     }
     const methodShiftReady = method === 'cash' ? canSubmitCashSale : Boolean(shift);
@@ -542,7 +543,7 @@ export function LiveMembershipCheckout({
       if (creditMinor > 0 && finalAmountMinor <= 0) finalAmountMinor = undefined;
     }
     if (method === 'cash' && finalAmountMinor !== undefined && !Number.isSafeInteger(finalAmountMinor)) {
-      setError('Ingresá un monto válido en pesos.');
+      setError('Ingresa un monto válido en pesos.');
       return;
     }
     const common = {
@@ -586,7 +587,7 @@ export function LiveMembershipCheckout({
   const planEntries: AnimatedListEntry[] = plans.map(p => {
     const v = currentVersion(p);
     const durationStr = v?.duration_value
-      ? `Duración: ${String(v.duration_value)} ${String(v.duration_unit) === 'months' ? 'mes(es)' : 'días'}`
+      ? `Duración: ${planDuration(v.duration_value, v.duration_unit)}`
       : undefined;
     const priceStr = v && typeof v.price_minor === 'number' ? `${formatMoney(v.price_minor)} MXN` : undefined;
     return {
@@ -686,10 +687,10 @@ export function LiveMembershipCheckout({
           )}
           {result.membership ? (
             <p>{typeof result.membership.starts_on === 'string' && typeof result.membership.ends_on === 'string'
-              ? `Membresía activada por el backend: ${result.membership.starts_on} a ${result.membership.ends_on}.`
-              : 'El backend devolvió un periodo de membresía.'}</p>
+              ? `Membresía activa del ${result.membership.starts_on} a ${result.membership.ends_on}.`
+              : 'La membresía quedó activa.'}</p>
           ) : result.sample_entitlement ? (
-            <p>Acceso de clase de muestra activado por el backend.</p>
+            <p>La clase de muestra quedó activa.</p>
           ) : (
             <p>Sin periodo de membresía devuelto; no se informa activación.</p>
           )}
@@ -749,7 +750,7 @@ export function LiveMembershipCheckout({
             <button
               type="button"
               className="membership-checkout-close-btn"
-              aria-label="Cerrar modal de venta de membresía"
+              aria-label="Cerrar ventana de venta de membresía"
               onClick={onClose}
             >
               ✕
@@ -1053,7 +1054,7 @@ export function LiveMembershipCheckout({
                       {Boolean(version?.duration_value) && (
                         <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                           <span className="muted">Duración:</span>
-                          <span>{String(version?.duration_value)} {String(version?.duration_unit) === 'months' ? 'mes(es)' : 'días'}</span>
+                          <span>{planDuration(version?.duration_value, version?.duration_unit)}</span>
                         </div>
                       )}
                       <div style={{ display: 'flex', justifyContent: 'space-between', borderTop: '1px solid var(--color-divider)', paddingTop: '6px' }}>
@@ -1089,7 +1090,7 @@ export function LiveMembershipCheckout({
                 onChange={e => setRegisterId(e.target.value)}
                 disabled={Boolean(unknownIntent) || submitting}
               >
-                <option value="">Seleccioná una caja con turno abierto</option>
+                <option value="">Selecciona una caja con turno abierto</option>
                 {registers.map(r => (
                   <option key={r.id} value={r.id}>{String(r.name ?? r.id)}</option>
                 ))}
@@ -1099,7 +1100,7 @@ export function LiveMembershipCheckout({
                 <span>Turno abierto confirmado: {shift.id}</span>
               )}
               {registerId && !shiftLoading && !shift && overtimeSourceShiftId && (
-                <span>Venta en overtime · turno anterior: {overtimeSourceShiftId}</span>
+                <span>Venta entre turnos · turno anterior: {overtimeSourceShiftId}</span>
               )}
               {registers.length === 0 && !loading && (
                 <p role="alert">No hay cajas con turno abierto.</p>

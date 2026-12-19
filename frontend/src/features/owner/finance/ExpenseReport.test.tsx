@@ -38,7 +38,7 @@ describe('finance tabs', () => {
     const print = vi.spyOn(window, 'print').mockImplementation(() => {});
     const user = userEvent.setup();
     mount();
-    await user.click(screen.getByRole('button', { name: 'Exportar / imprimir' }));
+    await user.click(screen.getByRole('button', { name: 'Imprimir o guardar PDF' }));
     expect(print).toHaveBeenCalledOnce();
   });
 });

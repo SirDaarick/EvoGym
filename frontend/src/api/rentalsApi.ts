@@ -240,14 +240,14 @@ const CONFLICT_MESSAGES: Array<[RegExp, string]> = [
   [/settled|different/i, 'El depósito de esta renta ya fue liquidado con otros datos.'],
   [/deposit/i, 'El depósito cambió o no coincide. Actualiza el catálogo y vuelve a intentar.'],
   [/open shift/i, 'Se requiere un turno abierto en la caja para operar rentas.'],
-  [/not available|already/i, 'El activo ya no está disponible. Actualiza la lista.'],
+  [/not available|already/i, 'Ya no está disponible. Actualiza la lista.'],
 ];
 
 /** Spanish text for backend 409/422 so operators never see raw English detail. */
 function localizedMessage(status: number, detail: string | null): string | null {
   if (status === 409) {
     const hit = detail ? CONFLICT_MESSAGES.find(([pattern]) => pattern.test(detail)) : undefined;
-    return hit ? hit[1] : 'La operación entra en conflicto con el estado actual. Actualiza e intenta de nuevo.';
+    return hit ? hit[1] : 'Alguien cambió esta renta. Actualiza e intenta de nuevo.';
   }
   if (status === 422) {
     if (detail && /reason/i.test(detail)) return 'Indica el motivo cuando se devuelve menos del depósito retenido.';
@@ -274,7 +274,7 @@ async function extractError(response: Response): Promise<string> {
     }
   }
   return response.status >= 500
-    ? 'El servidor no pudo procesar la solicitud de renta.'
+    ? 'No pudimos guardar la renta. Intenta de nuevo en un momento.'
     : `Error en la operación de renta (${response.status}).`;
 }
 

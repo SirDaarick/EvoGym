@@ -89,7 +89,7 @@ export function DevicePairingModal({
         if (requestIsCurrent(token, requestContext)) setApiError('El código se generó, pero no se pudo actualizar la lista de dispositivos. Actualiza e inténtalo de nuevo.');
       }
     } catch {
-      if (requestIsCurrent(token, requestContext)) setApiError('No se pudo generar el código en el servidor.');
+      if (requestIsCurrent(token, requestContext)) setApiError('No se pudo generar el código. Intenta de nuevo.');
     } finally {
       if (requestIsCurrent(token, requestContext)) setIsLoading(false);
     }
@@ -110,13 +110,13 @@ export function DevicePairingModal({
     }
 
     if (!targetStaffId) {
-      setApiError('No se puede gestionar el dispositivo: la cuenta vinculada no tiene un identificador válido.');
+      setApiError('Esta persona no tiene una cuenta válida para vincular un celular.');
     } else if (!adminSession || adminSession.status !== 'authenticated') {
-      setApiError('La sesión Admin no está disponible. Vuelve a iniciar sesión.');
+      setApiError('Tu sesión terminó. Vuelve a iniciar sesión.');
     } else {
       setIsLoading(true);
       void fetchLiveDevices(token, contextKey, targetStaffId).catch(() => {
-        if (requestIsCurrent(token, contextKey)) setApiError('No se pudo cargar la lista de dispositivos desde el servidor.');
+        if (requestIsCurrent(token, contextKey)) setApiError('No se pudo cargar la lista de dispositivos.');
       }).finally(() => {
         if (requestIsCurrent(token, contextKey)) setIsLoading(false);
       });
@@ -158,7 +158,7 @@ export function DevicePairingModal({
 
   const handleRevokeDevice = async (deviceId: string) => {
     if (adminSession?.status === 'authenticated' && targetStaffId) {
-      if (!window.confirm('¿Desvincular este teléfono? Esto cierra las sesiones activas del empleado en ese teléfono. Las sesiones de recepción y Admin permanecen activas. Para reemplazarlo se necesita un nuevo código de vinculación.')) return;
+      if (!window.confirm('¿Desvincular este teléfono? La persona ya no podrá entrar desde él. Para volver a usarlo necesitará un código nuevo.')) return;
       const requestContext = contextKey;
       const token = ++operation.current;
       setApiError(null);
@@ -231,7 +231,7 @@ export function DevicePairingModal({
           <button
             type="button"
             className="device-pairing-close-btn"
-            aria-label="Cerrar modal"
+            aria-label="Cerrar ventana"
             onClick={onClose}
           >
             ✕

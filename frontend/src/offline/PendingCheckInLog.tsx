@@ -20,17 +20,17 @@ export function PendingCheckInLog({ db: suppliedDb }: { db?: EvoGymLocalDB }) {
           id: event.event_id,
           member: member ? `${member.full_name ?? member.member_id} · ${member.member_number ?? member.member_id}` : id || event.event_id,
           recordedAt: event.client_recorded_at,
-          status: event.sync_status === 'rejected' || event.sync_status === 'unknown' ? 'Needs attention' : event.sync_status === 'sending' ? 'Syncing' : 'Pending',
+          status: event.sync_status === 'rejected' || event.sync_status === 'unknown' ? 'Por revisar' : event.sync_status === 'sending' ? 'Enviando' : 'Pendiente',
         };
       }));
     }).subscribe({ next: value => { setEntries(value); setError(false); }, error: () => setError(true) });
     return () => { subscription.unsubscribe(); if (!suppliedDb) db.close(); };
   }, [db, suppliedDb]);
 
-  if (error) return <p role="alert">Could not load the check-in sync log.</p>;
+  if (error) return <p role="alert">No se pudo cargar la lista de entradas.</p>;
   if (!entries.length) return null;
   return <details>
-    <summary>Check-in sync log ({entries.length})</summary>
+    <summary>Entradas sin internet ({entries.length})</summary>
     <ul>{entries.map(entry => <li key={entry.id}><span>{entry.member}</span> · <time dateTime={entry.recordedAt}>{entry.recordedAt}</time> · <span>{entry.status}</span></li>)}</ul>
   </details>;
 }

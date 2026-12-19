@@ -34,7 +34,7 @@ export function useStaffAccountActions(branchId: string, { onError, onNotice }: 
   const [deactivation, setDeactivation] = useState<DeactivationState | null>(null);
   const refresh = () => queryClient.invalidateQueries({ queryKey: queryKeys.staff.all });
   const need = () => {
-    if (!request) throw new Error('La sesión Admin no está disponible. Vuelve a iniciar sesión.');
+    if (!request) throw new Error('Tu sesión terminó. Vuelve a iniciar sesión.');
     return request;
   };
 
@@ -63,7 +63,7 @@ export function useStaffAccountActions(branchId: string, { onError, onNotice }: 
       if (branchRef.current === vars.branch) setIssuedPin({ name: vars.name, value });
     },
     onError: (_e, vars) => {
-      if (branchRef.current === vars.branch) onError('No se pudo emitir el PIN inicial desde la API.');
+      if (branchRef.current === vars.branch) onError('No se pudo generar el PIN. Intenta de nuevo.');
     },
   });
 
@@ -91,7 +91,7 @@ export function useStaffAccountActions(branchId: string, { onError, onNotice }: 
       onNotice(status === 'completed' ? 'La venta ya estaba registrada.' : 'El intento pendiente fue cancelado; no se registró una venta.');
     },
     onError: (_e, { branch }) => {
-      if (branchRef.current === branch) onError('No se pudo confirmar la resolución. Vuelve a consultar el estado.');
+      if (branchRef.current === branch) onError('No se pudo confirmar la venta. Vuelve a revisarla.');
     },
   });
 

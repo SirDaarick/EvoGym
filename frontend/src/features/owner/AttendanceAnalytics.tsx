@@ -1,25 +1,20 @@
-import type { AttendancePeriod } from '@/domain/attendance';
-import { useMemo } from 'react';
-import { barY, defineChart } from '@tanstack/charts';
-import { Chart } from '@tanstack/charts/react';
-import { scaleBand } from '@tanstack/charts/scales/band';
-import { scaleLinear } from '@tanstack/charts/scales/linear';
-import { tooltip } from '@tanstack/charts/tooltip';
-import { HugeiconsIcon } from '@hugeicons/react';
-import { Calendar01Icon } from '@hugeicons/core-free-icons';
-
-import type { AttendanceAnalyticsSummary, DayOfWeekTrafficBin, HourlyTrafficBin } from '@/domain/attendance';
+import type { AttendanceAnalyticsSummary, AttendancePeriod } from '@/domain/attendance';
 import type { AuthenticatedRequest } from '../../api/membershipCheckoutApi';
 import { LiveAttendance } from './LiveAttendance';
-import { EmptyState, PageHeader, Panel } from '../../shared/ui';
+import { PageHeader, Panel } from '../../shared/ui';
 import { StatTile } from '../../shared/StatTile';
+import { BarList, ChangeBadge, ColumnChart, Heatmap } from '../../shared/charts';
+import './PeriodFields.css';
 import './AttendanceAnalytics.css';
 
 const PERIOD_OPTIONS: { id: AttendancePeriod; label: string; ariaLabel: string }[] = [
   { id: 'today', label: 'Hoy', ariaLabel: 'Filtrar hoy' },
-  { id: 'week', label: 'Últimos 7 días', ariaLabel: 'Filtrar últimos 7 días' },
-  { id: 'month', label: 'Últimos 30 días', ariaLabel: 'Filtrar últimos 30 días' },
+  { id: 'week', label: '7 días', ariaLabel: 'Filtrar últimos 7 días' },
+  { id: 'month', label: '30 días', ariaLabel: 'Filtrar últimos 30 días' },
 ];
+const PERIOD_DETAIL: Record<AttendancePeriod, string> = { today: 'Hoy', week: 'Últimos 7 días', month: 'Últimos 30 días' };
+const DAYS = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
+const visits = (value: number) => `${value.toLocaleString('es-MX')} ${value === 1 ? 'visita' : 'visitas'}`;
 
 export function AttendanceAnalytics({ apiRequest }: { apiRequest: AuthenticatedRequest }) {
   return <LiveAttendance apiRequest={apiRequest} />;
@@ -31,179 +26,56 @@ export function AttendanceAnalyticsView({ analytics, period, setPeriod, rangeLab
   setPeriod: (period: AttendancePeriod) => void;
   rangeLabel?: string;
 }) {
-  // Chart 1: Hourly Traffic (06:00 - 22:00, 16 operating hours)
-  // Highlights peak hour in brand orange (#FC6C06)
-  const hourlyChart = useMemo(() => {
-    if (!analytics.hourlyBins.length) return null;
-    return defineChart({
-      marks: [
-        barY(analytics.hourlyBins, {
-          x: 'hourLabel',
-          y: 'visits',
-          fill: (d: HourlyTrafficBin) => (d.isPeak ? '#FC6C06' : '#2455A4'),
-          radius: 4,
-        }),
-      ],
-      scales: {
-        x: {
-          scale: () => scaleBand().padding(0.22),
-        },
-        y: {
-          scale: scaleLinear,
-          nice: true,
-          grid: true,
-          axis: {
-            label: 'Visitas',
-            ticks: { format: (val: number) => `${Math.round(val)}` },
-          },
-        },
-      },
-      tooltip,
-      keyboard: true,
-    });
-  }, [analytics.hourlyBins]);
-
-  // Chart 2: Day of Week Traffic (Lunes a Domingo)
-  // Highlights busiest day in brand orange (#FC6C06)
-  const dayOfWeekChart = useMemo(() => {
-    if (!analytics.dayOfWeekBins.length) return null;
-    return defineChart({
-      marks: [
-        barY(analytics.dayOfWeekBins, {
-          x: 'dayName',
-          y: 'visits',
-          fill: (d: DayOfWeekTrafficBin) => (d.isBusiest ? '#FC6C06' : '#2455A4'),
-          radius: 4,
-        }),
-      ],
-      scales: {
-        x: {
-          scale: () => scaleBand().padding(0.28),
-        },
-        y: {
-          scale: scaleLinear,
-          nice: true,
-          grid: true,
-          axis: {
-            label: 'Visitas',
-            ticks: { format: (val: number) => `${Math.round(val)}` },
-          },
-        },
-      },
-      tooltip,
-      keyboard: true,
-    });
-  }, [analytics.dayOfWeekBins]);
-
+  const detail = rangeLabel ?? PERIOD_DETAIL[period];
   return (
     <div className="attendance-analytics-page">
-      <PageHeader
-        eyebrow="PROPIETARIO · AFLUENCIA"
-        title="Afluencia del gimnasio"
-        description="Entradas registradas por hora y día de la semana."
-      />
+      <PageHeader eyebrow="VISITAS" title="Visitas del gimnasio" description="Qué días y a qué horas viene más gente." />
 
-      {/* Period Filter Bar */}
-      <div className="att-period-bar clay-card">
-        <div className="att-period-info">
-          <HugeiconsIcon icon={Calendar01Icon} size={18} className="att-period-icon" aria-hidden="true" />
-          <span className="att-period-label">Período de análisis:</span>
+      <div className="period-bar clay-card">
+        <div className="period-bar__presets" role="group" aria-label="Elegir periodo">
+          {PERIOD_OPTIONS.map(opt => <button key={opt.id} type="button" className="period-chip"
+            aria-pressed={!rangeLabel && period === opt.id} aria-label={opt.ariaLabel} onClick={() => setPeriod(opt.id)}>{opt.label}</button>)}
         </div>
-        <div className="att-period-pills" role="group" aria-label="Seleccionar período de análisis">
-          {PERIOD_OPTIONS.map(opt => (
-            <button
-              key={opt.id}
-              type="button"
-              className={`att-period-pill ${!rangeLabel && period === opt.id ? 'active' : ''}`}
-              aria-pressed={!rangeLabel && period === opt.id}
-              aria-label={opt.ariaLabel}
-              onClick={() => setPeriod(opt.id)}
-            >
-              {opt.label}
-            </button>
-          ))}
-        </div>
+        <span className="muted">{detail}</span>
       </div>
 
-      <section className="stat-grid" aria-label="Indicadores clave de afluencia">
-        <StatTile label="Total de visitas" value={analytics.totalVisits}
-          detail={rangeLabel ?? (period === 'today' ? 'Hoy' : period === 'week' ? 'Últimos 7 días' : 'Últimos 30 días')} />
+      <section className="stat-grid" aria-label="Datos principales de visitas">
+        <StatTile label="Total de visitas" value={analytics.totalVisits.toLocaleString('es-MX')}
+          detail={analytics.previousVisits === null ? 'En el periodo elegido' : <ChangeBadge current={analytics.totalVisits} previous={analytics.previousVisits} />} />
+        {analytics.uniqueMembers !== null && <StatTile label="Socios diferentes" value={analytics.uniqueMembers.toLocaleString('es-MX')}
+          detail={analytics.uniqueMembers > 0 ? `${(analytics.totalVisits / analytics.uniqueMembers).toFixed(1)} visitas por socio` : 'Sin visitas registradas'} />}
         <StatTile label="Hora pico" value={analytics.peakHour.label}
-          detail={analytics.peakHour.visits > 0 ? `${analytics.peakHour.visits} visitas registradas` : 'Sin visitas registradas'} />
-        <StatTile label="Día más concurrido" value={analytics.busiestDay.dayName}
-          detail={analytics.busiestDay.visits > 0
-            ? `${analytics.busiestDay.visits} visitas · ${analytics.busiestDay.percent}% del período` : 'Sin visitas registradas'} />
+          detail={analytics.peakHour.visits > 0 ? visits(analytics.peakHour.visits) : 'Sin visitas registradas'} />
+        <StatTile label="Día con más gente" value={analytics.busiestDay.dayName}
+          detail={analytics.busiestDay.visits > 0 ? `${visits(analytics.busiestDay.visits)} · ${analytics.busiestDay.percent}% del total` : 'Sin visitas registradas'} />
       </section>
 
-      {/* Charts Grid (Hourly Traffic & Day of Week Traffic) */}
-      <div className="att-charts-grid">
-        {/* Hourly Traffic Chart (06:00 to 22:00) */}
-        <Panel className="att-chart-panel clay-card">
-          <div className="att-panel-head">
-            <div>
-              <h2 className="att-panel-title">Afluencia por hora operativa (06:00 a 22:00)</h2>
-              <p className="att-panel-desc">
-                Entradas registradas en cada hora del período
-              </p>
-            </div>
-            <div className="att-chart-legend" aria-hidden="true">
-              <span className="legend-item">
-                <span className="legend-swatch peak" /> Hora pico ({analytics.peakHour.label})
-              </span>
-              <span className="legend-item">
-                <span className="legend-swatch normal" /> Otras horas
-              </span>
-            </div>
-          </div>
-          <div className="att-chart-container">
-            {hourlyChart ? (
-              <Chart
-                definition={hourlyChart}
-                height={250}
-                ariaLabel="Gráfico de barras de afluencia por hora operativa"
-              />
-            ) : (
-              <EmptyState title="Sin datos de afluencia">
-                No hay información de accesos para graficar en este período.
-              </EmptyState>
-            )}
-          </div>
-        </Panel>
+      {analytics.daily.length > 1 && <Panel>
+        <h2>Visitas por día</h2>
+        <ColumnChart tone="visits" ariaLabel="Visitas por día" height={190} format={visits}
+          data={analytics.daily.map(day => ({ key: day.date, label: day.date.slice(5).split('-').reverse().join('/'), value: day.visits }))} />
+      </Panel>}
 
-        {/* Day of Week Traffic Chart (Lunes a Domingo) */}
-        <Panel className="att-chart-panel clay-card">
-          <div className="att-panel-head">
-            <div>
-              <h2 className="att-panel-title">Distribución semanal por día</h2>
-              <p className="att-panel-desc">
-                Entradas registradas de lunes a domingo
-              </p>
-            </div>
-            <div className="att-chart-legend" aria-hidden="true">
-              <span className="legend-item">
-                <span className="legend-swatch peak" /> Día más concurrido ({analytics.busiestDay.dayName})
-              </span>
-              <span className="legend-item">
-                <span className="legend-swatch normal" /> Otros días
-              </span>
-            </div>
-          </div>
-          <div className="att-chart-container">
-            {dayOfWeekChart ? (
-              <Chart
-                definition={dayOfWeekChart}
-                height={250}
-                ariaLabel="Gráfico de barras de afluencia por día de la semana"
-              />
-            ) : (
-              <EmptyState title="Sin datos semanales">
-                No hay información suficiente para comparar días de la semana.
-              </EmptyState>
-            )}
-          </div>
+      <Panel>
+        <h2>Cuándo se llena</h2>
+        <p className="muted">Entre más fuerte el color, más gente entró a esa hora.</p>
+        <Heatmap ariaLabel="Visitas por día de la semana y hora" unit="visitas" rows={DAYS}
+          columns={analytics.hourlyBins.map(bin => ({ id: bin.hour, label: `${bin.hour}:00` }))}
+          cells={analytics.heatmap.map(cell => ({ row: cell.dayIndex, column: cell.hour, value: cell.visits }))} />
+      </Panel>
+
+      <div className="att-charts-grid">
+        <Panel>
+          <h2>Visitas por hora</h2>
+          <ColumnChart tone="visits" highlightMax ariaLabel="Gráfica de visitas por hora" height={220} format={visits}
+            data={analytics.hourlyBins.map(bin => ({ key: bin.hourLabel, label: bin.hourLabel, value: bin.visits }))} />
+        </Panel>
+        <Panel>
+          <h2>Visitas por día de la semana</h2>
+          <BarList tone="visits" label="Gráfica de visitas por día de la semana" rows={analytics.dayOfWeekBins.map(bin => ({
+            key: bin.dayName, label: bin.dayName, value: bin.visits, display: `${bin.visits.toLocaleString('es-MX')} · ${bin.percent}%` }))} />
         </Panel>
       </div>
-
     </div>
   );
 }

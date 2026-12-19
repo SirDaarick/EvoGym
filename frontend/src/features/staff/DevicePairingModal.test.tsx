@@ -57,7 +57,7 @@ describe('DevicePairingModal', () => {
       />
     );
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(/sesión Admin no está disponible/i);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/tu sesión terminó/i);
     expect(screen.getByTestId('pairing-code-display')).not.toHaveTextContent(/\d{3}-\d{3}/);
     expect(screen.getByRole('button', { name: /generar nuevo/i })).toBeDisabled();
     expect(screen.getByText(/No hay teléfonos vinculados activos/i)).toBeInTheDocument();
@@ -75,7 +75,7 @@ describe('DevicePairingModal', () => {
       />
     );
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(/identificador válido/i);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/no tiene una cuenta válida/i);
     expect(screen.getByTestId('pairing-code-display')).not.toHaveTextContent(/\d{3}-\d{3}/);
     expect(localStorage.getItem('evogym:pairing_codes')).toBeNull();
   });

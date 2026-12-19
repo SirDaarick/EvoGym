@@ -24,6 +24,7 @@ import { ExpensesView } from './finance/ExpensesView';
 import { LivePayrollView } from './finance/LivePayrollView';
 import { FinanceToolbar } from './finance/FinanceToolbar';
 import type { CollectionFilters, ExpenseFilters, FinanceTab, FlowGranularity, TableState } from './finance/types';
+import '../../shared/charts.css';
 import './ExpenseReport.css';
 
 const tabs: FinanceTab[] = ['balance', 'cobros', 'gastos', 'presupuesto'];
@@ -121,7 +122,7 @@ export function ExpenseReport({ apiRequest }: ExpenseReportProps) {
       .catch(error => {
         if (cancelled) return;
         setPendingMoneyError(
-          error instanceof Error ? error.message : 'No fue posible cargar las transferencias pendientes.',
+          error instanceof Error ? error.message : 'No se pudo cargar las transferencias pendientes.',
         );
       })
       .finally(() => {
@@ -161,7 +162,7 @@ export function ExpenseReport({ apiRequest }: ExpenseReportProps) {
         recordBranchOptions(refreshed.items);
       } catch (error) {
         setReviewError(
-          error instanceof Error ? error.message : 'No fue posible actualizar la transferencia.',
+          error instanceof Error ? error.message : 'No se pudo actualizar la transferencia.',
         );
       } finally {
         setReviewingPaymentId(null);
@@ -210,7 +211,7 @@ export function ExpenseReport({ apiRequest }: ExpenseReportProps) {
     setExpenseTable(current => ({ ...current, pagination: { ...current.pagination, pageIndex: 0 } }));
   }, [range.from, range.to]);
 
-  function updateQuery(key: 'tab' | 'from' | 'to', value: string) {
+  function updateQuery(key: 'tab', value: string) {
     const next = new URLSearchParams(params);
     next.set(key, value);
     setParams(next);
@@ -250,7 +251,7 @@ export function ExpenseReport({ apiRequest }: ExpenseReportProps) {
       ? `Búsqueda: ${expenseFilters.search || 'todas'} · Categoría: ${expenseFilters.category}`
       : active === 'presupuesto' ? 'Supuestos configurados' : 'Sin filtros adicionales';
 
-  const page = !isValidFinanceRange(range) ? <div className="finance-invalid-range" role="alert"><h2>Periodo no válido</h2><p>Corrige el rango en la barra superior para mostrar datos.</p></div>
+  const page = !isValidFinanceRange(range) ? <div className="finance-invalid-range" role="alert"><h2>Periodo no válido</h2><p>Corrige las fechas para ver los datos.</p></div>
     : active === 'balance'
       ? <BalanceView projection={projection} previous={previousProjection} range={range} granularity={granularity} onGranularityChange={setGranularity} />
       : active === 'cobros'
@@ -288,7 +289,12 @@ export function ExpenseReport({ apiRequest }: ExpenseReportProps) {
           : <LivePayrollView apiRequest={apiRequest} range={range} branchId={selectedBranchId === 'ALL' ? undefined : selectedBranchId} />;
 
   return <main className="finance-page">
-    <FinanceToolbar range={range} projection={projection} active={active} printDetail={printDetail} onRangeChange={updateQuery} />
+    <FinanceToolbar range={range} projection={projection} active={active} printDetail={printDetail} onRangeChange={next => setParams(current => {
+      const values = new URLSearchParams(current);
+      values.set('from', next.from);
+      values.set('to', next.to);
+      return values;
+    })} />
     {ledgerError && <p role="alert">{ledgerError}</p>}
     <nav className="finance-tabs" role="tablist" aria-label="Secciones de finanzas" aria-orientation="horizontal">
       {tabs.map(tab => <button key={tab} id={`finance-tab-${tab}`} type="button" role="tab" aria-selected={active === tab}

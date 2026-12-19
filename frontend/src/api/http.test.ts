@@ -46,14 +46,14 @@ describe('requestJson', () => {
     const req = vi.fn().mockResolvedValue(new Response('<html>oops</html>', { status: 200 }));
     const err = await requestJson<any>(req, '/x').catch((e: any) => e);
     expect(isHttpError(err)).toBe(true);
-    expect(err).toMatchObject({ status: 200, code: 'invalid_response', message: 'Respuesta inválida del servidor.' });
+    expect(err).toMatchObject({ status: 200, code: 'invalid_response', message: 'No pudimos leer la información. Intenta de nuevo.' });
   });
 
   it('maps fetch rejection to NetworkError', async () => {
     const req = vi.fn().mockRejectedValue(new TypeError('fail'));
     const err = await requestJson<any>(req, '/x', { method: 'POST', body: {} }).catch((e: any) => e);
     expect(isNetworkError(err)).toBe(true);
-    expect(err.message).toBe('No se pudo conectar con el servidor.');
+    expect(err.message).toBe('No hay conexión. Revisa tu internet e intenta de nuevo.');
   });
   it('maps errors to HttpError with message map and default', async () => {
     const req = vi.fn().mockResolvedValue(json(409, { error: { code: 'DUP' } }, { 'X-Request-ID': 'q' }));
@@ -62,7 +62,7 @@ describe('requestJson', () => {
     expect(err).toBeInstanceOf(HttpError);
     expect(err).toMatchObject({ status: 409, code: 'DUP', requestId: 'q', message: 'Duplicado' });
     const req2 = vi.fn().mockResolvedValue(json(403, {}));
-    expect((await requestJson<any>(req2, '/x', { retry: 0 }).catch((e: any) => e)).message).toBe('No tienes autorización para realizar esta acción.');
+    expect((await requestJson<any>(req2, '/x', { retry: 0 }).catch((e: any) => e)).message).toBe('No tienes permiso para realizar esta acción.');
   });
   it('uses errorFactory', async () => {
     const req = vi.fn().mockResolvedValue(json(400, {}));

@@ -225,7 +225,7 @@ describe('RootApp product access boundary', () => {
     window.history.replaceState({}, '', `/admin?approval_token=${token}`);
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response(204)));
     render(<MemoryRouter initialEntries={[`/admin?approval_token=${token}`]}><RootApp /></MemoryRouter>);
-    expect(await screen.findByRole('heading', { name: 'Approve Admin device' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Autorizar equipo' })).toBeInTheDocument();
     expect(window.location.search).toBe('');
     expect(document.body).not.toHaveTextContent(token);
   });
@@ -233,8 +233,8 @@ describe('RootApp product access boundary', () => {
   it('keeps the public first-PIN-change flow outside the product shell', async () => {
     const fetchImpl = vi.fn(); vi.stubGlobal('fetch', fetchImpl);
     render(<MemoryRouter initialEntries={['/staff/first-pin-change']}><RootApp /></MemoryRouter>);
-    expect(await screen.findByRole('heading', { name: 'Change your initial PIN' })).toBeInTheDocument();
-    expect(screen.getByRole('alert')).toHaveTextContent('missing valid branch context');
+    expect(await screen.findByRole('heading', { name: 'Cambia tu PIN' })).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('Este enlace no sirve');
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 });

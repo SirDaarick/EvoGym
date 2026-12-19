@@ -202,10 +202,10 @@ export async function getMemberReload(
     }
 
     if (response.status === 401) {
-      throw new Error(errorMessage || 'La sesión expiró o se requiere autenticación.');
+      throw new Error(errorMessage || 'Tu sesión terminó. Inicia sesión de nuevo.');
     }
     if (response.status === 403) {
-      throw new Error(errorMessage || 'Acceso denegado: permisos insuficientes o restricción de sucursal.');
+      throw new Error(errorMessage || 'No tienes permiso para ver esta información.');
     }
     if (response.status === 404) {
       throw new Error(errorMessage || 'Socio no encontrado.');

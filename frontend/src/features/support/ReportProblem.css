@@ -1,0 +1,8 @@
+.report-form { display: grid; gap: 16px; }
+.report-form .field { margin: 0; }
+.report-form__hint { margin: 0; color: var(--color-muted); font-size: 14px; }
+.own-reports { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--color-divider); }
+.own-reports h3 { margin: 0 0 12px; font-size: 16px; }
+.own-reports ul { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.own-reports li { padding: 12px 14px; border-radius: 14px; background: var(--color-canvas); }
+.own-reports p { margin: 8px 0 0; font-size: 14px; }

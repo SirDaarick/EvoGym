@@ -118,7 +118,7 @@ export class CheckoutApiHttpError extends OperationalApiHttpError {
 export { CheckoutApiHttpError as MembershipCheckoutApiError };
 
 export class CheckoutApiNetworkError extends OperationalApiNetworkError {
-  constructor(message = 'No se pudo conectar con el servidor. Intenta nuevamente.') {
+  constructor(message = 'No hay conexión. Revisa tu internet e intenta de nuevo.') {
     super();
     this.message = message;
     this.name = 'CheckoutApiNetworkError';
@@ -161,8 +161,8 @@ async function request<T>(path: string, init: RequestInit = {}, apiRequest?: Aut
 
   if (!response.ok) {
     const { code, requestId, issues } = await parseErrorEnvelope(response);
-    const messages: Record<number, string> = { 401: 'La sesión expiró o fue revocada. Inicia sesión nuevamente.', 403: 'No tienes autorización para realizar esta acción.', 409: 'La solicitud entra en conflicto con el estado actual.', 429: 'Demasiadas solicitudes. Intenta nuevamente más tarde.', 422: 'Revisa los datos enviados e intenta nuevamente.' };
-    const message = messages[response.status] ?? (response.status >= 500 ? 'El servidor no pudo completar la solicitud.' : `La solicitud falló (${response.status}).`);
+    const messages: Record<number, string> = { 401: 'Tu sesión terminó. Inicia sesión nuevamente.', 403: 'No tienes permiso para realizar esta acción.', 409: 'Alguien cambió esta información. Actualiza la página e intenta de nuevo.', 429: 'Demasiados intentos. Espera un momento e intenta de nuevo.', 422: 'Revisa los datos e intenta de nuevo.' };
+    const message = messages[response.status] ?? (response.status >= 500 ? 'No pudimos completar la operación. Intenta de nuevo en un momento.' : `La solicitud falló (${response.status}).`);
     throw new CheckoutApiHttpError(response.status, message, code, requestId, issues);
   }
   if (response.status === 204) return undefined as T;
@@ -246,7 +246,7 @@ export async function createMember(requestBody: CreateMemberRequest): Promise<Cr
       if (!Array.isArray(items)) throw new Error('Member search did not return an items list.');
     } catch {
       // Failed or incomplete reconciliation cannot establish whether this create succeeded.
-      throw new CheckoutApiNetworkError('No se pudo verificar el resultado del registro. Reintentá con el mismo número y los mismos datos.');
+      throw new CheckoutApiNetworkError('No se pudo verificar el resultado del registro. Intenta de nuevo con el mismo número y los mismos datos.');
     }
     const sameNumber = items.filter(member =>
       typeof member === 'object' && member !== null && member.member_number === requestBody.member_number,
@@ -254,7 +254,7 @@ export async function createMember(requestBody: CreateMemberRequest): Promise<Cr
     const match = sameNumber.find(member => member.full_name === requestBody.full_name && member.phone === requestBody.phone);
     if (match) return match;
     if (sameNumber.length > 0) throw new MemberNumberConflictError(409, requestBody.member_number);
-    throw new CheckoutApiNetworkError('La búsqueda no confirmó si el número de socio ya fue registrado. Reintentá con el mismo número y los mismos datos.');
+    throw new CheckoutApiNetworkError('La búsqueda no confirmó si el número de socio ya fue registrado. Intenta de nuevo con el mismo número y los mismos datos.');
   }
 }
 

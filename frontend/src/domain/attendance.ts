@@ -43,4 +43,8 @@ export interface AttendanceAnalyticsSummary {
   busiestDay: { dayName: string; visits: number; percent: number };
   hourlyBins: HourlyTrafficBin[];
   dayOfWeekBins: DayOfWeekTrafficBin[];
+  previousVisits: number | null;
+  uniqueMembers: number | null;
+  daily: { date: string; visits: number }[];
+  heatmap: { dayIndex: number; hour: number; visits: number }[];
 }

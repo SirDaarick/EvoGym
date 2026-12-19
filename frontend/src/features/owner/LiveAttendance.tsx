@@ -8,10 +8,9 @@ import { getOwnerAttendance, type OwnerAttendance } from '../../api/ownerAttenda
 import type { AttendanceAnalyticsSummary } from '@/domain/attendance';
 import { addDays, businessDate, DEFAULT_BUSINESS_TIME_ZONE, formatDateKey } from '../../shared/formatters/date';
 import { Notice, PageHeader, SkeletonBentoOverview, Spinner } from '../../shared/ui';
+import { activeHours } from '../../shared/charts';
 import { AttendanceAnalyticsView } from './AttendanceAnalytics';
 
-const FIRST_HOUR = 6;
-const LAST_HOUR = 21;
 const DAYS_BACK: Record<AttendancePeriod, number> = { today: 0, week: 6, month: 29 };
 
 /** from/to in the branch business date (never UTC). */
@@ -25,13 +24,17 @@ export function toAttendanceSummary(data: OwnerAttendance): AttendanceAnalyticsS
     totalVisits: data.totalCheckIns,
     peakHour: data.peakHour ?? { label: 'Sin datos', visits: 0 },
     busiestDay: data.busiestDay ?? { dayName: 'Sin datos', visits: 0, percent: 0 },
-    hourlyBins: data.hourlyBins.filter(bin => bin.hour >= FIRST_HOUR && bin.hour <= LAST_HOUR).map(bin => ({
+    hourlyBins: activeHours(data.hourlyBins, bin => bin.rawVisits).map(bin => ({
       hour: bin.hour, hourLabel: bin.hourLabel, timeRange: bin.timeRange, visits: bin.rawVisits, isPeak: bin.isPeak,
     })),
     dayOfWeekBins: data.dayOfWeekBins.map(bin => ({
       dayIndex: bin.dayIndex, dayName: bin.dayName, shortName: bin.shortName, visits: bin.rawVisits,
       percent: bin.percent, isBusiest: bin.isBusiest,
     })),
+    previousVisits: data.previousCheckIns,
+    uniqueMembers: data.uniqueMembers,
+    daily: data.daily,
+    heatmap: data.heatmap,
   };
 }
 
@@ -56,7 +59,7 @@ function BranchAttendance({ apiRequest, branchId, range, clearRange }: {
   range?: ReportingPeriod;
   clearRange: () => void;
 }) {
-  const [period, setPeriod] = useState<AttendancePeriod>('week');
+  const [period, setPeriod] = useState<AttendancePeriod>('month');
   const [timeZone, setTimeZone] = useState(DEFAULT_BUSINESS_TIME_ZONE);
   const [data, setData] = useState<OwnerAttendance | null>(null);
   const [error, setError] = useState('');
@@ -71,7 +74,7 @@ function BranchAttendance({ apiRequest, branchId, range, clearRange }: {
     void getOwnerAttendance(apiRequest, { ...dates, branchId }).then(result => {
       if (!active) return;
       if (branchId && result.period.branchId !== branchId) {
-        throw new Error('La afluencia recibida no corresponde a la sucursal seleccionada.');
+        throw new Error('No se pudieron cargar las visitas de esta sucursal.');
       }
       // The branch zone is only known from the response; refetch once if it differs from the assumed one.
       if (result.period.timezone && result.period.timezone !== timeZone) {
@@ -82,20 +85,20 @@ function BranchAttendance({ apiRequest, branchId, range, clearRange }: {
       setLoading(false);
     }).catch(err => {
       if (!active) return;
-      setError(err instanceof Error ? err.message : 'No se pudo cargar la afluencia del gimnasio.');
+      setError(err instanceof Error ? err.message : 'No se pudieron cargar las visitas.');
       setLoading(false);
     });
     return () => { active = false; };
   }, [apiRequest, branchId, from, to, period, timeZone]);
 
   if (!data) return <div className="attendance-analytics-page">
-    <PageHeader eyebrow="PROPIETARIO · AFLUENCIA" title="Afluencia del gimnasio"
-      description="Entradas registradas por hora y día de la semana." />
-    {loading && <SkeletonBentoOverview label="Cargando afluencia…" />}
+    <PageHeader eyebrow="VISITAS" title="Visitas del gimnasio"
+      description="Qué días y a qué horas viene más gente." />
+    {loading && <SkeletonBentoOverview label="Cargando visitas…" />}
     {error && <div role="alert"><Notice tone="error">{error}</Notice></div>}
   </div>;
   return <>
-    {loading && <p role="status" className="muted"><Spinner size="sm" /> Actualizando afluencia…</p>}
+    {loading && <p role="status" className="muted"><Spinner size="sm" /> Actualizando visitas…</p>}
     {error && <div role="alert"><Notice tone="error">{error}</Notice></div>}
     <AttendanceAnalyticsView analytics={toAttendanceSummary(data)} period={period}
       rangeLabel={range ? `${formatDateKey(data.period.from)} – ${formatDateKey(data.period.to)}` : undefined}

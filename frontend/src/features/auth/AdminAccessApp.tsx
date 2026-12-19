@@ -59,7 +59,7 @@ function parseEmailAction(search: string): AdminEmailAction {
 function safeErrorMessage(error: Error): string {
   if (error instanceof AdminAuthHttpError || error instanceof AdminAuthNetworkError ||
       error instanceof AdminAuthContractError || error instanceof AdminAuthReauthenticationRequired) return error.message;
-  return 'Authentication could not be completed. Please try again.';
+  return 'No se pudo iniciar sesión. Intenta de nuevo.';
 }
 
 function AdminAccessContent({ category, onCategoryChange, client }: {
@@ -113,7 +113,7 @@ function AdminAccessContent({ category, onCategoryChange, client }: {
     setSubmitting(true);
     setTotpError('');
     try { await verifyTotpApproval(totpCode); setTotpCode(''); }
-    catch { setTotpError('Invalid or expired verification code.'); }
+    catch { setTotpError('Código incorrecto o vencido.'); }
     finally { setSubmitting(false); }
   }
 
@@ -127,29 +127,29 @@ function AdminAccessContent({ category, onCategoryChange, client }: {
   }
 
   return <main aria-labelledby="admin-access-title" style={{ maxWidth: 480, margin: '3rem auto', padding: '1.5rem' }}>
-    <h1 id="admin-access-title">Admin access</h1>
-    {status === 'restoring' && <p role="status">Checking your Admin session…</p>}
+    <h1 id="admin-access-title">Acceso de administrador</h1>
+    {status === 'restoring' && <p role="status">Revisando tu sesión…</p>}
 
-    {status === 'authenticated' && <section aria-label="Authenticated Admin session">
-      <p role="status">You are signed in to Admin.</p>
-      {expiresAt !== null && <p>Session expires: <time dateTime={new Date(expiresAt).toISOString()}>{new Date(expiresAt).toLocaleString()}</time></p>}
+    {status === 'authenticated' && <section aria-label="Sesión de administrador">
+      <p role="status">Ya iniciaste sesión.</p>
+      {expiresAt !== null && <p>La sesión termina: <time dateTime={new Date(expiresAt).toISOString()}>{new Date(expiresAt).toLocaleString()}</time></p>}
       {ownerStatus?.can_manage_employees && <AdminEmployeePinManager status={status} request={request} computerSession={category === 'computer'} />}
       {ownerStatus?.can_manage_employees && <AdminSecurityAlerts status={status} request={request} />}
       {ownerStatus?.is_owner && <OwnerManagementPage request={request} />}
       <button type="button" onClick={() => void signOut()} disabled={submitting}>
-        {submitting ? 'Signing out…' : 'Sign out'}
+        {submitting ? 'Cerrando sesión…' : 'Cerrar sesión'}
       </button>
     </section>}
 
     {approval && (status === 'pendingapproval' || status === 'error') && (approval.method === 'totp' ? (
-      <section aria-label="Device approval">
+      <section aria-label="Autorizar este equipo">
         <form onSubmit={event => void submitTotp(event)}>
-          <p role="status">Enter the 6-digit code from Google Authenticator (or a backup code).</p>
-          <label htmlFor="admin-access-totp">Verification code</label>
+          <p role="status">Escribe el código de 6 dígitos de Google Authenticator o un código de respaldo.</p>
+          <label htmlFor="admin-access-totp">Código</label>
           <input id="admin-access-totp" inputMode="numeric" autoComplete="one-time-code" value={totpCode} onChange={event => setTotpCode(event.target.value)} disabled={submitting} />
           {totpError && <p role="alert">{totpError}</p>}
           <button type="submit" disabled={submitting || totpCode.trim().length < 6}>
-            {submitting ? 'Verifying…' : 'Verify code'}
+            {submitting ? 'Revisando…' : 'Continuar'}
           </button>
           <button type="button" disabled={submitting} onClick={() => { setTotpCode(''); setTotpError(''); cancelPendingApproval(); }}>
             Cancel
@@ -157,18 +157,18 @@ function AdminAccessContent({ category, onCategoryChange, client }: {
         </form>
       </section>
     ) : (
-      <section aria-label="Device approval">
-        <p role="status">Check the email registered to your account for an approval link, then return to this browser and check approval status.</p>
+      <section aria-label="Autorizar este equipo">
+        <p role="status">Abre el enlace que enviamos a tu correo. Después regresa aquí y revisa si ya quedó autorizado.</p>
         {status === 'error' && error && <p role="alert">{safeErrorMessage(error)}</p>}
         <button type="button" onClick={() => void checkApproval()} disabled={submitting}>
-          {submitting ? 'Checking approval…' : 'Check approval status'}
+          {submitting ? 'Revisando…' : 'Ya lo autoricé'}
         </button>
       </section>
     ))}
 
-    {logoutFailed && <section aria-label="Logout not confirmed">
-      <p role="alert">The server did not confirm sign-out. Local access was cleared, but logout is not confirmed.</p>
-      <button type="button" onClick={() => void signOut()} disabled={submitting}>Retry sign out</button>
+    {logoutFailed && <section aria-label="No se confirmó el cierre de sesión">
+      <p role="alert">Cerramos tu acceso en este equipo, pero no pudimos confirmarlo. Intenta de nuevo.</p>
+      <button type="button" onClick={() => void signOut()} disabled={submitting}>Cerrar sesión de nuevo</button>
     </section>}
 
     {(status === 'unauthenticated' || (status === 'error' && !approval && !logoutFailed)) && (showRecovery
@@ -176,28 +176,28 @@ function AdminAccessContent({ category, onCategoryChange, client }: {
       {error && <p role="alert">{safeErrorMessage(error)}</p>}
       <form onSubmit={event => void submitCredentials(event)}>
         <div>
-          <label htmlFor="admin-login-identifier">Username</label>
+          <label htmlFor="admin-login-identifier">Usuario</label>
           <input id="admin-login-identifier" name="username" autoComplete="username" required
             value={loginIdentifier} onChange={event => setLoginIdentifier(event.target.value)} disabled={submitting} />
         </div>
         <div>
-          <label htmlFor="admin-login-password">Password</label>
+          <label htmlFor="admin-login-password">Contraseña</label>
           <input id="admin-login-password" name="password" type="password" autoComplete="current-password" required
             value={password} onChange={event => setPassword(event.target.value)} disabled={submitting} />
         </div>
         <div>
-          <label htmlFor="admin-session-category">This device</label>
+          <label htmlFor="admin-session-category">Este equipo</label>
           <select id="admin-session-category" name="category" value={category}
             onChange={event => onCategoryChange(event.target.value === 'phone' ? 'phone' : 'computer')} disabled={submitting}>
-            <option value="computer">Computer</option>
-            <option value="phone">Phone</option>
+            <option value="computer">Computadora</option>
+            <option value="phone">Celular</option>
           </select>
         </div>
         <button type="submit" disabled={submitting || !loginIdentifier.trim() || !password}>
-          {submitting ? 'Signing in…' : 'Sign in'}
+          {submitting ? 'Entrando…' : 'Entrar'}
         </button>
       </form>
-      <button type="button" onClick={() => setShowRecovery(true)}>Forgot password?</button>
+      <button type="button" onClick={() => setShowRecovery(true)}>¿Olvidaste tu contraseña?</button>
     </>)}
   </main>;
 }
@@ -470,7 +470,7 @@ export function AdminAccessApp({ client: injectedClient, apiOrigin }: AdminAcces
   const [created] = useState(() => {
     if (injectedClient) return { client: null, configurationError: null };
     try { return { client: new AdminAuthClient({ apiOrigin, category }), configurationError: null }; }
-    catch { return { client: null, configurationError: 'Admin sign-in is not configured. Contact your administrator.' }; }
+    catch { return { client: null, configurationError: 'El acceso no está configurado. Avisa al administrador.' }; }
   });
   const client = injectedClient ?? created.client;
   const updateCategory = (nextCategory: AdminSessionCategory) => {
@@ -482,14 +482,14 @@ export function AdminAccessApp({ client: injectedClient, apiOrigin }: AdminAcces
   };
 
   if (emailAction.kind === 'invalid') return <main aria-labelledby="admin-email-link-title" style={{ maxWidth: 480, margin: '3rem auto', padding: '1.5rem' }}>
-    <h1 id="admin-email-link-title">Admin email link</h1>
-    <p role="alert">This link is invalid. Request a new link if needed.</p>
+    <h1 id="admin-email-link-title">Enlace del correo</h1>
+    <p role="alert">Este enlace ya no sirve. Pide uno nuevo.</p>
   </main>;
   if (emailAction.kind === 'approve' && client) return <AdminDeviceApprovalPage key={emailAction.token} token={emailAction.token} client={client} />;
   if (emailAction.kind === 'recover' && client) return <AdminRecoveryPage key={emailAction.token} token={emailAction.token} client={client} />;
 
   if (!client) return <main aria-labelledby="admin-access-title" style={{ maxWidth: 480, margin: '3rem auto', padding: '1.5rem' }}>
-    <h1 id="admin-access-title">Admin access</h1>
+    <h1 id="admin-access-title">Acceso de administrador</h1>
     <p role="alert">{created.configurationError}</p>
   </main>;
 

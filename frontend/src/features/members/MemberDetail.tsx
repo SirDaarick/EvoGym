@@ -13,6 +13,7 @@ import { getMemberHabits } from '../../domain/memberAnalytics';
 import { getSelectedStaff } from '../staff/staffStore';
 import { getMemberStatusInfo, rentalStatus } from './memberDetailUtils';
 import { Badge, Button, EmptyState, Panel, TableRegion } from '../../shared/ui';
+import { counted } from '../../shared/formatters/count';
 import './MemberDetail.css';
 
 type Purchase = { id: string; date: string; product: string; amount: number; method: PaymentMethod | null; status: string;
@@ -220,7 +221,7 @@ function RentalCard({
   actionLabel?: string;
 }) {
   const status = assigned === null ? 'unavailable' : assigned ? (title === 'Guantes' ? 'active' : rentalStatus(expiresAt, now)) : 'none';
-  const labels = { unavailable: 'No disponible en esta integración', none: 'Sin asignación', active: 'Renta activa', overdue: 'Vencida · días 1–14', 'eviction-status': 'Estado de desalojo · más de 14 días vencida' };
+  const labels = { unavailable: 'Sin información', none: 'Sin asignación', active: 'Renta activa', overdue: 'Vencida · días 1–14', 'eviction-status': 'Estado de desalojo · más de 14 días vencida' };
   return (
     <div className={`member-rental member-rental-${status}`}>
       <div className="member-rental-header">
@@ -537,7 +538,7 @@ export function MemberDetailSections({
             {membershipRows.length > 0 && <TableRegion label={liveApi ? 'Períodos de membresía' : 'Historial de membresías'}>
               <div className="member-membership-table-scroll">
                 <table className="member-detail-table">
-                  <caption>{liveApi ? 'Períodos activos informados por la API; no representa el historial completo de pagos.' : 'Pago de membresías atribuidas al socio; la membresía actual muestra el período vigente registrado y las demás fechas son fechas de pago.'}</caption>
+                  <caption>{liveApi ? 'Membresías activas del socio.' : 'Pago de membresías atribuidas al socio; la membresía actual muestra el período vigente registrado y las demás fechas son fechas de pago.'}</caption>
                   <thead>
                     {membershipTable.getHeaderGroups().map(group => (
                       <tr key={group.id}>
@@ -565,7 +566,7 @@ export function MemberDetailSections({
               </div>
             </TableRegion>}
             {!membershipRows.length && (
-              <p className="muted">{liveApi ? 'No hay períodos activos disponibles. Consulta las operaciones registradas en el historial de compras.' : 'Sin membresías registradas.'}</p>
+              <p className="muted">{liveApi ? 'No tiene membresías activas. Revisa su historial de compras.' : 'Sin membresías registradas.'}</p>
             )}
             {reloadState?.class_samples?.length ? (
               <div className="member-class-samples" style={{ marginTop: '1rem' }}>
@@ -661,7 +662,7 @@ export function MemberDetailSections({
             <h2>Hábitos y preferencias de consumo</h2>
             <span className="muted member-habits-subtitle">
               {role === 'OWNER'
-                ? 'Comportamiento de consumo, frecuencia de entrenamiento e inteligencia comercial.'
+                ? 'Qué compra y cada cuánto viene.'
                 : 'Frecuencia de visita y preferencias para atención personalizada en mostrador.'}
             </span>
           </div>
@@ -726,7 +727,7 @@ export function MemberDetailSections({
                   {formatMoney(habits.totalRetailSpendMinor)} <small>MXN</small>
                 </span>
                 <span className="member-habit-desc">
-                  Ventas de cafetería y suplementación (LTV total: {formatMoney(totalPaidMinor)} MXN).
+                  Compras de productos (total pagado: {formatMoney(totalPaidMinor)} MXN).
                 </span>
               </div>
             </>
@@ -876,21 +877,21 @@ export function MemberCounterView({
 
   const greetingInsight = useMemo(() => {
     if (visits.length === 0) {
-      return 'Nuevo socio: Dar bienvenida cálida, explicar vestidores, casilleros e hidratación.';
+      return 'Es nuevo: dale la bienvenida y enséñale vestidores y casilleros.';
     }
     if (isToday && !openVisit) {
-      return 'Segunda visita de la jornada: Saludar cordialmente y confirmar hidratación.';
+      return 'Ya vino hoy: es su segunda visita del día.';
     }
     if (lastVisit) {
       const daysSinceLast = Math.round((Date.parse(today) - Date.parse(lastVisitDate)) / 86400000);
       if (daysSinceLast >= 7) {
-        return 'Reincorporación: Preguntar cómo ha estado tras varios días sin entrenar.';
+        return 'Lleva varios días sin venir: pregúntale cómo ha estado.';
       }
     }
     if (habits.weeklyVisits >= 3) {
-      return 'Socio habitual: Saludo ágil y desear excelente entrenamiento del día.';
+      return 'Viene seguido: salúdalo por su nombre.';
     }
-    return 'Saludo cordial: Recibir por su nombre y desear excelente entrenamiento.';
+    return 'Salúdalo por su nombre.';
   }, [visits.length, isToday, openVisit, lastVisit, lastVisitDate, today, habits.weeklyVisits]);
 
   const locker = lockers.find(item => item.assignedMemberId === member.id);
@@ -935,7 +936,7 @@ export function MemberCounterView({
               <h2>Membresía</h2>
             </div>
             <Badge tone={accessTone}>
-               {activePeriod ? (activePeriod.access_status === 'eligible' ? (activePeriod.is_current ? 'Elegible' : 'Sin membresía vigente') : activePeriod.access_status === 'branch_restricted' ? 'Restringido a otra sucursal' : activePeriod.access_status === 'restricted_unpaid' ? 'Restringido por adeudo' : activePeriod.access_status) : statusInfo.badgeLabel}
+               {activePeriod ? (activePeriod.access_status === 'eligible' ? (activePeriod.is_current ? 'Elegible' : 'Sin membresía vigente') : activePeriod.access_status === 'branch_restricted' ? 'Restringido a otra sucursal' : activePeriod.access_status === 'restricted_unpaid' ? 'Restringido por adeudo' : activePeriod.access_status) : reloadState && !endsOn ? 'Sin membresía' : statusInfo.badgeLabel}
             </Badge>
           </div>
 
@@ -955,11 +956,11 @@ export function MemberCounterView({
             <div className="counter-billing-section">
               {isExpired && !activePeriod ? (
                 <div className="counter-billing-alert is-overdue" role="alert">
-                  ⚠️ Membresía vencida — Requiere renovación
+                  {endsOn ? 'Membresía vencida. Ofrécele renovarla.' : 'Todavía no tiene membresía. Véndele una para que pueda entrar.'}
                 </div>
               ) : isExpiryToday && !activePeriod ? (
                 <div className="counter-billing-alert is-warning" role="alert">
-                  ⏳ Vence hoy — Ofrecer renovación
+                  Vence hoy. Ofrécele renovarla.
                 </div>
               ) : effectiveHasPendingBalance ? !balanceCard && (
                 <div className="counter-billing-alert is-warning" role="alert" data-testid="balance-warning-alert">
@@ -1008,12 +1009,8 @@ export function MemberCounterView({
               </span>
               <div>
                 <h2>Asistencia previa</h2>
-                <span className="counter-card-subtitle">Pauta de recepción</span>
               </div>
             </div>
-            <Badge tone={openVisit ? 'success' : 'neutral'}>
-              {openVisit ? 'En el club' : 'Fuera del club'}
-            </Badge>
           </div>
 
           <div className="counter-card-content">
@@ -1038,9 +1035,9 @@ export function MemberCounterView({
                 </span>
               </div>
               <div className="counter-metric-row">
-                <span className="counter-metric-label muted">Frecuencia mensual:</span>
+                <span className="counter-metric-label muted">Frecuencia:</span>
                 <span className="counter-metric-val">
-                  {summary ? <strong>{summary.habits.weekly_visits} visitas / sem</strong> : reloadState ? 'No disponible' : <><strong>{habits.monthlyVisits}</strong> {habits.monthlyVisits === 1 ? 'visita' : 'visitas'} este mes<span className="muted"> ({habits.weeklyVisits} días / sem)</span></>}
+                  {summary ? <strong>{counted(summary.habits.weekly_visits, 'visita', 'visitas')} por semana</strong> : reloadState ? 'No disponible' : <><strong>{habits.monthlyVisits}</strong> {habits.monthlyVisits === 1 ? 'visita' : 'visitas'} este mes<span className="muted"> ({habits.weeklyVisits} por semana)</span></>}
                 </span>
               </div>
             </div>
@@ -1197,7 +1194,7 @@ export function MemberCounterView({
                   />
                   {noteError && <p role="alert" className="text-danger">{noteError}</p>}
                   <p className="muted">
-                    {reloadState ? 'Las notas se guardan en el servidor.' : 'Las notas se guardan solo en el estado en memoria.'}
+                    {reloadState ? 'Las ven todas las personas de recepción.' : 'Las notas solo se ven en esta pantalla.'}
                   </p>
                   <div className="flow">
                     <Button type="submit" disabled={!noteBody.trim() || noteSubmitting}>

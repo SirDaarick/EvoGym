@@ -100,7 +100,7 @@ async function requestPendingMoney<T>(
     }
   } catch (error) {
     if (error instanceof PendingMoneyApiError) throw error;
-    throw new PendingMoneyApiError(0, 'No se pudo conectar con el servidor. Intenta nuevamente.');
+    throw new PendingMoneyApiError(0, 'No hay conexión. Revisa tu internet e intenta de nuevo.');
   }
 
   if (!response.ok) {
@@ -125,17 +125,17 @@ async function requestPendingMoney<T>(
     }
 
     const fallbackMessages: Record<number, string> = {
-      401: 'La sesión expiró o fue revocada. Inicia sesión nuevamente.',
-      403: 'No tienes autorización para consultar o revisar pagos de esta sucursal.',
+      401: 'Tu sesión terminó. Inicia sesión nuevamente.',
+      403: 'No tienes permiso para consultar o revisar pagos de esta sucursal.',
       404: 'El pago o recurso solicitado no fue encontrado.',
-      409: 'La revisión de la transferencia entra en conflicto con el estado actual.',
+      409: 'Otra persona ya revisó esta transferencia. Actualiza la página.',
       422: 'Los datos de revisión enviados no son válidos.',
     };
     const message =
       detailMessage ??
       fallbackMessages[response.status] ??
       (response.status >= 500
-        ? 'El servidor no pudo completar la operación.'
+        ? 'No pudimos completar la operación. Intenta de nuevo en un momento.'
         : `La solicitud falló (${response.status}).`);
     throw new PendingMoneyApiError(response.status, message, code, requestId);
   }

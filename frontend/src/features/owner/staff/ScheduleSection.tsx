@@ -98,7 +98,7 @@ export function ScheduleSection({ profileId, branchId, series, onNotice }: Props
         <div className="field" style={{ margin: '8px 0' }}>
           <label style={{ ...labelStyle, marginBottom: '6px' }}>Alcance de edición</label>
           <JellyRadio items={[{ value: 'this_and_future', label: 'Esta y futuras' }, { value: 'all_future', label: 'Toda la serie' }]}
-            value={form.scope} onChange={val => set('scope', val as ScheduleFormValues['scope'])} size="sm" ariaLabel="Alcance de edición de horario" />
+            value={form.scope} onChange={val => set('scope', val as ScheduleFormValues['scope'])} size="sm" ariaLabel="Qué días cambiar" />
         </div>
       )}
       <div style={{ display: 'flex', gap: '8px', marginTop: '12px' }}>
@@ -107,7 +107,7 @@ export function ScheduleSection({ profileId, branchId, series, onNotice }: Props
         </Button>
         {active && (
           <Button variant="secondary" disabled={busy}
-            onClick={() => void run(() => schedule.cancel.mutateAsync(), 'Error al cancelar horario.', () => 'Serie de horario cancelada.')}>
+            onClick={() => void run(() => schedule.cancel.mutateAsync(), 'Error al cancelar horario.', () => 'Horario cancelado.')}>
             {schedule.cancelling ? 'Cancelando…' : 'Cancelar serie futura'}
           </Button>
         )}
@@ -117,9 +117,9 @@ export function ScheduleSection({ profileId, branchId, series, onNotice }: Props
         <OccurrenceList
           occurrences={schedule.occurrences}
           busy={schedule.exceptionSaving}
-          onSkip={date => void run(() => schedule.skip.mutateAsync(date), 'Error al omitir ocurrencia.', () => `Ocurrencia del ${date} omitida.`)}
+          onSkip={date => void run(() => schedule.skip.mutateAsync(date), 'No se pudo quitar ese día.', () => `Ocurrencia del ${date} omitida.`)}
           onOverride={(date, startTime, endTime) => run(() => schedule.override.mutateAsync({ localDate: date, startTime, endTime }),
-            'Error al cambiar horario de la ocurrencia.', () => `Horario modificado para el ${date}.`)}
+            'No se pudo cambiar el horario de ese día.', () => `Horario modificado para el ${date}.`)}
         />
       )}
     </div>

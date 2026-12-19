@@ -71,7 +71,7 @@ describe('member credit panel', () => {
       { id: 'r-closed', has_open_shift: false, name: 'Cerrada' }, { id: 'r1', has_open_shift: true, name: 'Recepción' },
     ]);
     const deposit = vi.spyOn(creditApi, 'depositMemberCredit')
-      .mockRejectedValueOnce(new Error('No se pudo conectar con el servidor.'))
+      .mockRejectedValueOnce(new Error('No hay conexión. Revisa tu internet e intenta de nuevo.'))
       .mockResolvedValueOnce(movement('mv1', 'deposit', 10010, 25060));
     const onRefresh = renderPanel({ compact });
     if (compact) {
@@ -86,7 +86,7 @@ describe('member credit panel', () => {
     expect(within(dialog).queryByRole('option', { name: 'Cerrada' })).not.toBeInTheDocument();
     await userEvent.type(within(dialog).getByLabelText('Monto en pesos'), '100.10');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Agregar saldo' }));
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent('No se pudo conectar con el servidor.');
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('No hay conexión. Revisa tu internet e intenta de nuevo.');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Agregar saldo' }));
     await waitFor(() => expect(onRefresh).toHaveBeenCalledTimes(1));
     expect(deposit).toHaveBeenNthCalledWith(1, request, 'r1', { member_id: 'm1', amount_minor: 10010 }, expect.any(String));

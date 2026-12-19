@@ -81,13 +81,13 @@ describe('live history', () => {
     expect(await screen.findByText('Mov p1')).toBeVisible();
     const count = screen.getByRole('article', { name: 'Movimientos cargados' });
     expect(within(count).getByText('1')).toBeVisible();
-    expect(within(count).getByText(/Hay más movimientos disponibles/)).toBeVisible();
+    expect(within(count).getByText(/Hay más\. Presiona/)).toBeVisible();
     expect(String(request.mock.calls[0][0])).not.toContain('from=');
     expect(screen.getByLabelText('Desde')).toHaveValue('2026-10-01');
     fireEvent.click(screen.getByRole('button', { name: 'Cargar más' }));
     expect(await screen.findByText('Mov p2')).toBeVisible();
     expect(within(count).getByText('2')).toBeVisible();
-    expect(within(count).queryByText(/Hay más movimientos disponibles/)).not.toBeInTheDocument();
+    expect(within(count).queryByText(/Hay más\. Presiona/)).not.toBeInTheDocument();
     expect(screen.getByText('Mov p1')).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Cargar más' })).not.toBeInTheDocument();
     const loadMoreCall = new URL(String(request.mock.calls[1][0]), 'http://x');

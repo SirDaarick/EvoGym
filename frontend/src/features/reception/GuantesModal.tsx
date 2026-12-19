@@ -351,7 +351,7 @@ export function GuantesModal({
       setToast({
         open: true,
         title: 'Error al crear',
-        description: err.message || 'No se pudo crear el activo.',
+        description: err.message || 'No se pudo agregar.',
         type: 'error',
       });
     } finally {
@@ -453,7 +453,7 @@ export function GuantesModal({
             <button
               type="button"
               className="guantes-close-btn"
-              aria-label="Cerrar modal de guantes"
+              aria-label="Cerrar ventana de guantes"
               onClick={onClose}
             >
               ✕
@@ -574,7 +574,7 @@ export function GuantesModal({
                     <span id="edit-glove-deposit-help" className="muted" style={{ fontSize: '0.8rem' }}>
                       {selectedGlove.status === 'available'
                         ? 'Se cobra en efectivo al rentar y se devuelve al regresar los guantes.'
-                        : 'Solo se edita con el activo libre (sin renta activa).'}
+                        : 'Solo se puede cambiar cuando no está rentado.'}
                     </span>
                     {adminErrors.deposit && <p className="field-error">{adminErrors.deposit}</p>}
                   </div>

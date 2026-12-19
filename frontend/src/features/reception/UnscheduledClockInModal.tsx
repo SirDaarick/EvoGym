@@ -141,7 +141,7 @@ export function UnscheduledClockInModal({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="Confirmar Entrada"
+      title="Confirmar entrada"
       titleId="unscheduled-modal-title"
       maxWidth="460px"
       isSubmitting={isSubmitting}
@@ -155,7 +155,7 @@ export function UnscheduledClockInModal({
             onClick={() => void handleConfirm()}
             disabled={isConfirmDisabled}
           >
-            {isSubmitting ? 'Confirmando…' : 'Confirmar Entrada'}
+            {isSubmitting ? 'Confirmando…' : 'Confirmar entrada'}
           </Button>
         </>
       }
@@ -308,7 +308,7 @@ export function UnscheduledClockInModal({
         >
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
             <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--color-ink)' }}>
-              Turno de apoyo / Refuerzo extraordinario
+              Turno de apoyo
             </span>
             <span
               style={{
@@ -338,7 +338,7 @@ export function UnscheduledClockInModal({
           </div>
 
           <p style={{ fontSize: '12px', color: 'var(--color-muted)', margin: '2px 0 0', lineHeight: 1.4 }}>
-            Registrar asistencia como personal de apoyo sin horario programado previo. El turno quedará abierto para registrar salida al concluir la jornada.
+            Esta persona no tenía turno hoy. Recuerda marcar su salida al terminar.
           </p>
         </div>
       )}

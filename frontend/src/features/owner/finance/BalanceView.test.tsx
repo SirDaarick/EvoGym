@@ -68,15 +68,15 @@ describe('BalanceView', () => {
       />,
     );
 
-    const kpis = screen.getByRole('region', { name: 'Indicadores del balance registrado' });
-    expect(within(kpis).getByText('Entradas registradas').parentElement).toHaveTextContent('$100.00');
-    expect(within(kpis).getByText('Salidas registradas').parentElement).toHaveTextContent('$50.00');
-    expect(within(kpis).getByText('Balance registrado').parentElement).toHaveTextContent('$50.00');
-    expect(screen.getByText(/Neto del gráfico/).parentElement).toHaveTextContent('$50.00');
+    const kpis = screen.getByRole('region', { name: 'Datos principales del dinero' });
+    expect(within(kpis).getByText('Entradas').parentElement).toHaveTextContent('$100.00');
+    expect(within(kpis).getByText('Salidas').parentElement).toHaveTextContent('$50.00');
+    expect(within(kpis).getByText('Balance').parentElement).toHaveTextContent('$50.00');
+    expect(screen.getByText(/^Quedó/).parentElement).toHaveTextContent('$50.00');
 
-    expect(screen.getByLabelText('Conciliación del periodo en cascada')).toBeInTheDocument();
+    expect(screen.getByLabelText('De lo cobrado a lo que queda')).toBeInTheDocument();
     expect(screen.getByLabelText('Comparación de periodos')).toBeInTheDocument();
-    expect(screen.getByRole('region', { name: 'Desglose de conciliación del periodo' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Desglose de lo que queda' })).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Datos de comparación entre periodos' })).toBeInTheDocument();
   });
 
@@ -103,7 +103,7 @@ describe('BalanceView', () => {
       />,
     );
 
-    const waterfallRegion = screen.getByRole('region', { name: 'Desglose de conciliación del periodo' });
+    const waterfallRegion = screen.getByRole('region', { name: 'Desglose de lo que queda' });
     expect(within(waterfallRegion).getByText('Cobros brutos')).toBeInTheDocument();
     expect(within(waterfallRegion).getByText('Reembolsos')).toBeInTheDocument();
     expect(within(waterfallRegion).getByText('Extras')).toBeInTheDocument();
@@ -145,8 +145,8 @@ describe('BalanceView', () => {
     const table = within(constrained as HTMLElement).getByRole('table');
     expect(table).toBeInTheDocument();
     expect(within(table).getByRole('columnheader', { name: 'Concepto' })).toBeInTheDocument();
-    expect(within(table).getByRole('columnheader', { name: 'Importe (MXN)' })).toBeInTheDocument();
-    expect(within(table).getByText('Cobros brutos confirmados')).toBeInTheDocument();
+    expect(within(table).getByRole('columnheader', { name: 'Cantidad' })).toBeInTheDocument();
+    expect(within(table).getByText('Total cobrado')).toBeInTheDocument();
     expect(within(table).getByText('$1,500.00 MXN')).toBeInTheDocument();
 
     // No details / summary accordion buttons in BalanceView
@@ -156,7 +156,7 @@ describe('BalanceView', () => {
     expect(screen.queryByText(/Ver datos de comparación/i)).not.toBeInTheDocument();
 
     // Accessible tables have finance-sr-only
-    const waterfallSection = screen.getByRole('region', { name: 'Desglose de conciliación del periodo' });
+    const waterfallSection = screen.getByRole('region', { name: 'Desglose de lo que queda' });
     expect(waterfallSection).toHaveClass('finance-sr-only');
     const comparisonSection = screen.getByRole('region', { name: 'Datos de comparación entre periodos' });
     expect(comparisonSection).toHaveClass('finance-sr-only');

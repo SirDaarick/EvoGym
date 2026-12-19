@@ -191,9 +191,9 @@ describe('membership checkout API', () => {
 
   it('exposes HTTP status/message separately from an unknown network outcome', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(JSON.stringify({ error: { code: 'http_error', message: 'Shift is closed', request_id: 'conflict-id' } }), { status: 409 }));
-    await expect(getRegisters()).rejects.toMatchObject({ kind: 'http', status: 409, requestId: 'conflict-id', message: 'La solicitud entra en conflicto con el estado actual.' });
+    await expect(getRegisters()).rejects.toMatchObject({ kind: 'http', status: 409, requestId: 'conflict-id', message: 'Alguien cambió esta información. Actualiza la página e intenta de nuevo.' });
     vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(new TypeError('network unavailable'));
-    await expect(getRegisters()).rejects.toMatchObject({ kind: 'network', message: 'No se pudo conectar con el servidor. Intenta nuevamente.' });
+    await expect(getRegisters()).rejects.toMatchObject({ kind: 'network', message: 'No hay conexión. Revisa tu internet e intenta de nuevo.' });
   });
 
   it('preserves typed metadata and safe mapped messages for checkout HTTP failures', async () => {

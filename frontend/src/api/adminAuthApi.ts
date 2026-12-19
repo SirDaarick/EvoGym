@@ -41,7 +41,7 @@ export class AdminAuthHttpError extends Error {
 export class AdminAuthNetworkError extends Error {
   readonly kind = 'network';
   constructor() {
-    super('The authentication service could not be reached.');
+    super('No hay conexión. Revisa tu internet e intenta de nuevo.');
     this.name = 'AdminAuthNetworkError';
   }
 }
@@ -49,7 +49,7 @@ export class AdminAuthNetworkError extends Error {
 export class AdminAuthContractError extends Error {
   readonly kind = 'contract';
   constructor() {
-    super('The authentication service returned an invalid response.');
+    super('No pudimos leer la información. Intenta de nuevo.');
     this.name = 'AdminAuthContractError';
   }
 }
@@ -58,7 +58,7 @@ export class AdminAuthReauthenticationRequired extends Error {
   readonly kind = 'reauthentication-required';
   readonly retryRequired = true;
   constructor() {
-    super('Your session expired. Sign in again, then retry this action.');
+    super('Tu sesión terminó. Inicia sesión de nuevo.');
     this.name = 'AdminAuthReauthenticationRequired';
   }
 }
@@ -70,10 +70,10 @@ export interface AdminAuthClientOptions {
 }
 
 const messages: Record<number, string> = {
-  401: 'Authentication failed or the session expired.',
-  403: 'You are not authorized to perform this action.',
-  409: 'The request conflicts with the current state.',
-  429: 'Too many requests. Try again later.',
+  401: 'Usuario o contraseña incorrectos, o la sesión terminó.',
+  403: 'No tienes permiso para hacer esto.',
+  409: 'Alguien cambió esta información. Actualiza la página.',
+  429: 'Demasiados intentos. Espera unos minutos.',
 };
 
 function isValidEmailToken(value: string): boolean {
@@ -105,7 +105,7 @@ async function parseHttpError(response: Response): Promise<AdminAuthHttpError> {
     }
   } catch { /* HTTP status remains sufficient for safe client messaging. */ }
   const message = messages[response.status] ?? (response.status >= 500
-    ? 'The server could not complete the request.'
+    ? 'No pudimos completar la operación. Intenta de nuevo en un momento.'
     : `The request failed (${response.status}).`);
   return new AdminAuthHttpError(response.status, message, code, requestId);
 }

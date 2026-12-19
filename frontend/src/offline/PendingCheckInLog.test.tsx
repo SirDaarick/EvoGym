@@ -18,16 +18,16 @@ it('shows queued and rejected local check-ins and updates after synchronization'
   });
   await db.local_event_queue.bulkPut([event('queued-1', 'queued'), event('rejected-1', 'rejected')]);
   render(<PendingCheckInLog db={db} />);
-  await userEvent.click(await screen.findByText('Check-in sync log (2)'));
+  await userEvent.click(await screen.findByText('Entradas sin internet (2)'));
   expect(screen.getAllByText('Ana · M-1')).toHaveLength(2);
-  expect(screen.getByText('Pending')).toBeInTheDocument();
-  expect(screen.getByText('Needs attention')).toBeInTheDocument();
+  expect(screen.getByText('Pendiente')).toBeInTheDocument();
+  expect(screen.getByText('Por revisar')).toBeInTheDocument();
   await db.local_event_queue.update('queued-1', { sync_status: 'sending' });
-  await waitFor(() => expect(screen.getByText('Syncing')).toBeInTheDocument());
+  await waitFor(() => expect(screen.getByText('Enviando')).toBeInTheDocument());
   await db.local_event_queue.update('queued-1', { sync_status: 'unknown' });
-  await waitFor(() => expect(screen.getAllByText('Needs attention')).toHaveLength(2));
+  await waitFor(() => expect(screen.getAllByText('Por revisar')).toHaveLength(2));
   await db.local_event_queue.delete('queued-1');
-  await waitFor(() => expect(screen.getByText('Check-in sync log (1)')).toBeInTheDocument());
+  await waitFor(() => expect(screen.getByText('Entradas sin internet (1)')).toBeInTheDocument());
 });
 
 it('updates the status when synchronization changes it during a delayed lookup', async () => {
@@ -49,9 +49,9 @@ it('updates the status when synchronization changes it during a delayed lookup',
   }) as any);
   try {
     render(<PendingCheckInLog db={db} />);
-    await userEvent.click(await screen.findByText('Check-in sync log (1)'));
-    await waitFor(() => expect(screen.getByText('Needs attention')).toBeInTheDocument());
-    expect(screen.queryByText('Pending')).not.toBeInTheDocument();
+    await userEvent.click(await screen.findByText('Entradas sin internet (1)'));
+    await waitFor(() => expect(screen.getByText('Por revisar')).toBeInTheDocument());
+    expect(screen.queryByText('Pendiente')).not.toBeInTheDocument();
   } finally {
     spy.mockRestore();
   }

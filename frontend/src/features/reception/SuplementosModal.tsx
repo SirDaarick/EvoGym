@@ -19,7 +19,7 @@ export function SuplementosModal(props: SuplementosModalProps) {
     <div className="staff-modal-card suplementos-modal-card">
       <div className="guantes-modal-header">
         <div className="guantes-modal-title-group"><h2 id={liveTitleId} tabIndex={-1} data-initial-focus={disabled || undefined}>Suplementos</h2><p className="muted">Venta de suplementos por porción (scoop)</p></div>
-        <button type="button" data-initial-focus={!disabled || undefined} className="guantes-close-btn" aria-label="Cerrar modal de suplementos" disabled={disabled} onClick={props.onClose}>✕</button>
+        <button type="button" data-initial-focus={!disabled || undefined} className="guantes-close-btn" aria-label="Cerrar ventana de suplementos" disabled={disabled} onClick={props.onClose}>✕</button>
       </div>
       <div className="guantes-modal-body"><div className="suplementos-grid-container" role="group" aria-label="Catálogo de suplementos">
         {supplements.length ? supplements.map(item => {

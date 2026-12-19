@@ -66,7 +66,7 @@ describe('ApiReceptionHome data flow', () => {
       return undefined;
     });
     renderWithQuery(<ApiReceptionHome request={request} actorId="actor" />);
-    expect(await screen.findByRole('button', { name: 'Resolver compra pendiente' })).toBeVisible();
+    expect(await screen.findByRole('button', { name: 'Revisar última compra' })).toBeVisible();
     expect(await screen.findByText(/Socio: Ana Pérez/)).toBeVisible();
     expect(JSON.parse(sessionStorage.getItem('evogym:product-sale:actor') ?? 'null')).toBeNull();
     expect(count(request, path => path.endsWith('/product-sales'))).toBe(0);

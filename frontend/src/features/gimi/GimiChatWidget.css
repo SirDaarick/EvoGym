@@ -16,7 +16,9 @@
   color: var(--color-primary-text, #080808);
   border: none;
   border-radius: 9999px;
-  padding: 10px 18px 10px 14px;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
   font-weight: 700;
   font-size: 0.9375rem;
   box-shadow: 0 8px 24px rgba(252, 108, 6, 0.35), 0 2px 6px rgba(0, 0, 0, 0.1);
@@ -37,6 +39,11 @@
 }
 
 .gimi-launcher-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
   letter-spacing: 0.02em;
 }
 
@@ -420,7 +427,12 @@
 .gimi-speech-error { margin: 0; padding: 8px 16px; color: var(--color-ink); background: var(--color-soft); font-size: 14px; flex: none; }
 /* Icon-only launcher on phones so it does not cover page content; the button keeps its aria-label. */
 @media (max-width: 720px) {
-  .gimi-launcher-label { display: none; }
+  .gimi-launcher-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%); display: none; }
   .gimi-launcher-btn { padding: 12px; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -428,3 +440,15 @@
     animation: none !important; transition: none !important; scroll-behavior: auto !important;
   }
 }
+
+.gimi-subtitle { font-size: 0.8125rem; color: var(--color-ink-muted); }
+.gimi-msg-item { padding-left: 12px; text-indent: -12px; }
+.gimi-chat-pane .gimi-message-wrap { max-width: min(86%, 640px); }
+.gimi-draft { margin-top: 10px; }
+.gimi-draft dl { display: grid; gap: 6px; margin: 0; padding: 10px 12px; border-radius: 12px; background: var(--color-surface); }
+.gimi-draft dl > div { display: flex; justify-content: space-between; gap: 16px; }
+.gimi-draft dt { flex: none; color: var(--color-ink-muted); }
+.gimi-draft dd { margin: 0; text-align: right; font-weight: 600; overflow-wrap: anywhere; }
+.gimi-draft-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+.gimi-draft-state { margin: 8px 0 0; text-align: right; font-weight: 600; color: var(--color-ink-muted); }
+.gimi-draft-state[data-state='saved'] { color: var(--color-success); }

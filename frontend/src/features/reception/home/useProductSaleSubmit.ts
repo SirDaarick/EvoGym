@@ -55,7 +55,7 @@ export function useProductSaleSubmit(p: Params) {
 
   async function submit(breakdown?: CheckoutPaymentBreakdown) {
     if (!intentLoaded || submitting.current || intent || !registerId || !cart.items.length) return;
-    if (!Number.isSafeInteger(cart.total)) { setError(true); setMessage('El total excede el límite seguro de esta pantalla.'); return; }
+    if (!Number.isSafeInteger(cart.total)) { setError(true); setMessage('El total es demasiado alto.'); return; }
     if (breakdown && breakdown.mode !== 'single') {
       setError(true);
       setMessage('La venta de productos no admite pago mixto; usa un solo método de cobro.');
@@ -105,7 +105,7 @@ export function useProductSaleSubmit(p: Params) {
     try {
       saleIntent.persistIntent(submitted);
     } catch {
-      setError(true); setMessage('No se puede guardar el intento de cobro para recuperarlo.'); return;
+      setError(true); setMessage('No se pudo preparar el cobro. Intenta de nuevo.'); return;
     }
     submitting.current = true;
     setPending(true); setError(false);

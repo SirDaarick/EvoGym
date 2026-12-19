@@ -50,8 +50,8 @@ describe('InventoryAnalytics owner screen', () => {
     render(<MemoryRouter><InventoryAnalytics apiRequest={request} /></MemoryRouter>);
     expect((await screen.findAllByText(expected))[0]).toBeVisible();
     expect(screen.getByText('2 unidades vendidas')).toBeVisible();
-    if (incomplete) expect(screen.getByText(/Importes históricos incompletos/)).toBeVisible();
-    else expect(screen.queryByText(/Importes históricos incompletos/)).not.toBeInTheDocument();
+    if (incomplete) expect(screen.getByText(/Algunas ventas antiguas no tienen importe/)).toBeVisible();
+    else expect(screen.queryByText(/Algunas ventas antiguas no tienen importe/)).not.toBeInTheDocument();
   });
 
 
@@ -150,9 +150,9 @@ describe('InventoryAnalytics owner screen', () => {
     render(<MemoryRouter initialEntries={['/owner/inventory']}><Inventory role="OWNER" apiRequest={seedRequest()} /></MemoryRouter>);
 
     expect(
-      await screen.findByRole('heading', { name: 'Gestión y Análisis de Inventario' })
+      await screen.findByRole('heading', { name: 'Inventario' })
     ).toBeInTheDocument();
-    expect(screen.getByText('PROPIETARIO · INVENTARIO Y CATÁLOGO')).toBeInTheDocument();
+    expect(screen.getByText('INVENTARIO')).toBeInTheDocument();
   });
 
   it('renders live KPI totals and table rows from apiRequest and wires modals', async () => {

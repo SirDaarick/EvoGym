@@ -1,5 +1,7 @@
 import { type FinanceDateRange, type FinanceProjection, isValidFinanceRange } from '@/domain/finance';
-import { Button, Field, Notice, PageHeader, Panel } from '../../../shared/ui';
+import { validPeriod } from '@/domain/reporting';
+import { Button, Notice, PageHeader } from '../../../shared/ui';
+import { PeriodFields } from '../PeriodFields';
 import type { FinanceTab } from './types';
 
 const labels: Record<FinanceTab, string> = {
@@ -12,7 +14,7 @@ const labels: Record<FinanceTab, string> = {
 interface FinanceToolbarProps {
   range: FinanceDateRange;
   projection: FinanceProjection;
-  onRangeChange: (key: keyof FinanceDateRange, value: string) => void;
+  onRangeChange: (range: FinanceDateRange) => void;
   active: FinanceTab;
   printDetail: string;
 }
@@ -25,53 +27,24 @@ export function FinanceToolbar({ range, projection, onRangeChange, active, print
 
   return <>
     <PageHeader
-      eyebrow="OPERACIÓN"
-      title="Finanzas"
-      description="Movimientos registrados para el periodo seleccionado."
+      eyebrow="FINANZAS"
+      title="Dinero del negocio"
+      description="Cuánto entra, cuánto sale y qué falta por cobrar."
       action={
         <Button variant="secondary" onClick={() => window.print()}>
-          Exportar / imprimir
+          Imprimir o guardar PDF
         </Button>
       }
     />
-    <Panel className="finance-period">
-      <div className="finance-period-heading">
-        <div>
-          <h2>Periodo del informe</h2>
-          <p className="muted">Fechas locales de Ciudad de México · máximo 366 días.</p>
-        </div>
-        {!rangeValid && <span className="finance-period-status">Corrige el rango</span>}
-      </div>
-      <div className="finance-date-fields">
-        <Field
-          id="finance-from"
-          label="Desde"
-          type="date"
-          value={range.from}
-          aria-invalid={!rangeValid}
-          onChange={event => onRangeChange('from', event.target.value)}
-        />
-        <Field
-          id="finance-to"
-          label="Hasta"
-          type="date"
-          value={range.to}
-          aria-invalid={!rangeValid}
-          onChange={event => onRangeChange('to', event.target.value)}
-        />
-      </div>
-      {!rangeValid && (
-        <div role="status">
-          <Notice tone="error">Revisa las fechas y la duración del rango.</Notice>
-        </div>
-      )}
-    </Panel>
+    <PeriodFields period={range} onChange={onRangeChange}>
+      {validPeriod(range) && !rangeValid && <div role="alert"><Notice tone="error">Elige como máximo un año.</Notice></div>}
+    </PeriodFields>
     <div className="finance-print-meta" aria-hidden="true">
       <span>
-        Vista impresa: {labels[active]} · {range.from} a {range.to} · MXN · America/Mexico_City
+        Vista impresa: {labels[active]} · {range.from} a {range.to} · MXN
       </span>
       <span>
-        {printDetail} · {projection.rows.length} filas válidas · {generatedAt}
+        {printDetail} · {projection.rows.length} movimientos · {generatedAt}
       </span>
     </div>
   </>;

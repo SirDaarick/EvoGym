@@ -112,7 +112,7 @@ export function LiveReceptionInventory({ apiRequest }: { apiRequest: Authenticat
   return (
     <>
       <InventoryHeading
-        eyebrow="INVENTARIO · RECEPCIÓN"
+        eyebrow="INVENTARIO"
         description="Selecciona productos y ajusta las cantidades para registrar recepciones, mermas o compras."
         search={inv.search}
         onSearchChange={inv.setSearch}

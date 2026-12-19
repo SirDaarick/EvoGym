@@ -35,7 +35,7 @@
 .ui-dialog__panel {
   background: var(--color-surface);
   color: var(--color-ink);
-  border: 1px solid var(--color-boundary);
+  border: 1px solid var(--color-divider);
   border-radius: 24px;
   padding: 32px 28px;
   width: 100%;

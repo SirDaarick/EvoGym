@@ -147,7 +147,7 @@ describe('CurrentPurchaseCard reception product checkout cash', () => {
     payCash('20');
 
     expect(document.querySelector('.notice-warning')).toBeNull();
-    expect(screen.getByText(/se abrirá el modal para marcar el faltante/)).toBeInTheDocument();
+    expect(screen.getByText(/te pediremos confirmar el faltante/)).toBeInTheDocument();
   });
 
   it('keeps a shortfall without member as an actionable error', () => {

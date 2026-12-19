@@ -33,8 +33,8 @@ export function AdminRecoveryPage({ client, token, onCancel, embedded = false }:
       if (active.current) setMessage('If the account is eligible, recovery instructions have been sent to its verified email address.');
     } catch (reason) {
       if (active.current) setError(reason instanceof AdminAuthHttpError && reason.status === 429
-        ? 'Too many attempts. Try again later.'
-        : 'Recovery could not be completed. Try again later.');
+        ? 'Demasiados intentos. Espera unos minutos.'
+        : 'No se pudo completar. Intenta más tarde.');
     } finally {
       inFlight.current = false;
       if (active.current) setSubmitting(false);
@@ -44,7 +44,7 @@ export function AdminRecoveryPage({ client, token, onCancel, embedded = false }:
   async function complete() {
     if (inFlight.current || message) return;
     if (password !== confirmation) {
-      setError('Passwords do not match.');
+      setError('Las contraseñas no coinciden.');
       return;
     }
     if (!token) return;
@@ -63,8 +63,8 @@ export function AdminRecoveryPage({ client, token, onCancel, embedded = false }:
     } catch (reason) {
       if (active.current && tokenRef.current === submittedToken) {
         setError(reason instanceof AdminAuthHttpError && reason.status === 429
-          ? 'Too many attempts. Try again later.'
-          : 'This recovery link is invalid, expired, or could not be processed. Request a new link if needed.');
+          ? 'Demasiados intentos. Espera unos minutos.'
+          : 'Este enlace ya no sirve. Pide uno nuevo.');
       }
     } finally {
       inFlight.current = false;
@@ -74,22 +74,22 @@ export function AdminRecoveryPage({ client, token, onCancel, embedded = false }:
 
   const Container = embedded ? 'section' : 'main';
   return <Container aria-labelledby="admin-recovery-title" style={{ maxWidth: 480, margin: '3rem auto', padding: '1.5rem' }}>
-    <h1 id="admin-recovery-title">Recover Admin access</h1>
+    <h1 id="admin-recovery-title">Recuperar acceso</h1>
     {message && <p role="status">{message}</p>}
     {token ? <>
-      <p>Choose a new password. Completing recovery signs out all Admin sessions.</p>
-      <label>New password<input type="password" autoComplete="new-password" value={password} onChange={event => setPassword(event.target.value)} disabled={submitting} /></label>
-      <label>Confirm new password<input type="password" autoComplete="new-password" value={confirmation} onChange={event => setConfirmation(event.target.value)} disabled={submitting} /></label>
+      <p>Elige una contraseña nueva. Se cerrarán tus otras sesiones.</p>
+      <label>Contraseña nueva<input type="password" autoComplete="new-password" value={password} onChange={event => setPassword(event.target.value)} disabled={submitting} /></label>
+      <label>Repite la contraseña nueva<input type="password" autoComplete="new-password" value={confirmation} onChange={event => setConfirmation(event.target.value)} disabled={submitting} /></label>
       {!message && <button type="button" onClick={() => void complete()} disabled={submitting || !password || !confirmation}>
-        {submitting ? 'Changing password…' : 'Change password'}
+        {submitting ? 'Guardando…' : 'Guardar contraseña'}
       </button>}
     </> : <>
-      <p>Enter your Admin email or username. If the account is eligible, recovery instructions will be sent to its verified email address.</p>
-      <label>Admin email or username<input autoComplete="username" value={loginIdentifier} onChange={event => setLoginIdentifier(event.target.value)} disabled={submitting} /></label>
+      <p>Escribe tu correo o usuario. Si la cuenta existe, te enviaremos un correo con los pasos.</p>
+      <label>Correo o usuario<input autoComplete="username" value={loginIdentifier} onChange={event => setLoginIdentifier(event.target.value)} disabled={submitting} /></label>
       {!message && <button type="button" onClick={() => void start()} disabled={submitting || !loginIdentifier.trim()}>
-        {submitting ? 'Sending…' : 'Send recovery instructions'}
+        {submitting ? 'Enviando…' : 'Enviar correo'}
       </button>}
-      {onCancel && <button type="button" onClick={onCancel}>Back to sign in</button>}
+      {onCancel && <button type="button" onClick={onCancel}>Volver</button>}
     </>}
     {error && <p role="alert">{error}</p>}
   </Container>;

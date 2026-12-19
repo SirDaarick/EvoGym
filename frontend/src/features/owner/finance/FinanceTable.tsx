@@ -92,7 +92,7 @@ export function FinanceTable<TData>({
     <div className="finance-pagination">
       <span aria-live="polite">
         Página {table.getState().pagination.pageIndex + 1} de {Math.max(1, table.getPageCount())}
-        {' · '}{rows.length} resultados filtrados
+        {' · '}{rows.length} resultados
       </span>
       <div>
         <Button

@@ -141,7 +141,7 @@ export function PlanEditor({ plan, onClose, onSave }: PlanEditorProps) {
   const periodLabel = describePeriod(periodValue, periodUnit);
   const suggestedName = `${kind === 'visit' ? 'Visita · ' : ''}${serviceLabel} ${periodLabel}`;
   const name = nameEdited ? nameDraft : plan?.name ?? suggestedName;
-  const description = descriptionEdited ? descriptionDraft : plan?.applicability ?? `${serviceLabel} · ${periodLabel}. Fechas efectivas pendientes.`;
+  const description = descriptionEdited ? descriptionDraft : plan?.applicability ?? `${serviceLabel} · ${periodLabel}. Las fechas se definen al cobrar.`;
   const id = (field: string) => `${prefix}-${field}`;
   const errorProps = (field: string) => ({ 'aria-invalid': Boolean(errors[field]), 'aria-describedby': errors[field] ? id(`${field}-error`) : undefined });
   const clearError = (...fields: string[]) => setErrors(previous => fields.some(field => field in previous) ? Object.fromEntries(Object.entries(previous).filter(([key]) => !fields.includes(key))) : previous);
@@ -239,7 +239,7 @@ export function PlanEditor({ plan, onClose, onSave }: PlanEditorProps) {
     if (target === 1 && !services.length && !pendingService) next.services = 'Selecciona al menos un servicio o marca la actividad pendiente.';
     if (target === 2 && (!/^\d+$/.test(periodValue) || !Number.isSafeInteger(Number(periodValue)) || Number(periodValue) < 1)) next.period = 'Indica una cantidad entera mayor a cero.';
     if (target === 3) {
-      if (referenceAmountMinor === null || referenceAmountMinor <= 0) next.reference = 'Ingresa una referencia mayor a cero, con hasta dos decimales y punto decimal.';
+      if (referenceAmountMinor === null || referenceAmountMinor <= 0) next.reference = 'Escribe un precio completo mayor a cero.';
       if (!parsePercentage(percentage) || pricing.calculationInvalid) next.percentage = 'Ingresa un porcentaje mayor a cero que produzca un precio válido. Puede superar 100%.';
       if (amountMinor === null || amountMinor <= 0 || pricing.calculationInvalid) next.price = 'Ingresa un precio mayor a cero, con hasta dos decimales.';
       if (!name.trim()) next.name = 'Escribe el nombre del plan.';
@@ -268,7 +268,7 @@ export function PlanEditor({ plan, onClose, onSave }: PlanEditorProps) {
     if (!validate(step)) return;
     if (step < 3) { navigate(step + 1); return; }
     const unresolved = pendingService || !services.length;
-    const conditionRestriction = eligibility !== 'general' ? 'Elegibilidad pendiente de validar.' : undefined;
+    const conditionRestriction = eligibility !== 'general' ? 'Requisitos por confirmar.' : undefined;
     if (saving) return;
     setSaving(true);
     try {
@@ -310,7 +310,7 @@ export function PlanEditor({ plan, onClose, onSave }: PlanEditorProps) {
           <h2 id={id('title')}>{plan ? 'Editar plan' : 'Nuevo plan'}</h2>
           <p id={id('intro')} className="muted">Elige qué incluye, cuánto dura y su precio.</p>
         </div>
-        <button type="button" className="plan-modal-close-btn" aria-label="Cerrar modal" onClick={onClose}>×</button>
+        <button type="button" className="plan-modal-close-btn" aria-label="Cerrar ventana" onClick={onClose}>×</button>
       </header>
       <div className="plan-editor-progress">
         <Stepper step={step} onStepChange={navigate} linear disableStepIndicators transition="none"
@@ -334,7 +334,7 @@ export function PlanEditor({ plan, onClose, onSave }: PlanEditorProps) {
           <details className="plan-editor-details" open={pendingService || undefined}>
             <summary>¿La actividad todavía no está definida?</summary>
             <label className="plan-editor-check"><input type="checkbox" checked={pendingService} onChange={event => { setPendingService(event.target.checked); clearError('services'); }} />Actividad pendiente de confirmar</label>
-            {pendingService ? <p className="plan-editor-warning">Sin acceso inferido: confirma la actividad antes de ofrecer este plan.</p> : null}
+            {pendingService ? <p className="plan-editor-warning">Confirma la actividad antes de ofrecer este plan.</p> : null}
           </details>
         </section> : step === 2 ? <section className="plan-editor-section" aria-labelledby={id('step-title')}>
           <h3 ref={stepHeading} tabIndex={-1} id={id('step-title')}>¿Cuánto dura?</h3>
@@ -352,18 +352,18 @@ export function PlanEditor({ plan, onClose, onSave }: PlanEditorProps) {
             <summary>Ajustes de vencimiento</summary>
             <div className="field"><label htmlFor={id('expiry')}>Regla de vencimiento</label><select id={id('expiry')} value={expiryRule} onChange={event => setExpiryRule(event.target.value as typeof expiryRule)}><option value="pending">Pendiente de confirmar</option>{periodUnit === 'month' || periodUnit === 'year' ? <option value="calendar">Por calendario</option> : null}</select></div>
           </details>
-          <small className="muted">No calcula fechas ni activa acceso automáticamente. Una semana no se convierte en 7 días.</small>
+          <small className="muted">Las fechas se definen al cobrar el plan.</small>
         </section> : <section className="plan-editor-section" aria-labelledby={id('step-title')}>
           <h3 ref={stepHeading} tabIndex={-1} id={id('step-title')}>Precio y revisión</h3>
           <fieldset className="plan-editor-pricing" aria-describedby={id('pricing-hint')}>
             <legend>Configura el precio</legend>
             <div className="field"><label htmlFor={id('reference')}>Precio de referencia (100%)</label><input id={id('reference')} inputMode="decimal" value={pricing.reference} onChange={event => changeReference(event.target.value)} placeholder="500.00" {...errorProps('reference')} />{error('reference')}</div>
-            <p id={id('pricing-hint')} className="muted plan-editor-help">Define la referencia una vez. Cambiarla recalcula el precio final conservando la proporción. No se obtiene de sumar los servicios.</p>
+            <p id={id('pricing-hint')} className="muted plan-editor-help">Es el precio completo, sin descuento. Si lo cambias, el precio final se ajusta solo.</p>
             <div className="plan-editor-grid">
               <div className="field"><label htmlFor={id('percentage')}>Porcentaje a cobrar</label><div className="plan-editor-percentage"><input id={id('percentage')} inputMode="decimal" value={percentage} onChange={event => changePercentage(event.target.value)} aria-describedby={errors.percentage ? `${id('percentage-hint')} ${id('percentage-error')}` : id('percentage-hint')} aria-invalid={Boolean(errors.percentage)} /><span aria-hidden="true">%</span></div>{error('percentage')}</div>
               <div className="field"><label htmlFor={id('price')}>Precio MXN</label><input id={id('price')} inputMode="decimal" value={pricing.final} onChange={event => changeFinal(event.target.value)} placeholder="400.00" aria-describedby={errors.price ? `${id('final-hint')} ${id('price-error')}` : id('final-hint')} aria-invalid={Boolean(errors.price)} />{error('price')}<small id={id('final-hint')} className="muted">Precio final que se cobrará.</small></div>
             </div>
-            <small id={id('percentage-hint')} className="muted">80% significa cobrar el 80% de la referencia, no descontar 80%. Puedes usar punto o coma decimal en el porcentaje. El importe se redondea a centavos.</small>
+            <small id={id('percentage-hint')} className="muted">Por ejemplo, 80% significa cobrar el 80% del precio completo.</small>
           </fieldset>
           <div className="field"><label htmlFor={id('name')}>Nombre del plan</label><input id={id('name')} value={name} onChange={event => { setNameDraft(event.target.value); setNameEdited(true); clearError('name'); }} {...errorProps('name')} />{error('name')}<small className="muted">Puedes cambiar el nombre sugerido. Se conservará al volver a los pasos anteriores.</small></div>
           <dl className="plan-editor-review" aria-label="Resumen del plan">
@@ -381,7 +381,7 @@ export function PlanEditor({ plan, onClose, onSave }: PlanEditorProps) {
               <div className="field"><label htmlFor={id('description')}>Descripción de aplicabilidad</label><textarea id={id('description')} rows={2} value={description} onChange={event => { setDescriptionDraft(event.target.value); setDescriptionEdited(true); clearError('description'); }} {...errorProps('description')} />{error('description')}</div>
               <div className="field"><label htmlFor={id('eligibility')}>Dirigido a</label><select id={id('eligibility')} value={eligibility} onChange={event => setEligibility(event.target.value as typeof eligibility)}>{Object.entries(eligibilityLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></div>
               <div className="field"><label htmlFor={id('notes')}>Condiciones del plan (opcional)</label><textarea id={id('notes')} rows={2} value={notes} onChange={event => setNotes(event.target.value)} placeholder="Requisitos y límites; no aplica descuentos automáticamente." /></div>
-              <div className="field"><label htmlFor={id('restriction')}>Restricción u observación (opcional)</label><input id={id('restriction')} value={restriction} onChange={event => setRestriction(event.target.value)} /><small className="muted">Una restricción mantiene pendiente su validación para el cobro.</small></div>
+              <div className="field"><label htmlFor={id('restriction')}>Restricción u observación (opcional)</label><input id={id('restriction')} value={restriction} onChange={event => setRestriction(event.target.value)} /><small className="muted">Recepción deberá confirmarla antes de cobrar.</small></div>
             </div>
           </details>
           <aside className="plan-editor-history"><strong>Lo ya contratado no cambia</strong><p>Los cambios aplican a nuevas compras. Las anteriores conservan nombre, precio y condiciones registrados. Una renovación es una compra nueva; no garantiza la tarifa anterior.</p></aside>

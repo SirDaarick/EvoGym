@@ -71,12 +71,12 @@ export function LiveHistory({ apiRequest }: { apiRequest: AuthenticatedRequest }
   return (
     <>
       <PageHeader
-        eyebrow="PROPIETARIO · TRAZABILIDAD"
+        eyebrow="HISTORIAL"
         title="Historial de movimientos"
-        description="Pagos, ventas, cantidades, conteos y turnos. Consulta de solo lectura."
+        description="Todo lo que se cobró, vendió, contó o cambió en el gimnasio."
       />
       <Panel>
-        {period && <PeriodFields period={period} onChange={setPeriod} source="registros del servidor" timezone={timezone} />}
+        {period && <PeriodFields period={period} onChange={setPeriod} timezone={timezone} />}
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="field">
             <label htmlFor="history-category">Categoría</label>
@@ -88,20 +88,20 @@ export function LiveHistory({ apiRequest }: { apiRequest: AuthenticatedRequest }
           <div className="field">
             <label htmlFor="history-method">Método</label>
             <select id="history-method" value={method} onChange={event => setMethod(event.target.value as PaymentMethod | 'all')}>
-              <option value="all">Todos / no aplica</option>
+              <option value="all">Todos</option>
               {Object.entries(paymentMethods).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
           </div>
         </div>
         <p className="muted">
-          Filtrar por método muestra solo operaciones de pago. Reposición, merma, conteo y turnos no tienen método ni importe de venta.
+          Al elegir un método de pago solo verás cobros.
         </p>
       </Panel>
 
       {valid && !loading && !error && <div className="stat-grid">
         <StatTile label="Movimientos cargados" value={records.length} detail={cursor
-          ? 'Hay más movimientos disponibles; carga la siguiente página para verlos.'
-          : 'Movimientos de la consulta actual.'} />
+          ? 'Hay más. Presiona «Cargar más» para verlos.'
+          : 'Con los filtros elegidos.'} />
       </div>}
       {valid && (
         <Panel className="mt-6">

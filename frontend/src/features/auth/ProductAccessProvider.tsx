@@ -353,7 +353,7 @@ function ProductAccessState({ children, apiOrigin, fetchImpl, queryClient }: { c
         setPrincipal(null); setIdentities([]); setCurrentIdentityId(null); setLoading(false);
       } catch (reason) {
         if (mounted.current && generation.current === current) {
-          setError('No se pudo desvincular el dispositivo: el servidor no lo confirmó. Intenta de nuevo.');
+          setError('No se pudo desvincular el dispositivo. Intenta de nuevo.');
           setLoading(false);
         }
         throw reason;

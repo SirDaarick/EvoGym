@@ -165,7 +165,7 @@ export function StaffAttendanceView({ liveRequest, liveStaff, branchId }: { live
     if (signal.aborted) return;
 
     if (attendance.status === 'rejected') {
-      setLiveError(errorMessage(attendance.reason, 'Error al sincronizar asistencia.'));
+      setLiveError(errorMessage(attendance.reason, 'No se pudo cargar la asistencia.'));
       return;
     }
 
@@ -492,9 +492,9 @@ export function StaffAttendanceView({ liveRequest, liveStaff, branchId }: { live
   return (
     <div className="staff-attendance-page">
       <PageHeader
-        eyebrow="RECEPCIÓN · PERSONAL"
-        title="Pase de Lista del Personal"
-        description="Control de asistencia en tiempo real para entrenadores, mantenimiento y staff."
+        eyebrow="PERSONAL"
+        title="Asistencia del personal"
+        description="Marca la entrada y salida de entrenadores, limpieza y recepción."
       />
 
       {liveError && (
@@ -544,7 +544,7 @@ export function StaffAttendanceView({ liveRequest, liveStaff, branchId }: { live
               de {totalEmployees}
             </small>
           </div>
-          <span className="staff-att-kpi-desc">Personal presente en las instalaciones</span>
+          <span className="staff-att-kpi-desc">Ya marcaron su entrada</span>
         </div>
 
         <div className="staff-att-kpi">
@@ -553,7 +553,7 @@ export function StaffAttendanceView({ liveRequest, liveStaff, branchId }: { live
             <span className="staff-att-dot staff-att-dot-out" aria-hidden="true" />
           </div>
           <div className="staff-att-kpi-value">{outCount}</div>
-          <span className="staff-att-kpi-desc">Personal libre o fuera de jornada</span>
+          <span className="staff-att-kpi-desc">No han marcado entrada</span>
         </div>
 
         <div className="staff-att-kpi">
@@ -567,7 +567,7 @@ export function StaffAttendanceView({ liveRequest, liveStaff, branchId }: { live
             </svg>
           </div>
           <div className="staff-att-kpi-value">{totalEmployees}</div>
-          <span className="staff-att-kpi-desc">Entrenadores, limpieza y staff activo</span>
+          <span className="staff-att-kpi-desc">Entrenadores, limpieza y recepción</span>
         </div>
 
         <div className="staff-att-kpi">
@@ -582,7 +582,7 @@ export function StaffAttendanceView({ liveRequest, liveStaff, branchId }: { live
             {receptionistName}
           </div>
           <span className="staff-att-kpi-desc">
-            Mostrador activo
+            Atiende este turno
           </span>
         </div>
       </div>
@@ -749,7 +749,7 @@ export function StaffAttendanceView({ liveRequest, liveStaff, branchId }: { live
                       <span
                         className="staff-status-badge review-required"
                         data-testid="review-required-badge"
-                        title="Requiere revisión de horario o validación de reloj"
+                        title="Revisa la hora de este registro"
                       >
                         Revisión requerida
                       </span>
@@ -854,14 +854,14 @@ export function StaffAttendanceView({ liveRequest, liveStaff, branchId }: { live
         </div>
       ) : (
         <EmptyState title="Sin colaboradores">
-          No se encontró personal con los filtros o búsqueda especificados.
+          No se encontró a nadie con esos filtros.
         </EmptyState>
       )}
 
       {/* Historial de Asistencia del Día */}
       <div className="staff-audit-panel" role="region" aria-label="Historial de registros de asistencia de hoy">
         <div className="staff-audit-header">
-          <h2>Historial de registros de hoy</h2>
+          <h2>Registros de hoy</h2>
           <span style={{ fontSize: '13px', color: 'var(--color-muted)' }}>
             {todayRecords.length} {todayRecords.length === 1 ? 'registro' : 'registros'}
           </span>
@@ -975,7 +975,7 @@ export function StaffAttendanceView({ liveRequest, liveStaff, branchId }: { live
                               />
                               <span className="muted" style={{ fontSize: '10px', marginTop: '2px', display: 'block' }}>
                                 {correctionField === 'clock_in_at' || correctionField === 'clock_out_at'
-                                  ? 'Formato ISO con offset (ej: 2026-11-10T08:00:00-06:00)'
+                                  ? 'Fecha y hora correctas'
                                   : correctionField === 'status'
                                   ? 'Valores permitidos: present, late'
                                   : 'Texto libre para notas'}
@@ -1021,7 +1021,7 @@ export function StaffAttendanceView({ liveRequest, liveStaff, branchId }: { live
         )}
       </div>
 
-      {/* Modal Confirmar Entrada para personal sin turno programado */}
+      {/* Modal Confirmar entrada para personal sin turno programado */}
       <UnscheduledClockInModal
         isOpen={Boolean(unscheduledStaff)}
         staff={unscheduledStaff}

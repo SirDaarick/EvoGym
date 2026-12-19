@@ -11,8 +11,8 @@ export interface NavigationItem {
 export const navigation: NavigationItem[] = [
   { slug: 'home', label: 'Inicio', title: 'Inicio de recepción', roles: ['RECEPTION'] },
   { slug: 'overview', label: 'Resumen', title: 'Resumen del negocio', roles: ['OWNER'] },
-  { slug: 'alerts', label: 'Alertas', title: 'Centro de alertas operativas', roles: ['OWNER'] },
-  { slug: 'attendance', label: 'Afluencia', title: 'Afluencia del gimnasio', roles: ['OWNER'] },
+  { slug: 'alerts', label: 'Alertas', title: 'Alertas', roles: ['OWNER'] },
+  { slug: 'attendance', label: 'Visitas', title: 'Visitas del gimnasio', roles: ['OWNER'] },
   { slug: 'expenses', label: 'Finanzas', title: 'Finanzas del negocio', roles: ['OWNER'] },
   { slug: 'members', label: 'Socios', title: 'Socios y membresías', roles: ['OWNER', 'RECEPTION'] },
   { slug: 'shifts', label: 'Turno', title: 'Turno de trabajo', roles: ['OWNER', 'RECEPTION'] },
@@ -29,7 +29,8 @@ export const navigation: NavigationItem[] = [
   },
   { slug: 'history', label: 'Historial', title: 'Historial de movimientos', roles: ['OWNER'] },
   { slug: 'plans', label: 'Planes', title: 'Catálogo de planes', roles: ['OWNER'] },
-  { slug: 'gimi', label: 'Gimi AI', title: 'Monitor y Conocimiento de Gimi', roles: ['OWNER'] },
+  { slug: 'documents', label: 'Documentos', title: 'Documentos', roles: ['OWNER', 'RECEPTION'] },
+  { slug: 'gimi', label: 'Gimi', title: 'Asistente Gimi', roles: ['OWNER'] },
 ];
 export function rolePath(role: Role, slug: string) { return `/${role.toLowerCase()}/${slug}`; }
 export function homePath(role: Role) { return rolePath(role, role === 'OWNER' ? 'overview' : 'home'); }

@@ -46,7 +46,7 @@ export function useStaffSchedule(profileId: string, branchId: string, activeSeri
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: queryKeys.staff.all });
   const need = () => {
-    if (!request) throw new Error('La sesión Admin no está disponible. Vuelve a iniciar sesión.');
+    if (!request) throw new Error('Tu sesión terminó. Vuelve a iniciar sesión.');
     return request;
   };
 

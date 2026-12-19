@@ -833,7 +833,7 @@ describe('member workflow', () => {
 
       // Result screen
       expect(await screen.findByText('Pago confirmado.')).toBeVisible();
-      expect(screen.getByText('Membresía activada por el backend: 2026-11-01 a 2026-11-30.')).toBeVisible();
+      expect(screen.getByText('Membresía activa del 2026-11-01 a 2026-11-30.')).toBeVisible();
 
       // Close modal
       await userEvent.click(screen.getByRole('button', { name: 'Cerrar' }));
@@ -1545,7 +1545,7 @@ describe('member workflow', () => {
         prodClient,
       ));
 
-      expect(await screen.findByText('No tienes autorización para consultar estos datos.')).toBeInTheDocument();
+      expect(await screen.findByText('No tienes permiso para consultar estos datos.')).toBeInTheDocument();
       expect(request).toHaveBeenCalledTimes(1);
     });
 
@@ -1684,12 +1684,12 @@ describe('member workflow', () => {
       render(withQuery(<MemoryRouter initialEntries={['/reception/members']}><ApiMembers role="RECEPTION" request={request} /></MemoryRouter>));
       expect(await screen.findByText('Ada Lovelace')).toBeInTheDocument();
 
-      await userEvent.click(screen.getByRole('button', { name: 'Ordenar por Numero' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Ordenar por Número' }));
       await waitFor(() => expect(request).toHaveBeenCalledWith(
         '/api/v1/members?page=1&limit=50&sort_by=phone&sort_dir=asc',
         expect.any(Object),
       ));
-      await userEvent.click(screen.getByRole('button', { name: 'Ordenar por Numero' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Ordenar por Número' }));
       await waitFor(() => expect(request).toHaveBeenCalledWith(
         '/api/v1/members?page=1&limit=50&sort_by=phone&sort_dir=desc',
         expect.any(Object),
@@ -1701,12 +1701,12 @@ describe('member workflow', () => {
         expect.any(Object),
       ));
 
-      await userEvent.click(screen.getByRole('button', { name: 'Ordenar por Fecha vencimiento' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Ordenar por Vence' }));
       await waitFor(() => expect(request).toHaveBeenCalledWith(
         '/api/v1/members?page=1&limit=50&sort_by=membership_ends_on&sort_dir=asc',
         expect.any(Object),
       ));
-      await userEvent.click(screen.getByRole('button', { name: 'Ordenar por Fecha vencimiento' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Ordenar por Vence' }));
       await waitFor(() => expect(request).toHaveBeenCalledWith(
         '/api/v1/members?page=1&limit=50&sort_by=membership_ends_on&sort_dir=desc',
         expect.any(Object),
@@ -1806,7 +1806,7 @@ describe('member workflow', () => {
 
       try {
         const { unmount } = render(withQuery(<MemoryRouter initialEntries={['/reception/members']}><ApiMembers role="RECEPTION" request={request} /></MemoryRouter>));
-        expect(await screen.findByText('No se pudieron cargar los socios desde la API.')).toBeInTheDocument();
+        expect(await screen.findByText('No se pudieron cargar los socios.')).toBeInTheDocument();
         unmount();
 
         onLineSpy.mockReturnValue(true);

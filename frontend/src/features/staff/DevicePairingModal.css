@@ -19,7 +19,7 @@
 
 .device-pairing-card {
   background: var(--color-surface, #FFFFFF);
-  border: 1px solid var(--color-boundary, #E5E7EB);
+  border: 1px solid var(--color-divider);
   border-radius: 24px;
   padding: 24px 28px;
   max-width: 480px;
@@ -50,7 +50,7 @@
   justify-content: space-between;
   align-items: flex-start;
   gap: 12px;
-  border-bottom: 1px solid var(--color-boundary, #E5E7EB);
+  border-bottom: 1px solid var(--color-divider);
   padding-bottom: 14px;
 }
 
@@ -104,7 +104,7 @@
 /* Code box section */
 .device-pairing-code-section {
   background: var(--color-surface-soft, rgba(0, 0, 0, 0.02));
-  border: 1px dashed var(--color-boundary, #D1D5DB);
+  border: 1px dashed var(--color-divider);
   border-radius: 16px;
   padding: 18px 20px;
   display: flex;
@@ -216,7 +216,7 @@
   justify-content: space-between;
   align-items: center;
   padding: 10px 14px;
-  border: 1px solid var(--color-boundary, #E5E7EB);
+  border: 1px solid var(--color-divider);
   border-radius: 12px;
   background: var(--color-surface, #FFFFFF);
 }
@@ -267,6 +267,6 @@
 .device-pairing-footer {
   display: flex;
   justify-content: flex-end;
-  border-top: 1px solid var(--color-boundary, #E5E7EB);
+  border-top: 1px solid var(--color-divider);
   padding-top: 14px;
 }

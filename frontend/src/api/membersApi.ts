@@ -84,7 +84,7 @@ export class MemberNumberConflictError extends Error {
   readonly kind = 'conflict';
 
   constructor(readonly status: 409, readonly memberNumber: string) {
-    super('Este número de socio ya pertenece a otra identidad.');
+    super('Ese número de socio ya lo tiene otra persona.');
     this.name = 'MemberNumberConflictError';
   }
 }
@@ -92,7 +92,7 @@ export class MemberNumberConflictError extends Error {
 export class MemberApiNetworkError extends Error {
   readonly kind = 'network';
 
-  constructor(message = 'No se pudo conectar con el servidor. Intenta nuevamente.') {
+  constructor(message = 'No hay conexión. Revisa tu internet e intenta de nuevo.') {
     super(message);
     this.name = 'MemberApiNetworkError';
   }
@@ -108,12 +108,12 @@ function extractErrorMessage(payload: unknown, status: number): string {
     }
     if (typeof obj.message === 'string') return obj.message;
   }
-  if (status === 401) return 'La sesión expiró o fue revocada.';
-  if (status === 403) return 'No tienes autorización para realizar esta acción.';
-  if (status === 404) return 'El recurso solicitado no fue encontrado.';
-  if (status === 409) return 'Conflicto al procesar los datos del socio.';
-  if (status === 422) return 'Revisa los datos enviados e intenta nuevamente.';
-  return status >= 500 ? 'El servidor no pudo completar la operación.' : `La solicitud falló (${status}).`;
+  if (status === 401) return 'Tu sesión terminó.';
+  if (status === 403) return 'No tienes permiso para realizar esta acción.';
+  if (status === 404) return 'No encontramos esa información.';
+  if (status === 409) return 'Alguien cambió los datos del socio. Actualiza la página.';
+  if (status === 422) return 'Revisa los datos e intenta de nuevo.';
+  return status >= 500 ? 'No pudimos completar la operación. Intenta de nuevo en un momento.' : `La solicitud falló (${status}).`;
 }
 
 const defaultRequest: AuthenticatedRequest = (path, init) => fetch(path, init);
@@ -163,7 +163,7 @@ export async function createMember(
       items = data.items;
       if (!Array.isArray(items)) throw new Error('Member search did not return an items list.');
     } catch {
-      throw new MemberApiNetworkError('No se pudo verificar el resultado del registro. Reintentá con el mismo número y los mismos datos.');
+      throw new MemberApiNetworkError('No se pudo verificar el resultado del registro. Intenta de nuevo con el mismo número y los mismos datos.');
     }
 
     const sameNumber = items.filter(
@@ -174,7 +174,7 @@ export async function createMember(
     );
     if (match) return match as unknown as MemberDetailDTO;
     if (sameNumber.length > 0) throw new MemberNumberConflictError(409, payload.member_number);
-    throw new MemberApiNetworkError('La búsqueda no confirmó si el número de socio ya fue registrado. Reintentá con el mismo número y los mismos datos.');
+    throw new MemberApiNetworkError('La búsqueda no confirmó si el número de socio ya fue registrado. Intenta de nuevo con el mismo número y los mismos datos.');
   }
 
   if (!response.ok) {

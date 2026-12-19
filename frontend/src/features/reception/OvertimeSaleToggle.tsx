@@ -74,18 +74,18 @@ export function OvertimeSaleToggle({
       className={`overtime-sale-automatic-banner ${className}`.trim()}
       data-testid="overtime-sale-banner"
       role="status"
-      aria-label="Venta en Corte de Caja y Overtime"
+      aria-label="Venta entre turnos"
     >
       <div className="overtime-automatic-header">
         <span className="overtime-badge">
-          ⚡ Venta en Corte de Caja / Overtime
+          Venta entre turnos
         </span>
         <span className="overtime-auto-tag">
           🔒 Asignación obligatoria
         </span>
       </div>
       <p className="overtime-explanation-text">
-        Esta venta se realiza durante el <strong>corte de caja o cambio de turno</strong>. Se asigna automáticamente como <strong>Overtime</strong> para no alterar el corte en curso y deslindar de responsabilidad al siguiente turno por el movimiento de inventario.
+        Estás vendiendo durante el <strong>corte de caja o cambio de turno</strong>. La venta se guarda aparte: no cambia el corte en curso ni se le carga al siguiente turno.
       </p>
     </div>
   );

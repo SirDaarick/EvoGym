@@ -433,7 +433,7 @@ describe('AlertCenter live alerts integration', () => {
     expect(await screen.findByText(/Rodrigo Mendez/)).toBeVisible();
     expect((await screen.findAllByText(/Mudanza de ciudad antes de tiempo/))[0]).toBeVisible();
     expect(screen.getByText('10/11/2026 – 12/11/2026')).toBeVisible();
-    expect(screen.getByText(/las cancelaciones de casilleros.*no se limitan a estas fechas/)).toBeVisible();
+    expect(screen.getByText(/casilleros cancelados.*aunque sean de otras fechas/)).toBeVisible();
     const urls = request.mock.calls.map(([path]) => new URL(path, 'http://test'));
     const rentals = urls.find(url => url.pathname.endsWith('/rentals/alerts'));
     expect(rentals?.searchParams.get('branch_id')).toBe('branch-1');
@@ -458,7 +458,7 @@ describe('AlertCenter live alerts integration', () => {
       json: async () => path.includes('/rentals/alerts?') ? { items: [], total: 0 } : [],
     }));
     render(<MemoryRouter><AlertCenter apiRequest={request} branchId="branch-1" /></MemoryRouter>);
-    expect(await screen.findByText('No se pudieron cargar las incidencias de sincronización.')).toBeInTheDocument();
+    expect(await screen.findByText('No se pudieron cargar los registros hechos sin internet.')).toBeInTheDocument();
   });
 
   it('shows purchase cost increases to the administrator', async () => {
@@ -621,7 +621,7 @@ describe('AlertCenter live alerts integration', () => {
     expect(screen.getByText(/Botella rota en almacén/)).toBeVisible();
     expect(screen.getByText(/Recepción Norte/)).toBeVisible();
     expect(screen.getByText(/Costo:\s*\$20\.00/)).toBeVisible();
-    expect(screen.getByText(/Valor ref\.:\s*\$150\.00/)).toBeVisible();
+    expect(screen.getByText(/Valor:\s*\$150\.00/)).toBeVisible();
 
     const kpiLink = screen.getByRole('button', { name: 'Ver mermas →' });
     await userEvent.click(kpiLink);
@@ -701,12 +701,12 @@ describe('AlertCenter live alerts integration', () => {
       </MemoryRouter>
     );
 
-    const unifiedRegion = await screen.findByRole('region', { name: 'Centro de alertas operativas' });
+    const unifiedRegion = await screen.findByRole('region', { name: 'Alertas' });
     expect(within(unifiedRegion).getByText('Proteina Whey')).toBeVisible();
     expect(within(unifiedRegion).getByText(/Envase fracturado/)).toBeVisible();
     expect(within(unifiedRegion).getByText('Ana Recepción')).toBeVisible();
 
-    const filterGroup = screen.getByRole('group', { name: 'Filtrar incidencias por categoría' });
+    const filterGroup = screen.getByRole('group', { name: 'Filtrar alertas por tipo' });
     expect(within(filterGroup).queryByRole('button', { name: /^Merma de inventario/ })).not.toBeInTheDocument();
     expect(within(filterGroup).getByRole('button', { name: /Todos\s*3/ })).toBeVisible();
 
@@ -729,7 +729,7 @@ describe('AlertCenter live alerts integration', () => {
     expect(await screen.findByText('Sin alertas de ventas')).toBeVisible();
 
     await user.click(within(filterGroup).getByRole('button', { name: /Todos\s*3/ }));
-    const restoredRegion = await screen.findByRole('region', { name: 'Centro de alertas operativas' });
+    const restoredRegion = await screen.findByRole('region', { name: 'Alertas' });
     expect(within(restoredRegion).getByText('Proteina Whey')).toBeVisible();
 
     await user.click(within(restoredRegion).getByRole('button', { name: /Impacto/ }));
@@ -837,11 +837,11 @@ describe('AlertCenter live alerts integration', () => {
       </MemoryRouter>
     );
 
-    const filterGroup = await screen.findByRole('group', { name: 'Filtrar incidencias por categoría' });
+    const filterGroup = await screen.findByRole('group', { name: 'Filtrar alertas por tipo' });
     expect(within(filterGroup).getByRole('button', { name: /Ventas\s*3/ })).toBeVisible();
     expect(screen.getByText('2 pagos pendientes · 1 devolución.')).toBeVisible();
 
-    const unifiedRegion = await screen.findByRole('region', { name: 'Centro de alertas operativas' });
+    const unifiedRegion = await screen.findByRole('region', { name: 'Alertas' });
     expect(within(unifiedRegion).getByText(/Pago pendiente · Proteina Whey/)).toBeVisible();
     expect(within(unifiedRegion).getByText(/Devolución · Agua Mineral x2/)).toBeVisible();
     expect(within(unifiedRegion).getByText('Saldo: $50.00 MXN')).toBeVisible();
@@ -852,6 +852,6 @@ describe('AlertCenter live alerts integration', () => {
     expect(within(salesRegion).getByText('Cliente de mostrador')).toBeVisible();
     expect(within(salesRegion).getByText(/Total: \$100\.00 · Abonado: \$50\.00/)).toBeVisible();
     expect(within(salesRegion).getByText(/Reembolso: Efectivo · Reingreso a stock · Producto equivocado/)).toBeVisible();
-    expect(within(salesRegion).getByText('Por conciliar: $120.00 MXN')).toBeVisible();
+    expect(within(salesRegion).getByText('Por revisar: $120.00 MXN')).toBeVisible();
   });
 });

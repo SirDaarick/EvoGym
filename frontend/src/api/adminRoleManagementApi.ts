@@ -44,7 +44,7 @@ export interface RoleManagementChoices {
 }
 
 export class RoleManagementApiError extends Error {
-  constructor(message = 'Owner management could not be completed.') {
+  constructor(message = 'No se pudieron guardar los permisos.') {
     super(message);
     this.name = 'RoleManagementApiError';
   }

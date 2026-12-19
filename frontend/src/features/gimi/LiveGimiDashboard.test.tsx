@@ -87,45 +87,7 @@ describe('LiveGimiDashboard', () => {
         return { ok: true, json: async () => mockOverview } as Response;
       }
       if (url.includes('/api/v1/owner/gimi/chat') && init?.method === 'POST') {
-        const body = JSON.parse(String(init.body || '{}'));
-        if (body.confirmed) {
-          return {
-            ok: true,
-            json: async () => ({
-              reply_text: 'Gasto de $350.00 MXN registrado exitosamente en caja.',
-              tool_called: 'staff_record_expense',
-              status: 'executed',
-              confidence: 0.95,
-              needs_confirmation: false,
-              data: { expense_id: 'exp_01', amount: 35000 },
-            }),
-          } as Response;
-        }
-        if (body.message?.includes('gasto')) {
-          return {
-            ok: true,
-            json: async () => ({
-              reply_text: 'He preparado el borrador para registrar el gasto de mantenimiento.',
-              tool_called: 'staff_record_expense',
-              status: 'needs_confirmation',
-              confidence: 0.92,
-              needs_confirmation: true,
-              draft_action: { concept: 'Reparación polea', amount_mxn: 350, category: 'Mantenimiento' },
-              data: {},
-            }),
-          } as Response;
-        }
-        return {
-          ok: true,
-          json: async () => ({
-            reply_text: 'Los ingresos de este mes son $45,200.00 MXN con 38 transacciones.',
-            tool_called: 'owner_financial_overview',
-            status: 'executed',
-            confidence: 0.94,
-            needs_confirmation: false,
-            data: { total_income_mxn: 45200 },
-          }),
-        } as Response;
+        return new Response('{}');
       }
       if (url.includes('/api/v1/owner/gimi/knowledge') && init?.method === 'POST') {
         return { ok: true, json: async () => ({ inserted: 1, re_embedded: 0, unchanged: 0 }) } as Response;
@@ -146,143 +108,71 @@ describe('LiveGimiDashboard', () => {
     }) as unknown as AuthenticatedRequest;
   }
 
-  it('presents live monitor values using the shared stat tiles', async () => {
+  it('shows WhatsApp activity in plain words', async () => {
     render(<LiveGimiDashboard apiRequest={createMockApiRequest()} />);
-    await userEvent.click(screen.getByRole('tab', { name: /Monitor/ }));
-    const conversations = await screen.findByRole('article', { name: 'Total Conversaciones' });
-    expect(within(conversations).getByText('42')).toBeVisible();
-    expect(within(screen.getByRole('article', { name: 'Autonomía' })).getByText('85%')).toBeVisible();
-    expect(within(screen.getByRole('article', { name: 'Documentos RAG' })).getByText('3')).toBeVisible();
-    expect(within(screen.getByRole('article', { name: 'Cola de Notificaciones' })).getByText('5')).toBeVisible();
-  });
-
-  it('renders live chat tab by default, sends message and displays Gimi reply with Jev tool badge', async () => {
-    const apiRequest = createMockApiRequest();
-    render(<LiveGimiDashboard apiRequest={apiRequest} />);
-
-    // Default tab is chat
-    expect(await screen.findByText(/Gimi Operativo & Financiero/)).toBeVisible();
-    expect(screen.getByText(/tu copiloto operativo y financiero en EvoGym/)).toBeVisible();
-
-    const input = screen.getByLabelText('Mensaje para Gimi');
-    const sendBtn = screen.getByRole('button', { name: 'Enviar' });
-
-    await userEvent.type(input, '¿Cómo van los ingresos de hoy?');
-    await userEvent.click(sendBtn);
-
-    expect(await screen.findByText('¿Cómo van los ingresos de hoy?')).toBeVisible();
-    expect(await screen.findByText(/Los ingresos de este mes son \$45,200.00 MXN/)).toBeVisible();
-  });
-
-  it('handles quick suggestion chip click to send prompt immediately', async () => {
-    const apiRequest = createMockApiRequest();
-    render(<LiveGimiDashboard apiRequest={apiRequest} />);
-
-    const chip = await screen.findByRole('button', { name: '¿Cómo van los ingresos y el corte de este mes?' });
-    await userEvent.click(chip);
-
-    expect(await screen.findByText(/Los ingresos de este mes son \$45,200.00 MXN/)).toBeVisible();
-    expect(screen.getAllByText('¿Cómo van los ingresos y el corte de este mes?').length).toBeGreaterThanOrEqual(2);
-  });
-
-  it('handles Draft & Confirm gate for mutating actions', async () => {
-    const apiRequest = createMockApiRequest();
-    render(<LiveGimiDashboard apiRequest={apiRequest} />);
-
-    const input = await screen.findByLabelText('Mensaje para Gimi');
-    const sendBtn = screen.getByRole('button', { name: 'Enviar' });
-
-    await userEvent.type(input, 'Registra un gasto de 350 por reparar polea');
-    await userEvent.click(sendBtn);
-
-    expect(await screen.findByText(/He preparado el borrador para registrar el gasto/)).toBeVisible();
-    expect(screen.getByText(/Autorización Requerida/i)).toBeVisible();
-    expect(screen.getByText('Reparación polea')).toBeVisible();
-
-    const confirmBtn = screen.getByRole('button', { name: /Confirmar y Ejecutar/i });
-    await userEvent.click(confirmBtn);
-
-    expect(await screen.findByText(/Gasto de \$350\.00 MXN registrado exitosamente en caja/)).toBeVisible();
-    expect(screen.getByText(/Operación Ejecutada/i)).toBeVisible();
-  });
-
-  it('switches to Monitor tab and displays live KPIs and WhatsApp inbound messages', async () => {
-    const apiRequest = createMockApiRequest();
-    render(<LiveGimiDashboard apiRequest={apiRequest} />);
-
-    const monitorTab = await screen.findByRole('tab', { name: /Monitor de Operaciones/ });
-    await userEvent.click(monitorTab);
-
-    expect(await screen.findByText('42')).toBeVisible();
-    expect(screen.getByText('85%')).toBeVisible();
-    expect(screen.getByText('36')).toBeVisible();
-    expect(screen.getByText('wam_001')).toBeVisible();
+    await userEvent.click(screen.getByRole('tab', { name: 'WhatsApp' }));
+    const received = await screen.findByRole('article', { name: 'Mensajes recibidos' });
+    expect(within(received).getByText('42')).toBeVisible();
+    expect(within(screen.getByRole('article', { name: 'Respondidos' })).getByText('36')).toBeVisible();
+    expect(screen.getByText('Respondido')).toBeVisible();
+    expect(screen.getByText('Bienvenida')).toBeVisible();
+    expect(document.body.textContent).not.toMatch(/wam_001|member_pending_balance|outbox|RAG|bóveda|embedding/i);
   });
 
   it('moves focus and selection together across the tablist with arrows, Home, and End', async () => {
     render(<LiveGimiDashboard apiRequest={createMockApiRequest()} />);
 
-    const chat = await screen.findByRole('tab', { name: /Chat con Gimi/ });
-    const monitor = screen.getByRole('tab', { name: 'Monitor de Operaciones' });
-    const outbox = screen.getByRole('tab', { name: /Cola de Notificaciones/ });
+    const chat = await screen.findByRole('tab', { name: 'Preguntar' });
+    const info = screen.getByRole('tab', { name: 'Lo que sabe del gimnasio' });
+    const whatsapp = screen.getByRole('tab', { name: 'WhatsApp' });
     chat.focus();
 
     await userEvent.keyboard('{ArrowRight}');
-    expect(monitor).toHaveFocus();
-    expect(monitor).toHaveAttribute('aria-selected', 'true');
-    expect(monitor).toHaveAttribute('tabindex', '0');
+    expect(info).toHaveFocus();
+    expect(info).toHaveAttribute('aria-selected', 'true');
+    expect(info).toHaveAttribute('tabindex', '0');
     expect(chat).toHaveAttribute('tabindex', '-1');
-    const monitorPanel = screen.getByRole('tabpanel', { name: 'Monitor de Operaciones' });
-    expect(monitorPanel).toBeVisible();
-    expect(monitor).toHaveAttribute('aria-controls', monitorPanel.id);
+    const infoPanel = screen.getByRole('tabpanel', { name: 'Lo que sabe del gimnasio' });
+    expect(infoPanel).toBeVisible();
+    expect(info).toHaveAttribute('aria-controls', infoPanel.id);
     expect(chat).not.toHaveAttribute('aria-controls');
 
     await userEvent.keyboard('{End}');
-    expect(outbox).toHaveFocus();
-    expect(outbox).toHaveAttribute('aria-selected', 'true');
+    expect(whatsapp).toHaveFocus();
+    expect(whatsapp).toHaveAttribute('aria-selected', 'true');
     await userEvent.keyboard('{Home}');
     expect(chat).toHaveFocus();
     expect(chat).toHaveAttribute('aria-selected', 'true');
     await userEvent.keyboard('{ArrowLeft}');
-    expect(outbox).toHaveFocus();
-    expect(outbox).toHaveAttribute('aria-selected', 'true');
+    expect(whatsapp).toHaveFocus();
+    expect(whatsapp).toHaveAttribute('aria-selected', 'true');
   });
 
-  it('switches to Vault tab, displays documents, and opens Add Modal', async () => {
+  it('adds and removes what Gimi knows about the gym', async () => {
     const apiRequest = createMockApiRequest();
     render(<LiveGimiDashboard apiRequest={apiRequest} />);
-
-    const vaultTab = await screen.findByRole('tab', { name: /Bóveda RAG/ });
-    await userEvent.click(vaultTab);
-
+    await userEvent.click(screen.getByRole('tab', { name: 'Lo que sabe del gimnasio' }));
     expect(await screen.findByText('Reglamento de Toalla')).toBeVisible();
-    expect(screen.getByText('Uso obligatorio de toalla en el gimnasio.')).toBeVisible();
 
-    const addBtn = screen.getByRole('button', { name: '+ Nuevo Documento' });
-    await userEvent.click(addBtn);
+    await userEvent.click(screen.getByRole('button', { name: 'Agregar información' }));
+    await userEvent.type(screen.getByLabelText('Título'), 'Horario de Día Festivo');
+    await userEvent.type(screen.getByLabelText('Qué debe responder Gimi'), 'Abrimos de 8 a 14.');
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    expect(await screen.findByText(/Gimi ya puede responder/)).toBeVisible();
+    const created = vi.mocked(apiRequest).mock.calls.find(([, init]) => init?.method === 'POST');
+    expect(JSON.parse(String(created?.[1]?.body))).toMatchObject({ ref: 'horario-de-dia-festivo', title: 'Horario de Día Festivo' });
 
-    expect(screen.getByRole('dialog')).toBeVisible();
-    expect(screen.getByLabelText(/Identificador \/ Referencia/)).toBeVisible();
-    expect(screen.getByLabelText(/Título/)).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: 'Eliminar' }));
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Eliminar información' })).getByRole('button', { name: 'Eliminar' }));
+    await waitFor(() => expect(apiRequest).toHaveBeenCalledWith('/api/v1/owner/gimi/knowledge/chunk-1', expect.objectContaining({ method: 'DELETE' })));
   });
 
-  it('switches to Outbox tab and triggers batch delivery', async () => {
+  it('sends the pending messages on request', async () => {
     const apiRequest = createMockApiRequest();
     render(<LiveGimiDashboard apiRequest={apiRequest} />);
-
-    const outboxTab = await screen.findByRole('tab', { name: /Cola de Notificaciones/ });
-    await userEvent.click(outboxTab);
-
+    await userEvent.click(screen.getByRole('tab', { name: 'WhatsApp' }));
     expect(await screen.findByText('+525512345678')).toBeVisible();
-    expect(screen.getByText('Bienvenido!')).toBeVisible();
-
-    const deliverBtn = screen.getByRole('button', { name: 'Despachar Cola Ahora' });
-    await userEvent.click(deliverBtn);
-
-    await waitFor(() => {
-      expect(apiRequest).toHaveBeenCalledWith('/api/v1/owner/gimi/notifications/deliver', expect.objectContaining({
-        method: 'POST',
-      }));
-    });
+    await userEvent.click(screen.getByRole('button', { name: 'Enviar pendientes' }));
+    await waitFor(() => expect(apiRequest).toHaveBeenCalledWith('/api/v1/owner/gimi/notifications/deliver', expect.objectContaining({ method: 'POST' })));
   });
 });

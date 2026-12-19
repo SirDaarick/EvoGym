@@ -184,7 +184,7 @@ describe('AdminSessionProvider', () => {
 
     await act(async () => { await expect(window.testAuthActions!.logout()).rejects.toMatchObject({ status: 503 }); });
     expect(screen.getByTestId('auth-state')).toHaveTextContent('error');
-    expect(screen.getByTestId('auth-state')).toHaveTextContent('server could not complete');
+    expect(screen.getByTestId('auth-state')).toHaveTextContent('No pudimos completar la operación');
     expect(client.getAccessToken()).toBeNull();
     expect(fetchImpl.mock.calls.filter(([url]) => String(url).endsWith('/api/v1/auth/logout'))).toHaveLength(1);
   });

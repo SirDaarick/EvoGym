@@ -8,6 +8,7 @@ import {
 } from '../../api/inventoryApi';
 import { Dialog } from '../../shared/components/ui';
 import { Button, FormField, Notice } from '../../shared/ui';
+import { counted } from '../../shared/formatters/count';
 
 function TrashIcon() {
   return (
@@ -155,7 +156,7 @@ export function MermaModal(props: MermaModalProps) {
       const res = await recordWasteBatch(apiRequest, branchId, payload, pendingKey.current);
       pendingKey.current = null;
       pendingFingerprint.current = null;
-      const successMessage = `Merma registrada: ${totalQuantity} unidad(es) descontada(s) del inventario.`;
+      const successMessage = `Merma registrada: ${counted(totalQuantity, 'unidad', 'unidades')} menos en el inventario.`;
       onSuccess?.({ totalUnits: totalQuantity, items: res.items, message: successMessage });
       onClose();
     } catch (err) {
@@ -312,7 +313,7 @@ export function MermaModal(props: MermaModalProps) {
           </div>
           {!hasCostBasis && draftItems.length > 0 && (
             <p className="muted merma-cost-note">
-              Referencia a precio de venta (algunos productos no tienen costo base capturado).
+              Calculado con el precio de venta porque faltan costos.
             </p>
           )}
 

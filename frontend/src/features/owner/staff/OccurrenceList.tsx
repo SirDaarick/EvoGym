@@ -25,7 +25,7 @@ export function OccurrenceList({ occurrences, busy, onSkip, onOverride }: Props)
 
   return (
     <div style={{ marginTop: '16px', borderTop: '1px solid var(--color-border)', paddingTop: '12px' }}>
-      <h4 style={{ margin: '0 0 8px', fontSize: '13px', color: 'var(--color-muted)' }}>Próximas ocurrencias (7 días)</h4>
+      <h4 style={{ margin: '0 0 8px', fontSize: '13px', color: 'var(--color-muted)' }}>Próximos 7 días</h4>
       <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
         {occurrences.map(occ => {
           const editing = overridingDate === occ.local_date;

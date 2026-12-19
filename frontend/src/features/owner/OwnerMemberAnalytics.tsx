@@ -311,7 +311,7 @@ export function OwnerMemberAnalytics({
               Top productos y suplementos favoritos
             </h3>
             <p className="member-chart-desc">
-              Artículos de mostrador con mayor demanda y rotación entre socios
+              Productos con mayor demanda y rotación entre socios
             </p>
           </div>
 

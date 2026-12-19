@@ -77,7 +77,7 @@ export async function listKnowledgeChunks(
 ): Promise<KnowledgeChunk[]> {
   const query = sourceKind ? `?source_kind=${encodeURIComponent(sourceKind)}` : '';
   const response = await request(`/api/v1/owner/gimi/knowledge${query}`);
-  if (!response.ok) throw new Error('No se pudo listar la bóveda de conocimiento.');
+  if (!response.ok) throw new Error('No se pudo listar la información de Gimi.');
   return response.json();
 }
 
@@ -90,7 +90,7 @@ export async function createKnowledgeRule(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   });
-  if (!response.ok) throw new Error('No se pudo crear la regla de conocimiento.');
+  if (!response.ok) throw new Error('No se pudo crear la información.');
   return response.json();
 }
 
@@ -101,7 +101,7 @@ export async function deleteKnowledgeChunk(
   const response = await request(`/api/v1/owner/gimi/knowledge/${encodeURIComponent(chunkId)}`, {
     method: 'DELETE',
   });
-  if (!response.ok) throw new Error('No se pudo eliminar el documento de conocimiento.');
+  if (!response.ok) throw new Error('No se pudo eliminar la información.');
   return response.json();
 }
 
@@ -111,7 +111,7 @@ export async function listNotificationsOutbox(
 ): Promise<NotificationOutboxItem[]> {
   const query = status ? `?status=${encodeURIComponent(status)}` : '';
   const response = await request(`/api/v1/owner/gimi/notifications${query}`);
-  if (!response.ok) throw new Error('No se pudo cargar la cola de notificaciones.');
+  if (!response.ok) throw new Error('No se pudo cargar los mensajes.');
   return response.json();
 }
 
@@ -124,7 +124,7 @@ export async function deliverOutboxBatch(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ batch_size: batchSize }),
   });
-  if (!response.ok) throw new Error('No se pudo ejecutar el despacho de notificaciones.');
+  if (!response.ok) throw new Error('No se pudieron enviar los mensajes.');
   return response.json();
 }
 

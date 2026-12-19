@@ -71,12 +71,12 @@ const PERMISSION_META: Record<string, PermissionMeta> = {
   },
   transfer_review: {
     label: 'Revisar transferencias',
-    description: 'Conciliar o rechazar pagos por transferencia bancaria.',
+    description: 'Aceptar o rechazar transferencias.',
     group: 'Finanzas y auditoría',
   },
   admin_audit_read: {
     label: 'Ver bitácora y alertas',
-    description: 'Revisar eventos de auditoría y alertas administrativas.',
+    description: 'Revisar alertas y movimientos del sistema.',
     group: 'Finanzas y auditoría',
   },
   staff_compensation_read: {
@@ -101,7 +101,7 @@ const PERMISSION_META: Record<string, PermissionMeta> = {
   },
   staff_employee_manage: {
     label: 'Administrar empleados',
-    description: 'Vincular cuentas, emitir PIN inicial y gestionar accesos.',
+    description: 'Crear accesos, PIN y celulares del personal.',
     group: 'Personal y turnos',
   },
 };
@@ -477,9 +477,9 @@ export function OwnerManagementPage({ request }: { request: Request }) {
   return (
     <section aria-label="Permisos y accesos" className="owner-mgmt">
       <PageHeader
-        eyebrow="PROPIETARIO · SEGURIDAD"
+        eyebrow="SEGURIDAD"
         title="Permisos y accesos"
-        description="Define qué empleados pueden entrar al panel administrativo, operar recepción por sucursal o usar paquetes de permisos."
+        description="Decide quién entra al panel de administración, quién atiende recepción y qué puede hacer cada persona."
         action={
           choices ? (
             <Button variant="primary" type="button" onClick={startNewBundle}>
@@ -553,7 +553,7 @@ export function OwnerManagementPage({ request }: { request: Request }) {
                   <div>
                     <h2 className="owner-section-title">Personal y accesos</h2>
                     <p className="owner-section-sub">
-                      Selecciona una cuenta para configurar su acceso Admin, sucursales de recepción y paquetes.
+                      Elige una cuenta para cambiar lo que puede hacer.
                     </p>
                   </div>
                   {staff.length > 3 && (

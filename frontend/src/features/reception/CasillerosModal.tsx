@@ -3,6 +3,7 @@ import { calculateNextMonthExpiry } from '@/domain/lockers';
 import React, { useCallback, useEffect, useState } from 'react';
 import type { LockerItem, LockerStatus } from '../../domain/models';
 import { Button, FormField, Notice, useFieldErrors } from '../../shared/ui';
+import { counted } from '../../shared/formatters/count';
 import SwipeToast from '../catalog/react-bits/SwipeToast';
 import { CurrentPurchaseCard, type CheckoutPaymentBreakdown } from './CurrentPurchaseCard';
 import { LiveMemberPicker } from './home/LiveMemberPicker';
@@ -740,7 +741,7 @@ export function CasillerosModal({
             <button
               type="button"
               className="guantes-close-btn"
-              aria-label="Cerrar modal de casilleros"
+              aria-label="Cerrar ventana de casilleros"
               onClick={onClose}
             >
               ✕
@@ -884,7 +885,7 @@ export function CasillerosModal({
                       <span id="edit-locker-deposit-help" className="muted" style={{ fontSize: '0.8rem' }}>
                         {selectedLocker.status === 'available'
                           ? 'Se cobra en efectivo al asignar y se devuelve al liberar el casillero.'
-                          : 'Solo se edita con el activo libre (sin renta activa).'}
+                          : 'Solo se puede cambiar cuando no está rentado.'}
                       </span>
                       {fieldErrors.deposit && <p className="field-error">{fieldErrors.deposit}</p>}
                     </div>
@@ -1117,7 +1118,7 @@ export function CasillerosModal({
                     <div className="cart-scrollable-body">
                     {effSelected.status === 'expired' && (
                       <Notice tone="warning">
-                        Suscripción vencida hace {effSelected.overdueDays} día(s). En período de gracia (hasta 14 días para renovar antes de desalojo).
+                        La renta venció hace {counted(effSelected.overdueDays ?? 0, 'día', 'días')}. El socio tiene hasta 14 días para renovarla antes de desocupar.
                       </Notice>
                     )}
                     {effSelected.status === 'evict' && (

@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { Button } from '@/shared/ui';
 import { Dialog } from '@/shared/components/ui';
 import JellyRadio from '@/features/catalog/react-bits/JellyRadio';
-import SquishSwitch from '@/features/catalog/react-bits/SquishSwitch';
 import { parseMoney } from '@/shared/formatters/money';
 import type { AdminBranchChoice, AdminRosterProfileChoice, AdminStaffAccountChoice } from '@/api/staffCredentialsApi';
 import { StaffBranchesSection } from './StaffBranchesSection';
@@ -52,7 +51,7 @@ export function StaffEditModal({ profile, branchId, accounts, series, error, sal
       dismissible={!linking && !salarySaving}
       hideCloseButton
       size="lg"
-      title="Editar Recepcionista"
+      title="Editar recepcionista"
       description="Administra el horario semanal y la cuenta de acceso del colaborador."
     >
       <form className="staff-form" onSubmit={submit} noValidate>
@@ -66,7 +65,7 @@ export function StaffEditModal({ profile, branchId, accounts, series, error, sal
               {accounts.filter(a => a.is_active && (a.linked_profile_id === null || a.linked_profile_id === profile.id))
                 .map(a => <option key={a.id} value={a.id}>{a.login_identifier}</option>)}
             </select>
-            <p className="muted">La vinculación se confirma en el servidor y no se infiere por nombre.</p>
+            <p className="muted">Elige con qué cuenta entra esta persona.</p>
           </div>
         )}
         {profile.staff_user_id && <p role="status">La cuenta vinculada no se puede cambiar desde esta pantalla.</p>}
@@ -77,15 +76,6 @@ export function StaffEditModal({ profile, branchId, accounts, series, error, sal
           <label style={{ fontSize: '13px', fontWeight: 600, display: 'block', marginBottom: '6px' }}>Estado del perfil</label>
           <JellyRadio items={[{ value: 'active', label: '● Activo' }, { value: 'inactive', label: '○ Inactivo' }]}
             value={profile.is_active ? 'active' : 'inactive'} size="sm" disabled ariaLabel="Estado del perfil" />
-        </div>
-        <div className="staff-pin-toggle-card">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <div>
-              <strong>Configurar PIN de acceso</strong>
-              <p className="muted" style={{ fontSize: '12px', margin: '2px 0 0' }}>El estado del PIN no está disponible en la API. Usa la acción de emisión cuando corresponda.</p>
-            </div>
-            <SquishSwitch checked={false} disabled ariaLabel="Estado de PIN no disponible en API" />
-          </div>
         </div>
         {error && <p role="alert" className="staff-pin-error">{error}</p>}
         <div className="staff-modal-actions">

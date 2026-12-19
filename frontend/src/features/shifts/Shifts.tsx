@@ -30,6 +30,7 @@ import { LiveMembershipCheckout } from '../reception/LiveMembershipCheckout';
 import { openLocalDb } from '../../offline/db';
 import { dispatch } from '../../offline/dispatcher';
 import { isOnlineHint } from '../../offline/connectivity';
+import '../../shared/charts.css';
 import './ShiftDashboard.css';
 
 interface ApiShiftsProps { role: Role; apiRequest: ApiRequest; actorId: string; actorName: string; }
@@ -111,14 +112,14 @@ interface ShiftDashboardViewProps {
 }
 
 export function Shifts(props: { role: Role; apiRequest: ApiRequest; actorId?: string; actorName?: string }) {
-  if (!props.actorId || !props.actorName) return <><PageHeader eyebrow="TURNO" title="Turno de trabajo" description="Resumen operativo del turno seleccionado." /><Panel><p role="alert">No se pudo identificar la sesión autenticada para administrar el turno.</p></Panel></>;
+  if (!props.actorId || !props.actorName) return <><PageHeader eyebrow="TURNO" title="Turno de trabajo" description="Ventas, efectivo y movimientos del turno." /><Panel><p role="alert">Vuelve a iniciar sesión para usar el turno.</p></Panel></>;
   return <ApiShifts role={props.role} apiRequest={props.apiRequest} actorId={props.actorId} actorName={props.actorName} />;
 }
 
 function ShiftDashboardView({ role, shift, isCurrentOpenShift, hasClosedCurrentShift, shiftOptions, contextControls, emptyMessage, canOpen = true, dashboard, message, error, onOpen, onClose, openDialog, closeDialog, onSellMembership, membershipDialog }: ShiftDashboardViewProps) {
   const cash = (value: number | null | undefined) => value == null ? 'Sin registrar' : `${formatMoney(value)} MXN`;
   if (!shift) return <>
-    <PageHeader eyebrow="TURNO" title="Turno de trabajo" description="Resumen operativo del turno seleccionado."
+    <PageHeader eyebrow="TURNO" title="Turno de trabajo" description="Ventas, efectivo y movimientos del turno."
       action={<Button id="shift-open-trigger" disabled={!canOpen} onClick={onOpen}>Abrir Turno</Button>} />
     {contextControls}{shiftOptions}
     {message && <div role={error ? 'alert' : 'status'}><Notice tone={error ? 'error' : 'success'}>{message}</Notice></div>}
@@ -131,7 +132,7 @@ function ShiftDashboardView({ role, shift, isCurrentOpenShift, hasClosedCurrentS
     : <Button id="shift-open-trigger" disabled={!canOpen} onClick={onOpen}>Abrir Turno</Button>;
   const expectedCash = shift.status === 'closed' ? shift.expectedCashAtCloseMinor : dashboard.expectedCashMinor;
   return <>
-    <PageHeader eyebrow="TURNO · CONTROL MANUAL" title={`Turno: ${shiftName} ${date}`} description="Control de cobros, efectivo y actividad del turno." action={action} />
+    <PageHeader eyebrow="TURNO" title={`Turno: ${shiftName} ${date}`} description="Ventas, efectivo y movimientos del turno." action={action} />
     {contextControls}{shiftOptions}
     <p className="shift-status-label">{shift.status === 'open' ? 'Turno abierto' : 'Turno cerrado'}</p>
     {!closeDialog && !openDialog && message && <div role={error ? 'alert' : 'status'}><Notice tone={error ? 'error' : 'success'}>{message}</Notice></div>}
@@ -144,9 +145,9 @@ function ShiftDashboardView({ role, shift, isCurrentOpenShift, hasClosedCurrentS
     <div className="shift-dashboard-grid mt-6"><Panel className="shift-method-panel"><h2><HugeiconsIcon icon={CreditCardIcon} size={20} /> Cobros por método</h2>{dashboard.dataLoaded ? <ShiftPaymentMethods paymentMethods={dashboard.paymentMethods} pendingTransferMinor={dashboard.pendingTransferMinor ?? 0} /> : <SkeletonTable rows={3} columns={3} label="Cargando cobros…" />}</Panel>
       <Panel className="shift-activity-panel"><h2><HugeiconsIcon icon={ChartBarBigIcon} size={20} /> Actividad</h2>{dashboard.dataLoaded ? <ShiftCharts activities={dashboard.activities} /> : <SkeletonTable rows={3} columns={2} label="Cargando actividad…" />}</Panel></div>
     <Panel className="mt-6"><h2>Movimientos financieros</h2>{dashboard.dataLoaded ? <ShiftActivityTable key={shift.id} rows={dashboard.rows} /> : <SkeletonTable rows={4} columns={4} label="Cargando movimientos…" />}</Panel>
-    <Panel className="mt-6"><h2><HugeiconsIcon icon={PackageIcon} size={20} /> Movimientos de inventario</h2>{dashboard.inventoryRows ? <ShiftInventoryTable key={`inventory-${shift.id}`} rows={dashboard.inventoryRows} /> : <p>Historial no disponible en esta integración.</p>}</Panel>
-    {(shift.status === 'closed' || hasClosedCurrentShift) && <Panel className="mt-6"><h2>Cierre y continuidad</h2><p className="muted">Reapertura y correcciones excepcionales no disponibles.</p>{shift.closedAt && <p>Cierre: {formatDateTime(shift.closedAt)}</p>}
-      {shift.status === 'closed' && (shift.cashDenominations?.length ? <TableRegion label="Conteo registrado"><table><caption>Desglose de efectivo guardado al cerrar</caption><thead><tr><th scope="col">Valor MXN</th><th scope="col">Cantidad</th><th scope="col">Subtotal MXN</th></tr></thead><tbody>{shift.cashDenominations.filter(row => row.quantity > 0).map(row => <tr key={row.valueMinor}><td>{formatMoney(row.valueMinor)}</td><td>{row.quantity}</td><td>{formatMoney(row.valueMinor * row.quantity)}</td></tr>)}</tbody></table></TableRegion> : <p>Sin desglose por denominación registrado.</p>)}
+    <Panel className="mt-6"><h2><HugeiconsIcon icon={PackageIcon} size={20} /> Movimientos de inventario</h2>{dashboard.inventoryRows ? <ShiftInventoryTable key={`inventory-${shift.id}`} rows={dashboard.inventoryRows} /> : <p>Sin movimientos de inventario.</p>}</Panel>
+    {(shift.status === 'closed' || hasClosedCurrentShift) && <Panel className="mt-6"><h2>Cierre y continuidad</h2><p className="muted">Este turno ya se cerró y no se puede modificar.</p>{shift.closedAt && <p>Cierre: {formatDateTime(shift.closedAt)}</p>}
+      {shift.status === 'closed' && (shift.cashDenominations?.length ? <TableRegion label="Conteo registrado"><table><caption>Billetes y monedas contados al cerrar</caption><thead><tr><th scope="col">Valor MXN</th><th scope="col">Cantidad</th><th scope="col">Subtotal MXN</th></tr></thead><tbody>{shift.cashDenominations.filter(row => row.quantity > 0).map(row => <tr key={row.valueMinor}><td>{formatMoney(row.valueMinor)}</td><td>{row.quantity}</td><td>{formatMoney(row.valueMinor * row.quantity)}</td></tr>)}</tbody></table></TableRegion> : <p>No se guardó el detalle de billetes y monedas.</p>)}
       {shift.notes && <p>Observaciones de apertura: {shift.notes}</p>}
       {shift.expectedOpeningCashMinor != null && <p>Fondo inicial esperado: {cash(shift.expectedOpeningCashMinor)}</p>}
       {shift.openingDifferenceMinor != null && shift.openingDifferenceMinor !== 0 && <p>Diferencia de apertura: {cash(shift.openingDifferenceMinor)}</p>}
@@ -174,10 +175,10 @@ function ShiftPaymentMethods({ paymentMethods, pendingTransferMinor }: { payment
   const donut = defineChart({ marks: [polar({ inset: 8, radiusRatio: 0.92, marks: [radialArc(pie(slices, { value: 'count' }), {
     innerRadius: ({ radius }) => radius * 0.66, cornerRadius: 5, color: 'method', key: 'method',
   })], scales: { angle: null, radius: null } })], scales: { x: null, y: null },
-    color: { domain: ['cash', 'card', 'transfer', 'credit'], range: ['#FC6C06', '#2455A4', '#2455A4', '#2E8B57'] }, keyboard: true });
+    color: { domain: ['cash', 'card', 'transfer', 'credit'], range: ['var(--chart-money)', 'var(--chart-visits)', 'var(--chart-transfer)', 'var(--chart-spend)'] }, keyboard: true });
   return <div className="shift-payment-methods">
     <div className="shift-donut-wrap" aria-label={`Total de cobros confirmados ${confirmedOperationCount} operaciones`}>
-      {slices.length ? <Chart definition={donut} height={210} ariaLabel="Operaciones confirmadas por método de pago" /> : <div className="shift-donut-empty" role="img" aria-label="Sin cobros confirmados" />}
+      {slices.length ? <Chart definition={donut} height={210} ariaLabel="Cobros por método de pago" /> : <div className="shift-donut-empty" role="img" aria-label="Sin cobros confirmados" />}
       <div className="shift-donut-center"><strong>{confirmedOperationCount}</strong><span>operaciones</span></div>
     </div>
     <div className="shift-payment-legend" aria-label="Detalle por método">{slices.map(item => <button type="button" className={`shift-legend-item shift-legend-${item.method}`} key={item.method} onMouseEnter={() => setActiveMethod(item.method)} onFocus={() => setActiveMethod(item.method)} onBlur={() => setActiveMethod(null)} onMouseLeave={() => setActiveMethod(null)} aria-label={`${labels[item.method]}: ${item.count} operaciones, ${Math.round(item.percent)} por ciento, ${formatMoney(item.amountMinor)} MXN`}>
@@ -191,13 +192,13 @@ function ShiftPaymentMethods({ paymentMethods, pendingTransferMinor }: { payment
 
 function ShiftCharts({ activities }: { activities: { family: string; count: number; amountMinor: number }[] }) {
   const rows = activities.map(item => ({ family: familyLabel(item.family), count: item.count, amountMinor: item.amountMinor })).filter(item => item.count > 0);
-  if (!rows.length) return <p className="shift-chart-empty">Sin operaciones confirmadas en este turno.</p>;
-  const countChart = defineChart({ marks: [barX(rows, { x: 'count', y: 'family', fill: '#FC6C06', inset: 3, radius: 4 }),
+  if (!rows.length) return <p className="shift-chart-empty">Todavía no hay cobros en este turno.</p>;
+  const countChart = defineChart({ marks: [barX(rows, { x: 'count', y: 'family', fill: 'var(--chart-money)', inset: 3, radius: 4 }),
     text(rows, { x: 'count', y: 'family', text: 'count', dx: 8, anchor: 'start', fill: 'var(--color-ink)', fontSize: 12, fontWeight: 700, key: 'family' })], scales: {
     x: { scale: scaleLinear, nice: true, grid: true, axis: { label: 'Operaciones' } }, y: { scale: () => scaleBand().padding(0.16) },
   } });
-  return <div className="shift-chart-grid"><section aria-label="Operaciones confirmadas por familia"><Chart definition={countChart} height={200} ariaLabel="Operaciones confirmadas por familia" />
-    <div className="shift-chart-amounts" aria-label="Montos confirmados por familia">{rows.map(item => <span key={item.family}>{item.family} {formatMoney(item.amountMinor)} MXN</span>)}</div></section></div>;
+  return <div className="shift-chart-grid"><section aria-label="Cobros por tipo de venta"><Chart definition={countChart} height={200} ariaLabel="Cobros por tipo de venta" />
+    <div className="shift-chart-amounts" aria-label="Cuánto se cobró por tipo de venta">{rows.map(item => <span key={item.family}>{item.family} {formatMoney(item.amountMinor)} MXN</span>)}</div></section></div>;
 }
 
 function ShiftActivityTable({ rows }: { rows: ShiftActivityViewRow[] }) {
@@ -223,7 +224,7 @@ function ShiftActivityTable({ rows }: { rows: ShiftActivityViewRow[] }) {
           {row.original.isOvertime && (
             <span
               className="badge-overtime"
-              title="Venta en corte de caja / transición: asignada como Overtime para no afectar el corte anterior y deslindar al siguiente turno en inventario"
+              title="Venta hecha entre un turno y otro"
               style={{
                 fontSize: '11px',
                 fontWeight: 700,
@@ -237,7 +238,7 @@ function ShiftActivityTable({ rows }: { rows: ShiftActivityViewRow[] }) {
                 gap: '2px',
               }}
             >
-              ⚡ Overtime
+              Fuera de turno
             </span>
           )}
         </span>
@@ -254,8 +255,8 @@ function ShiftActivityTable({ rows }: { rows: ShiftActivityViewRow[] }) {
       {families.length > 1 && <label>Tipo<select aria-label="Filtrar por tipo" value={family} onChange={event => setFamily(event.target.value)}><option value="all">Todos</option>{families.map(item => <option key={item} value={item}>{familyLabel(item)}</option>)}</select></label>}
       <label>Método<select aria-label="Filtrar por método" value={method} onChange={event => setMethod(event.target.value)}><option value="all">Todos</option>{[...new Set(rows.map(row => row.method).filter((item): item is string => Boolean(item)))].map(item => <option key={item} value={item}>{METHOD_LABELS[item] ?? item}</option>)}</select></label>
       </div>
-    <TableRegion label="Actividad del turno"><table><caption>Movimientos financieros del turno · montos en MXN.</caption><thead>{table.getHeaderGroups().map(group => <tr key={group.id}>{group.headers.map(header => <th key={header.id} scope="col" aria-sort={header.column.getIsSorted() === 'asc' ? 'ascending' : header.column.getIsSorted() === 'desc' ? 'descending' : 'none'}><button type="button" onClick={header.column.getToggleSortingHandler()}>{flexRender(header.column.columnDef.header, header.getContext())}{header.column.getIsSorted() === 'asc' ? ' ↑' : header.column.getIsSorted() === 'desc' ? ' ↓' : ''}</button></th>)}</tr>)}</thead>
-      <tbody>{table.getRowModel().rows.map(row => <tr key={row.id}>{row.getVisibleCells().map(cell => <td key={cell.id}>{flexRender(cell.column.columnDef.cell, cell.getContext())}</td>)}</tr>)}{table.getRowModel().rows.length === 0 && <tr><td colSpan={columns.length}>No hay filas que coincidan con los filtros.</td></tr>}</tbody></table></TableRegion>
+    <TableRegion label="Actividad del turno"><table><caption>Montos en pesos mexicanos.</caption><thead>{table.getHeaderGroups().map(group => <tr key={group.id}>{group.headers.map(header => <th key={header.id} scope="col" aria-sort={header.column.getIsSorted() === 'asc' ? 'ascending' : header.column.getIsSorted() === 'desc' ? 'descending' : 'none'}><button type="button" onClick={header.column.getToggleSortingHandler()}>{flexRender(header.column.columnDef.header, header.getContext())}{header.column.getIsSorted() === 'asc' ? ' ↑' : header.column.getIsSorted() === 'desc' ? ' ↓' : ''}</button></th>)}</tr>)}</thead>
+      <tbody>{table.getRowModel().rows.map(row => <tr key={row.id}>{row.getVisibleCells().map(cell => <td key={cell.id}>{flexRender(cell.column.columnDef.cell, cell.getContext())}</td>)}</tr>)}{table.getRowModel().rows.length === 0 && <tr><td colSpan={columns.length}>No hay movimientos con esos filtros.</td></tr>}</tbody></table></TableRegion>
     <div className="shift-pagination"><span>{filtered.length} movimientos · página {table.getState().pagination.pageIndex + 1} de {Math.max(1, table.getPageCount())}</span><label>Filas por página<select aria-label="Filas por página" value={table.getState().pagination.pageSize} onChange={event => table.setPageSize(Number(event.target.value))}><option value={10}>10</option><option value={25}>25</option><option value={50}>50</option></select></label><Button variant="secondary" disabled={!table.getCanPreviousPage()} onClick={() => table.previousPage()}>Anterior</Button><Button variant="secondary" disabled={!table.getCanNextPage()} onClick={() => table.nextPage()}>Siguiente</Button></div>
   </>;
 }
@@ -277,7 +278,7 @@ function ShiftInventoryTable({ rows }: { rows: ShiftInventoryRow[] }) {
       <label>Movimiento<select aria-label="Filtrar inventario por movimiento" value={movement} onChange={event => setMovement(event.target.value)}><option value="all">Todos</option>{[...new Set(rows.map(row => row.movement))].map(item => <option key={item}>{item}</option>)}</select></label></div>
     <TableRegion label="Movimientos de inventario"><table><caption>Ventas, devoluciones, reposiciones, mermas y conteos físicos.</caption><thead>{table.getHeaderGroups().map(group => <tr key={group.id}>{group.headers.map(header => <th key={header.id} scope="col" aria-sort={header.column.getIsSorted() === 'asc' ? 'ascending' : header.column.getIsSorted() === 'desc' ? 'descending' : 'none'}><button type="button" onClick={header.column.getToggleSortingHandler()}>{flexRender(header.column.columnDef.header, header.getContext())}{header.column.getIsSorted() === 'asc' ? ' ↑' : header.column.getIsSorted() === 'desc' ? ' ↓' : ''}</button></th>)}</tr>)}</thead>
       <tbody>{table.getRowModel().rows.map(row => <tr key={row.id}>{row.getVisibleCells().map(cell => <td key={cell.id}>{flexRender(cell.column.columnDef.cell, cell.getContext())}</td>)}</tr>)}{!table.getRowModel().rows.length && <tr><td colSpan={columns.length}>No hay movimientos de inventario.</td></tr>}</tbody></table></TableRegion>
-    <div className="shift-pagination"><span>{filtered.length} movimientos · página {table.getState().pagination.pageIndex + 1} de {Math.max(1, table.getPageCount())}</span><label>Filas por página<select aria-label="Filas de inventario por página" value={table.getState().pagination.pageSize} onChange={event => table.setPageSize(Number(event.target.value))}><option value={10}>10</option><option value={25}>25</option><option value={50}>50</option></select></label><Button variant="secondary" disabled={!table.getCanPreviousPage()} onClick={() => table.previousPage()}>Anterior</Button><Button variant="secondary" disabled={!table.getCanNextPage()} onClick={() => table.nextPage()}>Siguiente</Button></div>
+    <div className="shift-pagination"><span>{filtered.length} movimientos · página {table.getState().pagination.pageIndex + 1} de {Math.max(1, table.getPageCount())}</span><label>Filas por página<select aria-label="Movimientos por página" value={table.getState().pagination.pageSize} onChange={event => table.setPageSize(Number(event.target.value))}><option value={10}>10</option><option value={25}>25</option><option value={50}>50</option></select></label><Button variant="secondary" disabled={!table.getCanPreviousPage()} onClick={() => table.previousPage()}>Anterior</Button><Button variant="secondary" disabled={!table.getCanNextPage()} onClick={() => table.nextPage()}>Siguiente</Button></div>
   </>;
 }
 
@@ -551,21 +552,21 @@ function ApiShifts({ role, apiRequest, actorId, actorName }: ApiShiftsProps) {
         try { intent.shiftId = (await findCommittedOpening())?.id; }
         catch { /* Preserve the original opening intent and captured snapshot for a safe retry. */ }
       }
-      setMessage(reason instanceof Error ? reason.message : 'No se pudo confirmar la apertura. El mismo conteo permanece disponible para reconciliar o reintentar.');
+      setMessage(reason instanceof Error ? reason.message : 'No se pudo confirmar la apertura. Tu conteo sigue guardado; intenta de nuevo.');
       setError(true);
       throw reason instanceof Error ? reason : new Error('No se pudo confirmar la apertura.');
     }
   }
 
-  if (loading && registers.length === 0) return <><PageHeader eyebrow="TURNO" title="Turno de trabajo" description="Resumen operativo del turno seleccionado." /><SkeletonDetail label="Cargando cajas autorizadas…" /></>;
-  if (registers.length === 0) return <><PageHeader eyebrow="TURNO" title="Turno de trabajo" description="Resumen operativo del turno seleccionado." /><Panel>{message ? <p role="alert">{message}</p> : <p>No hay cajas activas autorizadas para esta sesión.</p>}</Panel></>;
+  if (loading && registers.length === 0) return <><PageHeader eyebrow="TURNO" title="Turno de trabajo" description="Ventas, efectivo y movimientos del turno." /><SkeletonDetail label="Cargando cajas autorizadas…" /></>;
+  if (registers.length === 0) return <><PageHeader eyebrow="TURNO" title="Turno de trabajo" description="Ventas, efectivo y movimientos del turno." /><Panel>{message ? <p role="alert">{message}</p> : <p>No hay cajas disponibles para ti.</p>}</Panel></>;
   if (role === 'OWNER' && registers.length > 1 && !registerId) {
     return <OwnerRegistersOverview registers={registers} apiRequest={apiRequest} onSelect={id => {
       setRegisterId(id); setShifts([]); setSelectedId(''); setMessage(''); setError(false);
     }} />;
   }
   if (loading && !shift) {
-    return <><PageHeader eyebrow="TURNO" title="Turno de trabajo" description="Resumen operativo del turno seleccionado." /><SkeletonDetail label="Cargando turno…" /></>;
+    return <><PageHeader eyebrow="TURNO" title="Turno de trabajo" description="Ventas, efectivo y movimientos del turno." /><SkeletonDetail label="Cargando turno…" /></>;
   }
   const dashboardRows: ShiftActivityViewRow[] | null = summary?.payments.map(item => ({
     id: item.id, family: item.family ?? 'other', description: item.description, method: item.method,

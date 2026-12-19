@@ -119,7 +119,7 @@ export function resolveInitialCloseDraft(
       return {
         draft: merged,
         dirty: false,
-        notice: 'Se cargó el último avance guardado en el servidor.',
+        notice: 'Se cargó el último avance guardado.',
       };
     }
     return {
@@ -127,7 +127,7 @@ export function resolveInitialCloseDraft(
       dirty: !local.synced,
       notice: local.synced
         ? 'Se cargó el último avance guardado.'
-        : 'Se restauró tu avance local pendiente de guardar en el servidor.',
+        : 'Recuperamos el avance que tenías en esta computadora.',
     };
   }
 
@@ -137,7 +137,7 @@ export function resolveInitialCloseDraft(
       dirty: !local.synced,
       notice: local.synced
         ? 'Se cargó el último avance guardado.'
-        : 'Se restauró tu avance local pendiente de guardar en el servidor.',
+        : 'Recuperamos el avance que tenías en esta computadora.',
     };
   }
 
@@ -150,7 +150,7 @@ export function resolveInitialCloseDraft(
     return {
       draft: merged,
       dirty: false,
-      notice: 'Se cargó el último avance guardado en el servidor.',
+      notice: 'Se cargó el último avance guardado.',
     };
   }
 

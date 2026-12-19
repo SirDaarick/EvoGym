@@ -37,11 +37,11 @@ describe('live overview', () => {
   it('renders API data and reloads valid periods', async () => {
     const request = vi.fn(async (_path: string) => new Response(JSON.stringify(data), { status: 200 }));
     render(<MemoryRouter><Overview apiRequest={request} /></MemoryRouter>);
-    expect(await screen.findByRole('heading', { name: 'Equipo' })).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'Personal' })).toBeVisible();
     expect(screen.getByRole('heading', { name: 'Visitas' }).parentElement).toHaveTextContent(/4.*Hora pico10:00/);
     expect(screen.getByRole('heading', { name: 'Socios' }).parentElement).toHaveTextContent(/Nuevas en el periodo1.*Renovaciones en el periodo2/);
     expect(screen.getByRole('link', { name: 'Casilleros vencidos: 1' })).toHaveAttribute('href', '/owner/inventory');
-    expect(screen.getByRole('link', { name: 'Ver equipo →' })).toHaveAttribute('href', '/owner/staff');
+    expect(screen.getByRole('link', { name: 'Ver personal →' })).toHaveAttribute('href', '/owner/staff');
     expect(screen.queryByText(/aforo|ocupación|capacidad|en sala|hora valle|gimi/i)).toBeNull();
     fireEvent.change(screen.getByLabelText('Hasta'), { target: { value: '2026-10-02' } });
     await waitFor(() => expect(request.mock.calls.some(call => String(call[0]).includes('to=2026-10-02'))).toBe(true));
@@ -59,13 +59,13 @@ describe('live overview', () => {
     const request = vi.fn(async (path: string) => path.includes('to=2026-10-02')
       ? new Response(null, { status: 503 }) : new Response(JSON.stringify(data), { status: 200 }));
     render(<MemoryRouter><Overview apiRequest={request} /></MemoryRouter>);
-    expect(await screen.findByRole('heading', { name: 'Equipo' })).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'Personal' })).toBeVisible();
     fireEvent.change(screen.getByLabelText('Hasta'), { target: { value: '2026-10-02' } });
     expect(await screen.findByRole('alert')).toHaveTextContent('No se pudo cargar el resumen');
     expect(screen.getByLabelText('Hasta')).toBeVisible();
-    expect(screen.queryByRole('heading', { name: 'Equipo' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Personal' })).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Hasta'), { target: { value: '2026-10-03' } });
-    expect(await screen.findByRole('heading', { name: 'Equipo' })).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'Personal' })).toBeVisible();
   });
 });
 
@@ -103,14 +103,14 @@ describe('live overview branch selector', () => {
       expect(screen.getByRole('combobox', { name: 'Sucursal' })).toHaveValue('b2');
     } else {
       expect(screen.getByText('01/10/2026 – 03/10/2026')).toBeVisible();
-      expect(screen.getByText(/Seguridad se consulta sin los filtros de sucursal y fecha/)).toBeVisible();
+      expect(screen.getByText(/aunque sean de otras fechas/)).toBeVisible();
       await waitFor(() => expect(request.mock.calls.map(([path]) => new URL(path, 'http://test')).filter(url =>
         url.pathname === '/api/v1/owner/overview' && url.searchParams.get('from') === '2026-10-01'
         && url.searchParams.get('to') === '2026-10-03' && url.searchParams.get('branch_id') === 'b2')).toHaveLength(2));
       fireEvent.click(screen.getByRole('button', { name: 'Todo' }));
       await waitFor(() => expect(request.mock.calls.some(([path]) =>
         path.startsWith(`${endpoint}?`) && path.includes('branch_id=b2') && !path.includes('from='))).toBe(true));
-      expect(screen.getByText(/diferencias de caja e inventario usan el periodo predeterminado/)).toBeVisible();
+      expect(screen.getByText(/aunque sean de otras fechas/)).toBeVisible();
     }
   });
 
@@ -137,7 +137,7 @@ describe('live overview branch selector', () => {
     </Routes></MemoryRouter>);
     fireEvent.change(await screen.findByLabelText('Sucursal'), { target: { value: 'b2' } });
     fireEvent.change(screen.getByLabelText('Hasta'), { target: { value: '2026-10-03' } });
-    fireEvent.click(await screen.findByRole('link', { name: 'Ver afluencia →' }));
+    fireEvent.click(await screen.findByRole('link', { name: 'Ver visitas →' }));
     expect(await screen.findByRole('article', { name: 'Total de visitas' })).toHaveTextContent('25');
     expect(request.mock.calls.map(([path]) => path)).toContain('/api/v1/owner/attendance?from=2026-10-01&to=2026-10-03&branch_id=b2');
     expect(screen.getByText('01/10/2026 – 03/10/2026')).toBeVisible();
@@ -145,7 +145,7 @@ describe('live overview branch selector', () => {
     await waitFor(() => expect(request.mock.calls.some(([path]) =>
       /\/owner\/attendance\?from=(\d{4}-\d{2}-\d{2})&to=\1&branch_id=b2$/.test(path))).toBe(true));
     fireEvent.click(screen.getByRole('button', { name: 'Volver' }));
-    expect(await screen.findByRole('link', { name: 'Ver afluencia →' })).toBeVisible();
+    expect(await screen.findByRole('link', { name: 'Ver visitas →' })).toBeVisible();
     expect(screen.getByLabelText('Sucursal')).toHaveValue('b2');
     expect(screen.getByLabelText('Hasta')).toHaveValue('2026-10-03');
   });
@@ -165,7 +165,7 @@ describe('live overview branch selector', () => {
     const request = vi.fn(async (path: string) =>
       new Response(JSON.stringify(path.includes('/inventory/branches') ? [{ id: 'branch', name: 'Centro' }] : data), { status: 200 }));
     render(<MemoryRouter><Overview apiRequest={request} /></MemoryRouter>);
-    expect(await screen.findByRole('heading', { name: 'Equipo' })).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'Personal' })).toBeVisible();
     expect(screen.queryByLabelText('Sucursal')).not.toBeInTheDocument();
   });
 });
@@ -182,7 +182,7 @@ describe('live overview attention and refresh', () => {
     const section = (await screen.findByRole('heading', { name: 'Requiere atención' })).parentElement!;
     const alerts = '/owner/alerts?branch_id=branch&from=2026-10-01&to=2026-10-01';
     expect(within(section).getAllByRole('link').map(link => [link.textContent, link.getAttribute('href')])).toEqual([
-      ['Diferencias de caja: 1', alerts], ['Stock bajo: 2', '/owner/inventory'], ['Incidencias de sincronización: 3', alerts]]);
+      ['Diferencias de caja: 1', alerts], ['Stock bajo: 2', '/owner/inventory'], ['Registros sin internet por revisar: 3', alerts]]);
     expect(screen.queryByText('Nada pendiente por revisar.')).toBeNull();
   });
 
@@ -217,7 +217,7 @@ describe('live overview attention and refresh', () => {
       const stamp = screen.getByText(/^Actualizado \d/).textContent;
       fail = true;
       await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
-      expect(screen.getByRole('alert')).toHaveTextContent('Se muestran los últimos datos disponibles');
+      expect(screen.getByRole('alert')).toHaveTextContent('Estás viendo los últimos datos disponibles');
       expect(screen.getByText(/^Actualizado \d/)).toHaveTextContent(stamp!);
       expect(screen.getByText('1 de 2')).toBeVisible();
       fail = false;
@@ -247,14 +247,14 @@ describe('live overview attention and refresh', () => {
       return ++requestsForOriginal === 1 ? Response.json(withOperations) : late;
     });
     render(<MemoryRouter initialEntries={['/owner/overview?branch_id=branch&from=2026-10-01&to=2026-10-01']}><Overview apiRequest={request} /></MemoryRouter>);
-    await screen.findByRole('heading', { name: 'Dinero' });
+    await screen.findByRole('heading', { name: 'Finanzas' });
     fireEvent.click(screen.getByRole('button', { name: 'Actualizar' }));
     await waitFor(() => expect(requestsForOriginal).toBe(2));
     fireEvent.change(screen.getByLabelText('Sucursal'), { target: { value: 'b2' } });
     expect(await screen.findByRole('alert')).toHaveTextContent('No se pudo cargar el resumen');
     await act(async () => { releaseOld(Response.json(withOperations)); });
-    expect(screen.queryByRole('heading', { name: 'Dinero' })).not.toBeInTheDocument();
-    expect(screen.getByRole('alert')).not.toHaveTextContent('Se muestran los últimos datos disponibles');
+    expect(screen.queryByRole('heading', { name: 'Finanzas' })).not.toBeInTheDocument();
+    expect(screen.getByRole('alert')).not.toHaveTextContent('Estás viendo los últimos datos disponibles');
     northAvailable = true;
     fireEvent.click(screen.getByRole('button', { name: 'Actualizar' }));
     expect(await screen.findByText('1 de 4')).toBeVisible();
@@ -265,11 +265,11 @@ describe('live overview attention and refresh', () => {
   it('reloads on demand and omits registers and sync flags when an older API sends no operations', async () => {
     const request = vi.fn(async (_path: string) => new Response(JSON.stringify(data), { status: 200 }));
     render(<MemoryRouter><Overview apiRequest={request} /></MemoryRouter>);
-    await screen.findByRole('heading', { name: 'Dinero' });
+    await screen.findByRole('heading', { name: 'Finanzas' });
     expect(screen.queryByText('Cajas abiertas ahora')).not.toBeInTheDocument();
     expect(screen.queryByText(/Incidencias de sincronización/)).not.toBeInTheDocument();
     const overviewCalls = () => request.mock.calls.filter(([path]) => path.startsWith('/api/v1/owner/overview')).length;
-    await waitFor(() => expect(overviewCalls()).toBe(2)); // Defaults, then the server-selected dates.
+    expect(overviewCalls()).toBe(1); // Adopting the server-selected dates does not ask again.
     const before = overviewCalls();
     fireEvent.click(screen.getByRole('button', { name: 'Actualizar' }));
     await waitFor(() => expect(overviewCalls()).toBe(before + 1));
@@ -300,9 +300,9 @@ describe('live overview finance detail', () => {
     render(<MemoryRouter><Overview apiRequest={request} /></MemoryRouter>);
     expect(await screen.findByRole('heading', { name: 'Cancelaciones y reembolsos' })).toBeVisible();
     expect(screen.getByText('Transferencia confirmada')).toBeVisible();
-    expect(screen.getByText(/Point · Point Recepcion \(1\)/)).toBeVisible();
-    expect(screen.getByText(/Point · Sin terminal asignada \(1\)/)).toBeVisible();
-    expect(screen.getByText(/Bruto .*25.* reembolsos .*10/)).toBeVisible();
+    expect(screen.getByText(/Point Recepcion \(1\)/)).toBeVisible();
+    expect(screen.getByText(/Sin terminal asignada \(1\)/)).toBeVisible();
+    expect(screen.getByText(/Cobrado .*25.* devuelto .*10/)).toBeVisible();
     expect(screen.getByText(/Rentas canceladas: 2/)).toBeVisible();
     expect(screen.getByTestId('deposits-line')).toHaveTextContent(/recibidos.*5\.00.*devueltos.*2\.50.*retenidos.*0\.50/);
   });
@@ -318,10 +318,10 @@ describe('live overview finance detail', () => {
   it('degrades to the cash/card rows when an older API omits the new fields', async () => {
     const request = vi.fn(async (_path: string) => new Response(JSON.stringify(data), { status: 200 }));
     render(<MemoryRouter><Overview apiRequest={request} /></MemoryRouter>);
-    expect(await screen.findByRole('heading', { name: 'Equipo' })).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'Personal' })).toBeVisible();
     expect(screen.queryByRole('heading', { name: 'Cancelaciones y reembolsos' })).not.toBeInTheDocument();
     expect(screen.queryByTestId('deposits-line')).not.toBeInTheDocument();
-    expect(screen.getByRole('cell', { name: 'Tarjeta' })).toBeVisible();
+    expect(screen.getByText('Tarjeta')).toBeVisible();
   });
 });
 

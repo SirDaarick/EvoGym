@@ -8,9 +8,9 @@ export function History({ apiRequest }: { apiRequest: AuthenticatedRequest }) {
   const [params, setParams] = useSearchParams();
   const pending = params.get('view') === PENDING_TRANSFER_VIEW;
   return <>
-    {pending && <PageHeader eyebrow="PROPIETARIO · TRAZABILIDAD" title="Historial de movimientos"
+    {pending && <PageHeader eyebrow="HISTORIAL" title="Historial de movimientos"
       description="Consulta las transferencias que todavía no se han verificado." />}
-    <label>
+    <label className="history-toggle">
       <input type="checkbox" checked={pending} onChange={event => {
         const next = new URLSearchParams(params);
         if (event.target.checked) next.set('view', PENDING_TRANSFER_VIEW);

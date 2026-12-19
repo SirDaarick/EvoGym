@@ -271,7 +271,7 @@ export function DevolucionesModal({
               className="guantes-close-btn"
               onClick={onClose}
               disabled={submitting}
-              aria-label="Cerrar modal"
+              aria-label="Cerrar ventana"
             >
               ✕
             </button>
@@ -348,14 +348,14 @@ export function DevolucionesModal({
             <>
               <div className="devoluciones-summary">
                 <div>
-                  <span className="devoluciones-summary-label">Ítem a devolver</span>
+                  <span className="devoluciones-summary-label">Lo que se devuelve</span>
                   <strong>{selectedItem.title}</strong>
                   <span className="muted devoluciones-summary-note">
-                    {selectedItem.type === 'product' && (disposition === 'restock' ? 'Reintegra stock (+unidades).' : 'No reintegra stock (marcado como merma).')}
-                    {selectedItem.type === 'supplement' && 'Reintegra porciones a inventario.'}
-                    {selectedItem.type === 'membership' && 'Cancela vigencia de membresía.'}
-                    {selectedItem.type === 'locker' && 'Libera casillero inmediatamente.'}
-                    {selectedItem.type === 'glove' && 'Libera guantes inmediatamente.'}
+                    {selectedItem.type === 'product' && (disposition === 'restock' ? 'El producto vuelve al inventario.' : 'El producto no regresa al inventario.')}
+                    {selectedItem.type === 'supplement' && 'Las porciones vuelven al inventario.'}
+                    {selectedItem.type === 'membership' && 'La membresía se cancela.'}
+                    {selectedItem.type === 'locker' && 'El casillero queda libre.'}
+                    {selectedItem.type === 'glove' && 'Los guantes quedan libres.'}
                   </span>
                 </div>
                 {selectedMember && (

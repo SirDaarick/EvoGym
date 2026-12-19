@@ -77,7 +77,7 @@ describe('staff credentials API', () => {
     const throttled = vi.fn().mockResolvedValue(response(429, { detail: 'sensitive internal text' }));
     await expect(submitFirstPinChange({ loginIdentifier: 'employee', branchId, currentPin: '123456', newPin: '654321' },
       { apiOrigin: 'https://api.example.test', fetchImpl: throttled })).rejects.toMatchObject({
-        status: 429, message: 'Too many attempts. Wait a few minutes before trying again.',
+        status: 429, message: 'Demasiados intentos. Espera unos minutos.',
       });
     const fetchImpl = vi.fn();
     await expect(submitFirstPinChange({ loginIdentifier: 'employee', branchId, currentPin: '123456', newPin: '654321' },

@@ -7,17 +7,17 @@ import { PlanEditor } from './PlanEditor';
 const PLAN_FIXTURES: Record<'gym-month' | 'gym-week' | 'custom-fortnight', Plan> = {
   'gym-month': {
     id: 'gym-month', name: 'Gym mensual', amountMinor: 50000, sourceLabel: 'GYM', kind: 'membership', active: true, revision: 1,
-    applicability: 'Gym · 1 mes(es). Fechas efectivas pendientes.',
+    applicability: 'Gym · 1 mes(es). Las fechas se definen al cobrar.',
     composition: { services: ['gym'], serviceStatus: 'confirmed', period: { value: 1, unit: 'month', expiryRule: 'calendar' }, conditions: { eligibility: 'general', notes: '' } },
   },
   'gym-week': {
     id: 'gym-week', name: 'Gym semana', amountMinor: 15000, sourceLabel: 'SEMANA GYM', kind: 'membership', active: true, revision: 1,
-    applicability: 'Gym · 8 día(s). Fechas efectivas pendientes.',
+    applicability: 'Gym · 8 día(s). Las fechas se definen al cobrar.',
     composition: { services: ['gym'], serviceStatus: 'confirmed', period: { value: 8, unit: 'day', expiryRule: 'pending' }, conditions: { eligibility: 'general', notes: '' } },
   },
   'custom-fortnight': {
     id: 'custom-fortnight', name: '15 días · actividad por confirmar', amountMinor: 25000, sourceLabel: '15 DIAS', kind: 'membership', active: true, revision: 1,
-    applicability: 'Actividad pendiente de confirmar · 15 día(s). Fechas efectivas pendientes.',
+    applicability: 'Actividad pendiente de confirmar · 15 día(s). Las fechas se definen al cobrar.',
     restriction: 'Actividad y reglas de vigencia pendientes de confirmar.',
     composition: { services: [], serviceStatus: 'pending', period: { value: 15, unit: 'day', expiryRule: 'pending' }, conditions: { eligibility: 'custom', notes: 'Actividad y reglas de vigencia pendientes de confirmar.' } },
   },
@@ -80,7 +80,7 @@ it('generates editable names and descriptions, retains drafts on back and saves 
   await user.click(screen.getByRole('button', { name: 'Anual' }));
   await continueStep(user);
   expect(screen.getByLabelText('Nombre del plan')).toHaveValue('Gym + Box anual');
-  expect(screen.getByText('Gym + Box · anual. Fechas efectivas pendientes.', { selector: 'dd' })).toBeVisible();
+  expect(screen.getByText('Gym + Box · anual. Las fechas se definen al cobrar.', { selector: 'dd' })).toBeVisible();
   await user.clear(screen.getByLabelText('Nombre del plan'));
   await user.type(screen.getByLabelText('Nombre del plan'), 'Plan personal');
   await user.type(screen.getByLabelText('Precio de referencia (100%)'), '750.50');
@@ -155,7 +155,6 @@ it('keeps unresolved fifteen-day activity explicit across steps and in the saved
   render(<PlanEditor plan={plan} onClose={vi.fn()} onSave={onSave} />);
   expect(screen.getByLabelText('Actividad pendiente de confirmar')).toBeChecked();
   expect(screen.getByRole('checkbox', { name: 'Gym' })).not.toBeChecked();
-  expect(screen.getByText(/Sin acceso inferido/)).toBeVisible();
   await continueStep(user);
   expect(screen.getByRole('button', { name: '15 días' })).toHaveAttribute('aria-pressed', 'true');
   await continueStep(user);
@@ -173,7 +172,7 @@ it('contains focus, excludes collapsed controls, closes on Escape and restores t
   const onClose = vi.fn();
   const { unmount } = render(<PlanEditor onClose={onClose} onSave={vi.fn()} />);
   const dialog = screen.getByRole('dialog', { name: 'Nuevo plan' });
-  const first = within(dialog).getByRole('button', { name: 'Cerrar modal' });
+  const first = within(dialog).getByRole('button', { name: 'Cerrar ventana' });
   const last = within(dialog).getByRole('button', { name: 'Continuar' });
   first.focus();
   fireEvent.keyDown(dialog, { key: 'Tab', shiftKey: true });

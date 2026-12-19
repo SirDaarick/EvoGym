@@ -187,7 +187,7 @@ export function GastoModal({ isOpen, onClose, apiRequest, registerId, branchId, 
           <button
             type="button"
             className="guantes-close-btn"
-            aria-label="Cerrar modal de gasto"
+            aria-label="Cerrar ventana de gasto"
             disabled={submitting}
             onClick={onClose}
           >

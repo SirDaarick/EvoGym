@@ -29,7 +29,7 @@ export function ApiStaffAttendance() {
     setLoading(true);
     setError('');
     void request(`/api/v1/staff-roster?branch_id=${encodeURIComponent(branchId)}`).then(async response => {
-      if (!response.ok) throw new Error(response.status === 403 ? 'Tu perfil no tiene permiso para consultar el roster.' : 'No se pudo cargar el personal desde la API.');
+      if (!response.ok) throw new Error(response.status === 403 ? 'Tu perfil no tiene permiso para ver al personal.' : 'No se pudo cargar el personal.');
       const roster = (await response.json() as { items: RosterItem[] }).items;
       if (!cancelled) setStaff(roster.map(item => ({
         id: item.id,
@@ -42,7 +42,7 @@ export function ApiStaffAttendance() {
     }).catch(reason => {
       if (!cancelled) {
         setStaff([]);
-        setError(reason instanceof Error ? reason.message : 'No se pudo cargar el personal desde la API.');
+        setError(reason instanceof Error ? reason.message : 'No se pudo cargar el personal.');
       }
     }).finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };

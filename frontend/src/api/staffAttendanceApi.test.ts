@@ -246,7 +246,7 @@ describe('staffAttendanceApi injected request', () => {
     );
     await expect(recordStaffCheckout('att-1', undefined, 'key-1', request)).rejects.toMatchObject({
       status: 409,
-      message: 'La solicitud entra en conflicto con el estado actual.',
+      message: 'Alguien cambió esta información. Actualiza la página e intenta de nuevo.',
     });
   });
 });

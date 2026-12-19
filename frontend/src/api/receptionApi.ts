@@ -30,7 +30,7 @@ export class OperationalApiHttpError extends HttpError {
 
 export class OperationalApiNetworkError extends NetworkError {
   constructor() {
-    super('No se pudo conectar con el servidor. Intenta nuevamente.');
+    super('No hay conexión. Revisa tu internet e intenta de nuevo.');
     this.name = 'OperationalApiNetworkError';
   }
 }
@@ -41,12 +41,12 @@ export function getReceptionConfig(env: Partial<ImportMetaEnv> = import.meta.env
   // The branch normally comes from the signed-in employee; VITE_BRANCH_ID is only an optional fallback.
   const branchId = env.VITE_BRANCH_ID?.trim() ?? '';
   if (!rawOrigin || (branchId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(branchId))) {
-    throw new Error('La recepción operativa requiere un origen de API y, si se configura, un VITE_BRANCH_ID UUID válido.');
+    throw new Error('Recepción no está configurada. Avisa al administrador.');
   }
   let url: URL;
-  try { url = new URL(rawOrigin); } catch { throw new Error('VITE_API_BASE_URL debe ser una URL válida.'); }
+  try { url = new URL(rawOrigin); } catch { throw new Error('La dirección del sistema no está bien configurada.'); }
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || (url.pathname !== '/' && url.pathname !== '') || url.search || url.hash) {
-    throw new Error('VITE_API_BASE_URL debe ser un origen HTTP(S) sin ruta ni credenciales.');
+    throw new Error('La dirección del sistema no está bien configurada.');
   }
   return { apiOrigin: url.origin, branchId };
 }
@@ -77,15 +77,15 @@ export async function request<T>(config: ReceptionConfig, path: string, token?: 
   if (!response.ok) {
     const { code, requestId, issues } = await parseErrorEnvelope(response);
     const messages: Record<number, string> = {
-      401: token ? 'La sesión expiró o fue revocada. Inicia sesión nuevamente.' : 'Credenciales inválidas.',
-      403: 'No tienes autorización para realizar esta acción.',
-      409: 'La solicitud entra en conflicto con el estado actual.',
-      429: 'Demasiadas solicitudes. Intenta nuevamente más tarde.',
-      422: 'Revisa los datos enviados e intenta nuevamente.',
+      401: token ? 'Tu sesión terminó. Inicia sesión nuevamente.' : 'Credenciales inválidas.',
+      403: 'No tienes permiso para realizar esta acción.',
+      409: 'Alguien cambió esta información. Actualiza la página e intenta de nuevo.',
+      429: 'Demasiados intentos. Espera un momento e intenta de nuevo.',
+      422: 'Revisa los datos e intenta de nuevo.',
     };
     throw new OperationalApiHttpError(
       response.status,
-      messages[response.status] ?? (response.status >= 500 ? 'El servidor no pudo completar la solicitud.' : `La solicitud falló (${response.status}).`),
+      messages[response.status] ?? (response.status >= 500 ? 'No pudimos completar la operación. Intenta de nuevo en un momento.' : `La solicitud falló (${response.status}).`),
       code,
       requestId,
       issues

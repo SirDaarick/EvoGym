@@ -43,11 +43,11 @@ describe('Shift discrepancy comments and expected cash flow', () => {
     await userEvent.type(manualInput, '400');
 
     // Attempt to proceed without entering a comment
-    const nextBtn = screen.getByRole('button', { name: /2\. Inventario Inicial/ });
+    const nextBtn = screen.getByRole('button', { name: /Contar los productos/ });
     await userEvent.click(nextBtn);
 
     expect(screen.getByRole('alert')).toHaveTextContent(
-      'Se requiere un comentario cuando hay diferencia en el fondo inicial de efectivo.'
+      'El efectivo no coincide con el del cierre anterior. Escribe el motivo en Observaciones.'
     );
     expect(onConfirm).not.toHaveBeenCalled();
 
@@ -58,7 +58,7 @@ describe('Shift discrepancy comments and expected cash flow', () => {
     await userEvent.click(nextBtn);
 
     // Now step 2 is active
-    expect(await screen.findByText('2. Inventario Inicial')).toBeInTheDocument();
+    expect(await screen.findByText('Contar los productos')).toBeInTheDocument();
   });
 
   it('requires a reason when opening physical inventory differs from expected stock', async () => {
@@ -81,14 +81,14 @@ describe('Shift discrepancy comments and expected cash flow', () => {
     await userEvent.selectOptions(screen.getByLabelText('Forma de conteo'), 'manual');
     await userEvent.type(screen.getByLabelText(/Fondo inicial/), '500');
 
-    await userEvent.click(screen.getByRole('button', { name: /2\. Inventario Inicial/ }));
+    await userEvent.click(screen.getByRole('button', { name: /Contar los productos/ }));
 
     // Change physical count from 10 to 8
     const countInput = await screen.findByLabelText(/Stock físico de Proteína Barra/);
     fireEvent.change(countInput, { target: { value: '8' } });
 
     // Attempt to go to summary without selecting a reason
-    await userEvent.click(screen.getByRole('button', { name: /3\. Resumen y Confirmación/ }));
+    await userEvent.click(screen.getByRole('button', { name: /Revisar y confirmar/ }));
     expect(screen.getByRole('alert')).toHaveTextContent(
       'Indica el motivo de la diferencia de Proteína Barra.'
     );
@@ -97,10 +97,10 @@ describe('Shift discrepancy comments and expected cash flow', () => {
     const reasonSelect = screen.getByLabelText(/Motivo de .* para Proteína Barra/);
     await userEvent.selectOptions(reasonSelect, 'Merma detectada al abrir');
 
-    await userEvent.click(screen.getByRole('button', { name: /3\. Resumen y Confirmación/ }));
+    await userEvent.click(screen.getByRole('button', { name: /Revisar y confirmar/ }));
 
     // Confirm opening
-    const confirmBtn = await screen.findByRole('button', { name: 'Confirmar e Iniciar Turno' });
+    const confirmBtn = await screen.findByRole('button', { name: 'Confirmar y abrir turno' });
     await userEvent.click(confirmBtn);
 
     expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({
@@ -246,7 +246,7 @@ describe('Shift discrepancy comments and expected cash flow', () => {
     const openBtn = await screen.findByRole('button', { name: 'Abrir Turno' });
     await userEvent.click(openBtn);
 
-    expect(await screen.findByRole('dialog', { name: 'Iniciar Nuevo Turno de Trabajo' })).toBeInTheDocument();
+    expect(await screen.findByRole('dialog', { name: 'Abrir turno' })).toBeInTheDocument();
     expect(screen.getByText('$800.00 MXN')).toBeInTheDocument();
     expect(screen.getByText('-$800.00 MXN')).toBeInTheDocument();
   });

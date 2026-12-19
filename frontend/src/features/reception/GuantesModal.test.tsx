@@ -87,7 +87,7 @@ describe('GuantesModal (live only)', () => {
     const { rerender } = renderWithQuery(
       <GuantesModal isOpen onClose={onClose} apiRequest={request} branchId={branchId} registerId={registerId} />
     );
-    await userEvent.click(screen.getByRole('button', { name: 'Cerrar modal de guantes' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Cerrar ventana de guantes' }));
     expect(onClose).toHaveBeenCalledTimes(1);
     await userEvent.keyboard('{Escape}');
     expect(onClose).toHaveBeenCalledTimes(2);
@@ -263,7 +263,7 @@ describe('GuantesModal (live only)', () => {
 
     await userEvent.click(screen.getByText('#02 · Rojo · 12 oz').closest('button')!);
     expect(screen.getByLabelText(/Nuevo depósito reembolsable/)).toBeDisabled();
-    expect(screen.getByText(/Solo se edita con el activo libre/)).toBeVisible();
+    expect(screen.getByText(/Solo se puede cambiar cuando no está rentado/)).toBeVisible();
   });
 });
 

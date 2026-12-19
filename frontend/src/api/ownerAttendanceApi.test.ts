@@ -32,6 +32,6 @@ describe('owner attendance api', () => {
   it('reports errors in Spanish', async () => {
     await expect(getOwnerAttendance(async () => new Response(null, { status: 403 }))).rejects.toThrow('No tienes permiso');
     await expect(getOwnerAttendance(async () => new Response(null, { status: 422 }))).rejects.toThrow('no es válido');
-    await expect(getOwnerAttendance(async () => new Response(null, { status: 500 }))).rejects.toThrow('No se pudo cargar la afluencia');
+    await expect(getOwnerAttendance(async () => new Response(null, { status: 500 }))).rejects.toThrow('No se pudieron cargar las visitas.');
   });
 });

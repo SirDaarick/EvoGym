@@ -75,7 +75,7 @@ export function PwaInstallPrompt() {
           <div className="pwa-banner-text">
             <strong className="pwa-banner-title">Instala EvoGym en tu dispositivo</strong>
             <p className="pwa-banner-desc">
-              Instala la aplicación para un acceso rápido y experiencia fluida en pantalla completa.
+              Entra más rápido desde tu pantalla de inicio.
             </p>
           </div>
         </div>

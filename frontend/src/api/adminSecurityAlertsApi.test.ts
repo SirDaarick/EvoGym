@@ -16,6 +16,6 @@ describe('Admin security alert client', () => {
     const request = vi.fn().mockResolvedValue(new Response('', { status: 403 }));
     await expect(acknowledgeAdminSecurityAlert(request, alertId)).rejects.toMatchObject({ status: 403 });
     expect(request).toHaveBeenCalledTimes(1);
-    await expect(acknowledgeAdminSecurityAlert(request, 'not-an-id')).rejects.toThrow('Lockout alerts could not be loaded');
+    await expect(acknowledgeAdminSecurityAlert(request, 'not-an-id')).rejects.toThrow('No se pudieron cargar los bloqueos');
   });
 });

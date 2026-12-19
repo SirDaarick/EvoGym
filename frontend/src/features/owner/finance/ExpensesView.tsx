@@ -82,7 +82,7 @@ export function ExpensesView({ items, loading = false, filters, onFiltersChange,
       <Panel className="finance-kpi">
         <span>Registros filtrados</span>
         <strong>{filteredItems.filter(item => !item.voided).length}</strong>
-        <small>Sobre todos los movimientos que cumplen los filtros</small>
+        <small>Con los filtros elegidos</small>
       </Panel>
     </section>
     <Panel>
@@ -122,7 +122,7 @@ export function ExpensesView({ items, loading = false, filters, onFiltersChange,
         <SkeletonTable rows={5} columns={5} label="Cargando gastos…" />
       ) : filteredItems.length ? (
         <FinanceTable
-          label="Detalle de gastos filtrados"
+          label="Detalle de gastos"
           rows={filteredItems}
           columns={columns}
           sorting={table.sorting}
@@ -170,14 +170,14 @@ export function ExpensesView({ items, loading = false, filters, onFiltersChange,
         <div>
           <p className="eyebrow">DISTRIBUCIÓN</p>
           <h2>Importe por categoría</h2>
-          <p className="muted">Totales calculados sobre la misma lista filtrada.</p>
+          <p className="muted">Con los filtros elegidos.</p>
         </div>
       </div>
       {categories.length ? (
         <Chart
           definition={chart}
           height={Math.max(180, categories.length * 42)}
-          ariaLabel="Gastos filtrados por categoría"
+          ariaLabel="Gastos por categoría"
         />
       ) : <p>Sin categorías con importe en este periodo.</p>}
       {categories.length > 0 && (

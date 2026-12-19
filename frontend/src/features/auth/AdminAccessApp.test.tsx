@@ -76,13 +76,13 @@ function mount(fetchImpl: ReturnType<typeof makeFetch>) {
 describe('Admin employee PIN integration', () => {
   it('mounts lockout alerts only when the server reports employee-management capability', async () => {
     mount(makeFetch());
-    expect(await screen.findByRole('region', { name: 'Employee lockout alerts' })).toBeTruthy();
+    expect(await screen.findByRole('region', { name: 'Personal bloqueado' })).toBeTruthy();
   });
 
   it('does not mount lockout alerts for an Admin without employee-management capability', async () => {
     mount(makeFetch({ isOwner: true }));
     expect(await screen.findByRole('region', { name: 'Permisos y accesos' })).toBeTruthy();
-    expect(screen.queryByRole('region', { name: 'Employee lockout alerts' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Personal bloqueado' })).toBeNull();
   });
 
   it('requires an explicit account link, then displays and dismisses the PIN once', async () => {
@@ -169,8 +169,8 @@ describe('Admin employee PIN integration', () => {
     fireEvent.change(screen.getByLabelText('Employee profile'), { target: { value: profileA } });
     fireEvent.click(screen.getByRole('button', { name: 'Issue or reset initial PIN' }));
     expect(await screen.findByLabelText('Temporary employee PIN')).toHaveTextContent('004207');
-    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
-    expect(await screen.findByLabelText('Username')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cerrar sesión' }));
+    expect(await screen.findByLabelText('Usuario')).toBeInTheDocument();
     expect(screen.queryByLabelText('Temporary employee PIN')).not.toBeInTheDocument();
   });
 
@@ -186,8 +186,8 @@ describe('Admin employee PIN integration', () => {
     fireEvent.change(screen.getByLabelText('Employee profile'), { target: { value: profileA } });
     fireEvent.click(screen.getByRole('button', { name: 'Issue or reset initial PIN' }));
     await waitFor(() => expect(fetchImpl.mock.calls.some(([input]) => String(input).endsWith('/initial-pin'))).toBe(true));
-    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
-    expect(await screen.findByLabelText('Username')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cerrar sesión' }));
+    expect(await screen.findByLabelText('Usuario')).toBeInTheDocument();
     resolvePin(response(200, { initial_pin: '882233' }));
     await waitFor(() => expect(document.body).not.toHaveTextContent('882233'));
     expect(screen.queryByLabelText('Temporary employee PIN')).not.toBeInTheDocument();

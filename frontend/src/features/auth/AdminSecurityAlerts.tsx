@@ -33,8 +33,8 @@ export function AdminSecurityAlerts({ status, request }: { status: string; reque
       setAlerts([]);
       setNextCursor(null);
       setError(reason instanceof AdminSecurityAlertsApiError && reason.status === 403
-        ? 'Lockout alerts are unavailable because your current Admin session does not have employee-management permission.'
-        : 'Lockout alerts could not be loaded. Check your Admin session and try again.');
+        ? 'Tu cuenta no puede ver los bloqueos del personal.'
+        : 'No se pudieron cargar los bloqueos. Intenta de nuevo.');
     } finally {
       if (operation.current === current) setLoading(false);
     }
@@ -63,7 +63,7 @@ export function AdminSecurityAlerts({ status, request }: { status: string; reque
       setAlerts(page.alerts); setNextCursor(page.next_cursor);
     } catch {
       if (operation.current !== current) return;
-      setError('The lockout alert was not confirmed as acknowledged. Refresh the current alert state before trying again.');
+      setError('No se pudo marcar como revisado. Actualiza e intenta de nuevo.');
     } finally {
       if (operation.current === current) setMutating(false);
     }
@@ -84,27 +84,27 @@ export function AdminSecurityAlerts({ status, request }: { status: string; reque
 
   if (status !== 'authenticated') return null;
 
-  return <section aria-label="Employee lockout alerts">
-    <h2>Employee lockout alerts</h2>
-    <p>Pending alerts are shared across Admins. Acknowledging one removes it from everyone’s pending list.</p>
+  return <section aria-label="Personal bloqueado">
+    <h2>Personal bloqueado</h2>
+    <p>Al marcar una como revisada, deja de aparecer para todos los administradores.</p>
     <button type="button" onClick={() => void refresh(undefined)} disabled={loading || mutating}>
-      {loading ? 'Refreshing lockout alerts…' : 'Refresh lockout alerts'}
+      {loading ? 'Actualizando…' : 'Actualizar'}
     </button>
-    {loading && <p role="status">Loading lockout alerts…</p>}
+    {loading && <p role="status">Cargando…</p>}
     {error && <p role="alert">{error}</p>}
-    {!loading && !error && alerts.length === 0 && <p>No pending lockout alerts.</p>}
+    {!loading && !error && alerts.length === 0 && <p>No hay personal bloqueado.</p>}
     {alerts.length > 0 && <ul>
       {alerts.map(alert => <li key={alert.id}>
         <span>{alert.login_identifier} — locked until <time dateTime={alert.locked_until}>{new Date(alert.locked_until).toLocaleString()}</time></span>
         <button type="button" onClick={() => void acknowledge(alert.id)} disabled={mutating}
-          aria-label={`Acknowledge lockout for ${alert.login_identifier}`}>
-          {mutating ? 'Acknowledging…' : 'Acknowledge'}
+          aria-label={`Marcar como revisado: ${alert.login_identifier}`}>
+          {mutating ? 'Guardando…' : 'Marcar como revisado'}
         </button>
       </li>)}
     </ul>}
-    <nav aria-label="Lockout alert pages">
-      <button type="button" onClick={goPrevious} disabled={!previous.length || loading || mutating}>Previous alerts</button>
-      <button type="button" onClick={goNext} disabled={!nextCursor || loading || mutating}>Next alerts</button>
+    <nav aria-label="Páginas">
+      <button type="button" onClick={goPrevious} disabled={!previous.length || loading || mutating}>Anteriores</button>
+      <button type="button" onClick={goNext} disabled={!nextCursor || loading || mutating}>Siguientes</button>
     </nav>
   </section>;
 }

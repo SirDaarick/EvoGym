@@ -172,13 +172,13 @@ export function ShiftCloseDialog({ isOpen, shiftId, shiftName, expectedCashMinor
         updatedAt: updated.closing_draft?.updated_at ?? new Date().toISOString(),
       });
       if (notifyParent) onDraftSaved?.(updated);
-      setDraftNotice('Avance guardado en el servidor. El turno sigue abierto y puedes seguir vendiendo.');
+      setDraftNotice('Avance guardado. El turno sigue abierto y puedes seguir vendiendo.');
     } catch (reason) {
       dirtyRef.current = true;
       setDraftNotice(
         reason instanceof Error
-          ? `Avance guardado en este navegador; no se pudo sincronizar (${reason.message}).`
-          : 'Avance guardado en este navegador; no se pudo sincronizar con el servidor.',
+          ? `Avance guardado solo en esta computadora (${reason.message}).`
+          : 'Avance guardado solo en esta computadora; no hay conexión.',
       );
     } finally {
       setSavingDraft(false);
@@ -262,7 +262,7 @@ export function ShiftCloseDialog({ isOpen, shiftId, shiftName, expectedCashMinor
   function prepareReview(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (actualTotal === null || !Number.isSafeInteger(actualTotal) || actualTotal < 0) {
-      setFormError(mode === 'manual' ? 'Escribe un importe válido, con hasta dos decimales.' : 'Revisa las cantidades: solo enteros no negativos dentro del límite permitido.');
+      setFormError(mode === 'manual' ? 'Escribe un importe válido, con hasta dos decimales.' : 'Revisa las cantidades: usa solo números enteros.');
       return;
     }
     const diff = actualTotal - expectedCashMinor;
@@ -305,7 +305,7 @@ export function ShiftCloseDialog({ isOpen, shiftId, shiftName, expectedCashMinor
         ...(review.denominations ? { denomination_counts: review.denominations.map(row => ({ denomination_minor: row.valueMinor, quantity: row.quantity })) } : { counted_cash_minor: review.countedCashMinor }),
         ...(notes ? { closing_notes: notes } : {}),
       });
-      if (closed.status !== 'closed') throw new Error('El servidor no confirmó el cierre.');
+      if (closed.status !== 'closed') throw new Error('No pudimos confirmar el cierre. Revisa el turno antes de intentar de nuevo.');
       clearLocalCloseDraft(shiftId);
       if (dialogRef.current?.open) dialogRef.current.close();
       await onSuccess();
@@ -323,7 +323,7 @@ export function ShiftCloseDialog({ isOpen, shiftId, shiftName, expectedCashMinor
           return;
         }
       } catch { /* Keep the submitted values available for an identical retry. */ }
-      setFormError(reason instanceof Error ? reason.message : 'No se pudo confirmar el cierre. El conteo permanece disponible para reintentar.');
+      setFormError(reason instanceof Error ? reason.message : 'No se pudo confirmar el cierre. Tu conteo sigue guardado; intenta de nuevo.');
     }
   }
 
@@ -392,7 +392,7 @@ function ShiftCloseDialogView({ isOpen, shiftName, expectedCashMinor, expectedCa
                         <span className={`switch-caption ${entryMode === 'amount' ? 'is-active' : ''}`}>Importe ($)</span>
 
                         {/* Accessible radio buttons for test and AT compatibility */}
-                        <div className="sr-only" role="radiogroup" aria-label="Modo de captura de desglose">
+                        <div className="sr-only" role="radiogroup" aria-label="Cómo contar el efectivo">
                           <button
                             type="button"
                             role="radio"

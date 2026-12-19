@@ -27,7 +27,7 @@ export function usePayroll(branchId: string) {
 
   return useMutation({
     mutationFn: async ({ dialog, amountMinor, nextAdvanceMinor, notes, method, nextAdvanceMethod }: PayrollSubmission) => {
-      if (!request) throw new Error('La sesión Admin no está disponible. Vuelve a iniciar sesión.');
+      if (!request) throw new Error('Tu sesión terminó. Vuelve a iniciar sesión.');
       const target = { branch_id: branchId, staff_profile_id: dialog.item.profile_id, week_start: dialog.targetWeek };
       if (dialog.mode === 'advance') {
         await recordPayrollAdvance(request, { ...target, amount_minor: amountMinor!, payment_method: method, ...(notes ? { notes } : {}) }, dialog.key);

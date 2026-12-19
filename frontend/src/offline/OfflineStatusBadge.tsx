@@ -12,10 +12,10 @@ export function OfflineStatusBadge() {
     return (
       <div
         className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-full bg-amber-500/15 text-amber-400 border border-amber-500/30"
-        title="Operando sin conexión. Los eventos se guardan localmente y se sincronizarán al recuperar red."
+        title="Sin internet. Lo que registres se guarda aquí y se enviará al volver la conexión."
       >
         <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
-        <span>Modo Contingencia</span>
+        <span>Sin internet</span>
         {pendingCount > 0 && (
           <span className="px-1.5 py-0.2 rounded-full bg-amber-500/30 text-[10px]">
             {pendingCount}
@@ -29,7 +29,7 @@ export function OfflineStatusBadge() {
     return (
       <div
         className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-full bg-blue-500/15 text-blue-400 border border-blue-500/30"
-        title="Sincronizando eventos locales con el servidor..."
+        title="Enviando lo que registraste sin internet…"
       >
         <svg
           className="w-3 h-3 animate-spin"
@@ -40,7 +40,7 @@ export function OfflineStatusBadge() {
         >
           <circle cx="12" cy="12" r="10" strokeDasharray="32" strokeLinecap="round" />
         </svg>
-        <span>Sincronizando{pendingCount > 0 ? ` (${pendingCount})` : ''}</span>
+        <span>Enviando{pendingCount > 0 ? ` (${pendingCount})` : ''}</span>
       </div>
     );
   }
@@ -50,16 +50,16 @@ export function OfflineStatusBadge() {
       <button
         onClick={() => flushNow()}
         className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-full bg-rose-500/15 text-rose-400 border border-rose-500/30 hover:bg-rose-500/25 transition-colors cursor-pointer"
-        title={error || 'Error al sincronizar. Haz clic para reintentar.'}
+        title={error || 'No se pudo enviar. Haz clic para intentar de nuevo.'}
       >
         <span className="w-2 h-2 rounded-full bg-rose-400" />
-        <span>Reintentar sync ({pendingCount})</span>
+        <span>Reintentar envío ({pendingCount})</span>
       </button>
     );
   }
 
   if (pendingCount > 0) {
-    return <div role="status">Pending sync ({pendingCount})</div>;
+    return <div role="status">Por enviar ({pendingCount})</div>;
   }
 
   // Synced
@@ -68,10 +68,10 @@ export function OfflineStatusBadge() {
   return (
     <div
       className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
-      title={timeFormatted ? `Sincronizado a las ${timeFormatted}` : 'Conectado'}
+      title={timeFormatted ? `Todo guardado a las ${timeFormatted}` : 'Conectado'}
     >
       <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-      <span>Sincronizado</span>
+      <span>En línea</span>
     </div>
   );
 }

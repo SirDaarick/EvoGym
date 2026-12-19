@@ -330,7 +330,7 @@ describe('live reception cash checkout', () => {
       throw new Error(path);
     });
     render(<ApiReceptionHome request={request} actorId="actor" />);
-    expect(await screen.findByText(/compra está pendiente de confirmación/)).toBeVisible();
+    expect(await screen.findByText(/No sabemos si la última compra se guardó/)).toBeVisible();
     expect(request.mock.calls.some(([path]) => path.endsWith('/product-sales'))).toBe(false);
     expect(sessionStorage.getItem('evogym:product-sale:actor')).not.toBeNull();
   });
@@ -350,7 +350,7 @@ describe('live reception cash checkout', () => {
       throw new Error(path);
     });
     render(<ApiReceptionHome request={request} actorId="actor" />);
-    await userEvent.click(await screen.findByRole('button', { name: 'Resolver compra pendiente' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Revisar última compra' }));
     expect(await screen.findByText(status === 'completed' ? 'Compra registrada.' : 'La compra no se registró y fue cancelada.')).toBeVisible();
     expect(sessionStorage.getItem('evogym:product-sale:actor')).toBeNull();
     expect(request.mock.calls.some(([path]) => path.endsWith('/product-sales'))).toBe(false);
@@ -368,7 +368,7 @@ describe('live reception cash checkout', () => {
       throw new Error(path);
     });
     render(<ApiReceptionHome request={request} actorId="actor" />);
-    expect(await screen.findByRole('button', { name: 'Resolver compra pendiente' })).toBeVisible();
+    expect(await screen.findByRole('button', { name: 'Revisar última compra' })).toBeVisible();
     expect(screen.getByText(/Compra pendiente de confirmar/)).toBeVisible();
   });
 
@@ -392,10 +392,10 @@ describe('live reception cash checkout', () => {
       throw new Error(path);
     });
     render(<ApiReceptionHome request={request} actorId="actor" />);
-    await userEvent.click(await screen.findByRole('button', { name: 'Resolver compra pendiente' }));
-    expect(await screen.findByRole('button', { name: 'Resolver compra pendiente' })).toBeVisible();
+    await userEvent.click(await screen.findByRole('button', { name: 'Revisar última compra' }));
+    expect(await screen.findByRole('button', { name: 'Revisar última compra' })).toBeVisible();
     expect(JSON.parse(sessionStorage.getItem('evogym:product-sale:actor')!).key).toBe('server');
-    await userEvent.click(screen.getByRole('button', { name: 'Resolver compra pendiente' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Revisar última compra' }));
     expect(await screen.findByText('La compra no se registró y fue cancelada.')).toBeVisible();
     expect(resolved).toEqual(['legacy', 'server']);
     expect(sessionStorage.getItem('evogym:product-sale:actor')).toBeNull();
@@ -502,7 +502,7 @@ it('opens guantes and casilleros modals from operational shortcuts in live mode'
     expect(await screen.findByRole('heading', { name: 'Guantes' })).toBeVisible();
 
     // Close Guantes modal
-    await userEvent.click(screen.getByRole('button', { name: 'Cerrar modal de guantes' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Cerrar ventana de guantes' }));
 
     // Click Casilleros shortcut
     const casillerosBtn = await screen.findByRole('button', { name: /Casilleros/ });
@@ -630,7 +630,7 @@ it('opens guantes and casilleros modals from operational shortcuts in live mode'
     const fetchCountBeforeConfirm = inventoryFetchedCount;
     await userEvent.click(screen.getByRole('button', { name: 'Confirmar merma' }));
 
-    expect(await screen.findByText('Merma registrada: 1 unidad(es) descontada(s) del inventario.')).toBeVisible();
+    expect(await screen.findByText('Merma registrada: 1 unidad menos en el inventario.')).toBeVisible();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     await vi.waitFor(() => expect(inventoryFetchedCount).toBeGreaterThan(fetchCountBeforeConfirm));
 

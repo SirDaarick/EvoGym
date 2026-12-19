@@ -76,10 +76,10 @@ async function readResponse<T>(
     ...(signal ? { signal } : {}),
   });
   if (!response.ok) {
-    let message = 'No se pudieron cargar los datos desde la API.';
-    if (response.status === 401) message = 'La sesión expiró. Inicia sesión nuevamente.';
-    else if (response.status === 403) message = 'No tienes autorización para consultar estos datos.';
-    else if (response.status === 404) message = 'El recurso solicitado no está disponible.';
+    let message = 'No se pudieron cargar los datos.';
+    if (response.status === 401) message = 'Tu sesión terminó. Inicia sesión nuevamente.';
+    else if (response.status === 403) message = 'No tienes permiso para consultar estos datos.';
+    else if (response.status === 404) message = 'No encontramos esa información.';
     throw Object.assign(new Error(message), { status: response.status });
   }
   return response.json() as Promise<T>;
@@ -191,7 +191,7 @@ export function ApiMembers({ role, request }: { role: Role; request: Authenticat
       if (pageParam === 1 && !isOnlineHint()) {
         const offlinePage = await loadLocalMembersPage();
         if (offlinePage) return offlinePage;
-        throw new Error('No se pudieron cargar los socios desde la API.');
+        throw new Error('No se pudieron cargar los socios.');
       }
       const params = new URLSearchParams({
         page: String(pageParam),
@@ -249,9 +249,9 @@ export function ApiMembers({ role, request }: { role: Role; request: Authenticat
   const isRefreshing = isFetching && !isPending && !isFetchingNextPage;
   const total = data?.pages[0]?.total ?? members.length;
   const errorMessage = error instanceof Error
-    ? (error.message !== 'offline' ? error.message : 'No se pudieron cargar los socios desde la API.')
+    ? (error.message !== 'offline' ? error.message : 'No se pudieron cargar los socios.')
     : error
-      ? 'No se pudieron cargar los socios desde la API.'
+      ? 'No se pudieron cargar los socios.'
       : '';
 
   const handleRefresh = useCallback(() => {
@@ -343,7 +343,7 @@ export function ApiNewMember({ role, request }: { role: Role; request: Authentic
       <PageHeader
         eyebrow="ALTA DE SOCIO"
         title="Nuevo socio"
-        description="Registra los datos del socio para habilitar su expediente."
+        description="Escribe sus datos. Después podrás cobrarle la membresía."
         />
       <Panel>
         <form onSubmit={handleRegister} className="flow">
@@ -534,7 +534,7 @@ export function ApiMemberDetail({ role, request, isAdmin }: { role: Role; reques
       } catch { /* proceed with error */ }
       setMember(null);
       setReload(null);
-      setError(reason instanceof Error && reason.message !== 'offline' ? reason.message : 'No se pudo cargar el expediente desde la API.');
+      setError(reason instanceof Error && reason.message !== 'offline' ? reason.message : 'No se pudo cargar la información del socio.');
     } finally {
       setLoading(false);
     }
@@ -564,7 +564,7 @@ export function ApiMemberDetail({ role, request, isAdmin }: { role: Role; reques
   async function recordOfflineCheckIn(signal: AbortSignal): Promise<{ ok: boolean; message: string }> {
     const db = openLocalDb();
     if (await db.meta.where('key').startsWith(`member-roster-uncertain:${memberId}:`).first()) {
-      return { ok: false, message: 'La información local del socio no está confirmada. Reintenta al recuperar la conexión.' };
+      return { ok: false, message: 'Sin internet no podemos confirmar los datos del socio.' };
     }
     const local = await db.members.get(memberId);
     if (!local || local.status !== 'active') {
@@ -613,13 +613,13 @@ export function ApiMemberDetail({ role, request, isAdmin }: { role: Role; reques
       if (!signal.aborted) pendingKeyRef.current = null;
       return { ok: true, message: 'Entrada registrada en contingencia.' };
     } catch {
-      return { ok: false, message: 'No se pudo registrar la entrada en contingencia.' };
+      return { ok: false, message: 'No se pudo guardar la entrada sin internet.' };
     }
   }
 
   async function recordCheckIn(): Promise<{ ok: boolean; message: string }> {
     const signal = checkInScopeRef.current?.signal;
-    if (!signal || signal.aborted || !reload || member?.id !== memberId) return { ok: false, message: 'El expediente solicitado no está disponible.' };
+    if (!signal || signal.aborted || !reload || member?.id !== memberId) return { ok: false, message: 'No encontramos a este socio.' };
     const period = reload.active_periods.find(p => p.is_current);
     if (!period) return { ok: false, message: 'La membresía debe estar activa para registrar entrada.' };
     if (!isOnlineHint()) {
@@ -677,7 +677,7 @@ export function ApiMemberDetail({ role, request, isAdmin }: { role: Role; reques
   useEffect(() => { void load(); }, [memberId, request]);
 
   if (loading && !member) return <SkeletonDetail label="Cargando expediente…" />;
-  if (error || !member || !reload) return <Panel><div role="alert">{error || 'El expediente solicitado no está disponible.'}</div><Link to={rolePath(role, 'members')}>Volver a socios</Link></Panel>;
+  if (error || !member || !reload) return <Panel><div role="alert">{error || 'No encontramos a este socio.'}</div><Link to={rolePath(role, 'members')}>Volver a socios</Link></Panel>;
   if (member.id !== memberId) return <SkeletonDetail label="Cargando expediente…" />;
 
   const detailMember: Member = {

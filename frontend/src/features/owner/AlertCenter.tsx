@@ -117,7 +117,7 @@ function alertWindow(period: AlertPeriod): { from?: string; to?: string } {
 const SYNC_FLAG_LABELS: Record<string, string> = {
   actor_not_authorized: 'Usuario sin autorización',
   linked_check_in: 'Entrada vinculada',
-  entitlement_denied_on_sync: 'Acceso denegado al sincronizar',
+  entitlement_denied_on_sync: 'Entrada sin internet con membresía no válida',
   orphan_shift_reference: 'Turno no encontrado',
   inventory_variance: 'Diferencia de inventario',
   price_drift: 'Precio distinto al vigente',
@@ -160,7 +160,7 @@ function salesAlertAmountText(alert: SalesAlert): string {
     case 'pending_payment':
       return `Saldo: ${formatMoney(alert.amount_minor)} MXN`;
     case 'pending_transfer':
-      return `Por conciliar: ${formatMoney(alert.amount_minor)} MXN`;
+      return `Por revisar: ${formatMoney(alert.amount_minor)} MXN`;
     case 'product_refund':
       return `Devuelto: ${formatMoney(alert.amount_minor)} MXN`;
     case 'failed_payment':
@@ -338,7 +338,7 @@ export function AlertCenter({ apiRequest: explicitRequest, branchId: explicitBra
         setPendingTransferMinor(overview?.finances?.pending_transfer_minor ?? 0);
       }
     }).catch(() => {
-      if (active) setOverviewDiscrepanciesError('No se pudieron cargar las discrepancias operativas.');
+      if (active) setOverviewDiscrepanciesError('No se pudieron cargar las diferencias.');
     });
     return () => { active = false; };
   }, [effectiveRequest, selectedBranchId, refreshTick, linkedFrom, linkedTo]);
@@ -433,7 +433,7 @@ export function AlertCenter({ apiRequest: explicitRequest, branchId: explicitBra
       setSecurityAlerts([]);
       setSecurityError(
         reason instanceof AdminSecurityAlertsApiError && reason.status === 403
-          ? 'Alertas de seguridad no disponibles sin permisos de gestión de personal.'
+          ? 'Tu cuenta no puede ver las alertas de seguridad.'
           : 'No se pudieron cargar los bloqueos de seguridad.'
       );
     } finally {
@@ -503,7 +503,7 @@ export function AlertCenter({ apiRequest: explicitRequest, branchId: explicitBra
         impactMinor: hasCost ? costMinor : priceMinor,
         impactFormatted: hasCost
           ? `Costo: ${formatMoney(costMinor)} MXN`
-          : `Valor ref.: ${formatMoney(priceMinor)} MXN`,
+          : `Valor: ${formatMoney(priceMinor)} MXN`,
         filterTarget: 'inventory_waste',
         actionLabel: 'Ver merma',
       });
@@ -785,9 +785,9 @@ export function AlertCenter({ apiRequest: explicitRequest, branchId: explicitBra
     return (
       <div className="alert-center-container">
         <PageHeader
-          eyebrow="PROPIETARIO · CENTRO DE CONTROL"
-          title="Centro de alertas operativas"
-          description="Consolidación de diferencias de caja, mermas de inventario, salidas de efectivo y transferencias bancarias pendientes de conciliación."
+          eyebrow="ALERTAS"
+          title="Alertas"
+          description="Lo que necesita tu atención: dinero que no cuadra, producto perdido, adeudos y pagos por revisar."
         />
         <Panel>
           <p className="alert-status-notice" role="status">Cargando centro de alertas…</p>
@@ -800,9 +800,9 @@ export function AlertCenter({ apiRequest: explicitRequest, branchId: explicitBra
     return (
       <div className="alert-center-container">
         <PageHeader
-          eyebrow="PROPIETARIO · CENTRO DE CONTROL"
-          title="Centro de alertas operativas"
-          description="Consolidación de diferencias de caja, mermas de inventario, salidas de efectivo y transferencias bancarias pendientes de conciliación."
+          eyebrow="ALERTAS"
+          title="Alertas"
+          description="Lo que necesita tu atención: dinero que no cuadra, producto perdido, adeudos y pagos por revisar."
         />
         <Panel>
           <p className="alert-status-notice" role="status">
@@ -832,9 +832,9 @@ export function AlertCenter({ apiRequest: explicitRequest, branchId: explicitBra
   return (
     <div className="alert-center-container">
       <PageHeader
-        eyebrow="PROPIETARIO · CENTRO DE CONTROL"
-        title="Centro de alertas operativas"
-        description="Consolidación de diferencias de caja, mermas de inventario, salidas de efectivo y transferencias bancarias pendientes de conciliación."
+        eyebrow="ALERTAS"
+        title="Alertas"
+        description="Lo que necesita tu atención: dinero que no cuadra, producto perdido, adeudos y pagos por revisar."
       />
 
       {isLiveMode ? (
@@ -896,8 +896,8 @@ export function AlertCenter({ apiRequest: explicitRequest, branchId: explicitBra
             ))}
           </div>
           {isLiveMode && <p className="muted">
-            Los cobros pendientes, las cancelaciones de casilleros, las alertas de costos y la sincronización no se limitan a estas fechas. Seguridad se consulta sin los filtros de sucursal y fecha.
-            {typeof period !== 'object' && ' Las diferencias de caja e inventario usan el periodo predeterminado del Resumen.'}
+            Los pagos pendientes, casilleros cancelados y cambios de costo aparecen aunque sean de otras fechas.
+            {typeof period !== 'object' && ' Las diferencias de caja e inventario son del periodo del Resumen.'}
           </p>}
       </Panel>
 
@@ -913,8 +913,8 @@ export function AlertCenter({ apiRequest: explicitRequest, branchId: explicitBra
           <p className="alert-kpi-value">{summary.totalCount}</p>
           <p className="alert-kpi-note">
             {summary.totalCount === 1
-              ? '1 evento operativo requiere atención.'
-              : `${summary.totalCount} eventos operativos requieren atención.`}
+              ? '1 asunto necesita tu atención.'
+              : `${summary.totalCount} asuntos necesitan tu atención.`}
           </p>
         </Panel>
 
@@ -930,8 +930,8 @@ export function AlertCenter({ apiRequest: explicitRequest, branchId: explicitBra
           </p>
           <p className="alert-kpi-note">
             {isLiveMode
-              ? 'Mermas y diferencias de arqueo registradas en sucursal.'
-              : 'Salidas no programadas y faltantes observados en arqueo.'}
+              ? 'Producto perdido o caja que no cuadró.'
+              : 'Gastos de caja y dinero faltante.'}
           </p>
           <Link to="/owner/shifts" className="alert-kpi-link">
             Revisar turnos →
@@ -949,7 +949,7 @@ export function AlertCenter({ apiRequest: explicitRequest, branchId: explicitBra
             {formatMoney(summary.pendingTransfersMinor)} MXN
           </p>
           <p className="alert-kpi-note">
-            Fondos no acreditados ni conciliados con estado bancario.
+            Falta confirmar que llegaron al banco.
           </p>
           <Link to="/owner/history" className="alert-kpi-link">
             Auditar historial →
@@ -1076,8 +1076,8 @@ export function AlertCenter({ apiRequest: explicitRequest, branchId: explicitBra
             <p className="alert-kpi-value">{debtOverrideAlerts.length}</p>
             <p className="alert-kpi-note">
               {debtOverrideAlerts.length === 1
-                ? '1 socio ingresó con autorización excepcional por adeudo.'
-                : `${debtOverrideAlerts.length} socios ingresaron con autorización excepcional por adeudo.`}
+                ? '1 socio entró debiendo dinero.'
+                : `${debtOverrideAlerts.length} socios entraron debiendo dinero.`}
             </p>
             <button
               type="button"
@@ -1098,8 +1098,8 @@ export function AlertCenter({ apiRequest: explicitRequest, branchId: explicitBra
             <p className="alert-kpi-value">{attendanceCorrectionAlerts.length}</p>
             <p className="alert-kpi-note">
               {attendanceCorrectionAlerts.length === 1
-                ? '1 corrección manual de asistencia realizada por recepción.'
-                : `${attendanceCorrectionAlerts.length} correcciones manuales de asistencia realizadas por recepción.`}
+                ? '1 corrección de asistencia hecha por recepción.'
+                : `${attendanceCorrectionAlerts.length} correcciones de asistencia hechas por recepción.`}
             </p>
             <button
               type="button"
@@ -1178,7 +1178,7 @@ export function AlertCenter({ apiRequest: explicitRequest, branchId: explicitBra
           <div
             className="alert-filter-pills"
             role="group"
-            aria-label="Filtrar incidencias por categoría"
+            aria-label="Filtrar alertas por tipo"
           >
             <button
               type="button"
@@ -1274,13 +1274,13 @@ export function AlertCenter({ apiRequest: explicitRequest, branchId: explicitBra
             <p className="alert-status-notice" role="status">Cargando entradas con adeudo…</p>
           ) : debtOverrideAlerts.length === 0 ? (
             <EmptyState title="Sin entradas con adeudo">
-              No hay autorizaciones excepcionales de acceso con deuda registradas.
+              Nadie ha entrado debiendo dinero.
             </EmptyState>
           ) : (
             <TableRegion label="Entradas con adeudo autorizadas">
               <table className="alert-table">
                 <caption>
-                  Alertas de accesos excepcionales con adeudo autorizados por personal de recepción.
+                  Socios que recepción dejó entrar aunque debían dinero.
                 </caption>
                 <thead>
                   <tr>
@@ -1329,7 +1329,7 @@ export function AlertCenter({ apiRequest: explicitRequest, branchId: explicitBra
             <TableRegion label="Correcciones de asistencia">
               <table className="alert-table">
                 <caption>
-                  Ajustes manuales y correcciones de asistencia de personal registrados por recepción.
+                  Cambios que recepción hizo en las entradas y salidas del personal.
                 </caption>
                 <thead>
                   <tr>
@@ -1381,7 +1381,7 @@ export function AlertCenter({ apiRequest: explicitRequest, branchId: explicitBra
             <TableRegion label="Mermas de inventario">
               <table className="alert-table">
                 <caption>
-                  Registros de merma de inventario capturados por recepción en la sucursal.
+                  Productos dañados, caducados o perdidos que reportó recepción.
                 </caption>
                 <thead>
                   <tr>
@@ -1408,7 +1408,7 @@ export function AlertCenter({ apiRequest: explicitRequest, branchId: explicitBra
                         {(alert.total_cost_minor ?? 0) > 0 ? (
                           <span>Costo: {formatMoney(alert.total_cost_minor)} MXN</span>
                         ) : (
-                          <span>Valor ref.: {formatMoney(alert.total_price_minor ?? 0)} MXN</span>
+                          <span>Valor: {formatMoney(alert.total_price_minor ?? 0)} MXN</span>
                         )}
                       </td>
                       <td>{alert.branch_name || activeBranchLabel || '—'}</td>
@@ -1432,13 +1432,13 @@ export function AlertCenter({ apiRequest: explicitRequest, branchId: explicitBra
             <p className="alert-status-notice" role="status">Cargando alertas de ventas…</p>
           ) : salesAlerts.length === 0 ? (
             <EmptyState title="Sin alertas de ventas">
-              No hay ventas con pagos pendientes, transferencias por conciliar ni devoluciones registradas.
+              No hay pagos pendientes, transferencias por revisar ni devoluciones.
             </EmptyState>
           ) : (
             <TableRegion label="Ventas">
               <table className="alert-table">
                 <caption>
-                  Ventas con pagos pendientes, transferencias por conciliar, devoluciones e incidencias de cobro.
+                  Ventas que aún se deben, transferencias por revisar y devoluciones.
                 </caption>
                 <thead>
                   <tr>
@@ -1504,7 +1504,7 @@ export function AlertCenter({ apiRequest: explicitRequest, branchId: explicitBra
             <TableRegion label="Cancelaciones de casilleros">
               <table className="alert-table">
                 <caption>
-                  Cancelaciones de casilleros registradas por recepción con cálculo proporcional y saldo devuelto.
+                  Casilleros que recepción canceló y cuánto se devolvió.
                 </caption>
                 <thead>
                   <tr>
@@ -1572,7 +1572,7 @@ export function AlertCenter({ apiRequest: explicitRequest, branchId: explicitBra
             <TableRegion label="Bloqueos de seguridad">
               <table className="alert-table">
                 <caption>
-                  Cuentas de personal bloqueadas por intentos fallidos de autenticación.
+                  Personal que escribió mal su PIN varias veces.
                 </caption>
                 <thead>
                   <tr>
@@ -1623,10 +1623,10 @@ export function AlertCenter({ apiRequest: explicitRequest, branchId: explicitBra
             transferencias pendientes para los criterios seleccionados.
           </EmptyState>
         ) : (
-          <TableRegion label="Centro de alertas operativas">
+          <TableRegion label="Alertas">
             <table className="alert-table">
               <caption>
-                Alertas operativas del periodo · Montos expresados en moneda nacional (MXN).
+                Montos en pesos mexicanos.
               </caption>
               <thead>
                 {table.getHeaderGroups().map(group => (
@@ -1686,10 +1686,10 @@ export function AlertCenter({ apiRequest: explicitRequest, branchId: explicitBra
       {isLiveMode && selectedBranchId && (
         <div className="alert-audit-grid">
           <Panel className="alert-audit-card">
-            <h2>Sincronización sin conexión</h2>
+            <h2>Registros hechos sin internet</h2>
             {syncError && (
               <p role="alert" className="alert-error-notice">
-                No se pudieron cargar las incidencias de sincronización.
+                No se pudieron cargar los registros hechos sin internet.
               </p>
             )}
             {syncFlags.length > 0 ? (
@@ -1704,7 +1704,7 @@ export function AlertCenter({ apiRequest: explicitRequest, branchId: explicitBra
                 ))}
               </ul>
             ) : (
-              !syncError && <p className="muted">No hay incidencias de sincronización abiertas.</p>
+              !syncError && <p className="muted">No hay registros pendientes de revisar.</p>
             )}
           </Panel>
 
@@ -1781,7 +1781,7 @@ export function AlertCenter({ apiRequest: explicitRequest, branchId: explicitBra
                   })}
                 </ul>
               ) : (
-                !overviewDiscrepanciesError && <p className="muted">No hay discrepancias de conteo registradas.</p>
+                !overviewDiscrepanciesError && <p className="muted">No hay diferencias de conteo.</p>
               )}
             </Panel>
           )}

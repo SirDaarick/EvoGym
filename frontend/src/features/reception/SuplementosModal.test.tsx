@@ -14,7 +14,7 @@ it('focuses the live dialog, preserves locked controls, and dismisses only on an
   }
   const { rerender } = render(view(false));
   const dialog = screen.getByRole('dialog', { name: 'Suplementos' });
-  const close = screen.getByRole('button', { name: 'Cerrar modal de suplementos' });
+  const close = screen.getByRole('button', { name: 'Cerrar ventana de suplementos' });
   const resolve = screen.getByRole('button', { name: 'Resolver compra pendiente' });
   expect(close).toHaveFocus();
 

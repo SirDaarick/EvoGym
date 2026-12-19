@@ -269,7 +269,7 @@ describe('StaffAttendanceView', () => {
       await waitFor(() => {
         expect(screen.getByText('Error al marcar entrada')).toBeInTheDocument();
         expect(
-          screen.getByText('La solicitud entra en conflicto con el estado actual.')
+          screen.getByText('Alguien cambió esta información. Actualiza la página e intenta de nuevo.')
         ).toBeInTheDocument();
       });
 
@@ -287,7 +287,7 @@ describe('StaffAttendanceView', () => {
       // Verify 403 forbidden error toast
       await waitFor(() => {
         expect(
-          screen.getByText('No tienes autorización para realizar esta acción.')
+          screen.getByText('No tienes permiso para realizar esta acción.')
         ).toBeInTheDocument();
       });
     });
@@ -523,7 +523,7 @@ describe('StaffAttendanceView', () => {
       await waitFor(() => {
         expect(screen.getByRole('dialog')).toBeInTheDocument();
       });
-      expect(screen.getByRole('heading', { name: 'Confirmar Entrada' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Confirmar entrada' })).toBeInTheDocument();
       expect(screen.getByText(/no tiene turno programado para hoy/)).toBeInTheDocument();
 
       // Option A: Cubrir a un compañero is available with Bob in dropdown
@@ -533,7 +533,7 @@ describe('StaffAttendanceView', () => {
       expect(screen.getByText('Bob (08:00 - 16:00)')).toBeInTheDocument();
 
       // Confirm button is disabled until a colleague is chosen
-      const confirmBtn = screen.getByRole('button', { name: 'Confirmar Entrada' });
+      const confirmBtn = screen.getByRole('button', { name: 'Confirmar entrada' });
       expect(confirmBtn).toBeDisabled();
 
       // Select Bob to cover in AnimatedList
@@ -600,7 +600,7 @@ describe('StaffAttendanceView', () => {
 
       expect(await screen.findByText('No se pudieron cargar las correcciones.')).toBeInTheDocument();
       expect(screen.getByText('No se pudieron cargar los horarios.')).toBeInTheDocument();
-      expect(screen.queryByText('Error al sincronizar asistencia.')).not.toBeInTheDocument();
+      expect(screen.queryByText('No se pudo cargar la asistencia.')).not.toBeInTheDocument();
     });
 
     it('does not render stale data from a previous branch after switching branches', async () => {

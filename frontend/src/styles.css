@@ -29,6 +29,8 @@
   --calendar-unknown-stroke: #c2410c;
 }
 
+:root { --color-card-hover: color-mix(in srgb, var(--color-primary) 45%, var(--color-divider)); }
+
 @layer base {
   body { margin: 0; background: var(--color-canvas); color: var(--color-ink); font-family: var(--font-sans); font-size: 16px; line-height: 1.5; }
   h1, h2, h3 { font-weight: 700; line-height: 1.2; text-wrap: balance; }
@@ -322,7 +324,7 @@
   .global-search-input-icon { position: absolute; left: 14px; color: var(--color-muted); pointer-events: none; flex-shrink: 0; }
   .global-search-input-wrap input { padding-left: 42px; height: 44px; border-radius: 12px; background: var(--color-canvas); border: 1px solid var(--color-divider); box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.04); font-size: 14.5px; transition: border-color 0.15s ease, box-shadow 0.15s ease; }
   .global-search-input-wrap input:focus { border-color: var(--color-primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-primary) 15%, transparent); }
-  .member-suggestions { position: absolute; z-index: 1000; top: 100%; left: 0; right: 0; margin-top: 6px; padding: 12px; max-height: 440px; overflow-y: auto; background: var(--color-surface); border: 1px solid var(--color-boundary); border-radius: 14px; box-shadow: var(--shadow-clay); }
+  .member-suggestions { position: absolute; z-index: 1000; top: 100%; left: 0; right: 0; margin-top: 6px; padding: 12px; max-height: 440px; overflow-y: auto; background: var(--color-surface); border: 1px solid var(--color-divider); border-radius: 14px; box-shadow: var(--shadow-clay); }
   .member-filter-pills { display: flex; gap: 6px; padding-bottom: 10px; margin-bottom: 10px; border-bottom: 1px solid var(--color-divider); overflow-x: auto; }
   .search-filter-jelly-wrap { display: flex; align-items: center; padding-bottom: 8px; margin-bottom: 8px; border-bottom: 1px solid var(--color-divider); overflow-x: auto; max-width: 100%; scrollbar-width: thin; -webkit-overflow-scrolling: touch; }
   .search-filter-jelly-wrap .jelly-radio { max-width: 100%; }
@@ -865,7 +867,7 @@
 
 .staff-modal-card {
   background: var(--color-surface);
-  border: 1px solid var(--color-boundary);
+  border: 1px solid var(--color-divider);
   border-radius: 24px;
   padding: 32px 28px;
   width: 100%;
@@ -1082,7 +1084,7 @@
 }
 
 .staff-table-region {
-  border: 1px solid var(--color-boundary);
+  border: 1px solid var(--color-divider);
   border-radius: 16px;
   overflow: hidden;
   background: var(--color-surface);
@@ -1169,7 +1171,7 @@
 
 .members-table-card {
   margin-top: 20px;
-  border: 1px solid var(--color-boundary);
+  border: 1px solid var(--color-divider);
   border-radius: var(--radius-panel, 18px);
   overflow: hidden;
   background: var(--color-surface);
@@ -1407,7 +1409,7 @@
 
 .members-skeleton {
   margin-top: 20px;
-  border: 1px solid var(--color-boundary);
+  border: 1px solid var(--color-divider);
   border-radius: var(--radius-panel, 18px);
   background: var(--color-surface);
   box-shadow: var(--shadow-clay);
@@ -1663,7 +1665,7 @@
 
 .devoluciones-item:hover {
   background: var(--color-canvas);
-  border-color: var(--color-boundary);
+  border-color: var(--color-card-hover);
 }
 
 .devoluciones-item.is-selected {
@@ -1765,7 +1767,7 @@
 
 .devoluciones-tile:hover {
   background: var(--color-canvas);
-  border-color: var(--color-boundary);
+  border-color: var(--color-card-hover);
 }
 
 .devoluciones-tile.is-selected {
@@ -1835,7 +1837,7 @@
 
 .product-clay-card:hover {
   transform: translateY(-2px);
-  border-color: var(--color-boundary);
+  border-color: var(--color-card-hover);
   box-shadow: 0 12px 24px rgba(35, 29, 31, 0.10), 0 4px 10px rgba(35, 29, 31, 0.06);
 }
 
@@ -2101,7 +2103,7 @@
   right: 0;
   z-index: 999;
   background: var(--color-surface);
-  border: 1px solid var(--color-boundary);
+  border: 1px solid var(--color-divider);
   border-radius: 14px;
   box-shadow: 0 20px 48px rgba(0, 0, 0, 0.28), 0 4px 12px rgba(0, 0, 0, 0.12);
   padding: 6px;
@@ -2571,7 +2573,7 @@
   min-height: 320px;
   padding: 24px;
   text-align: center;
-  border: 1px dashed var(--color-boundary);
+  border: 1px dashed var(--color-divider);
   border-radius: 20px;
   color: var(--color-muted);
   font-size: 14px;
@@ -2634,7 +2636,7 @@
 
 .guante-card:hover {
   transform: translateY(-2px);
-  border-color: var(--color-boundary);
+  border-color: var(--color-card-hover);
   box-shadow: 0 10px 22px rgba(35, 29, 31, 0.09);
 }
 
@@ -2895,7 +2897,7 @@
 
 .casillero-card:hover {
   transform: translateY(-2px);
-  border-color: var(--color-boundary);
+  border-color: var(--color-card-hover);
   box-shadow: 0 8px 18px rgba(35, 29, 31, 0.08);
 }
 
@@ -3536,12 +3538,14 @@
   min-width: 0;
   transition: transform 140ms ease, box-shadow 160ms ease, border-color 140ms ease;
 }
-.clay-card:hover { border-color: var(--color-boundary); }
+.clay-card:hover { border-color: var(--color-card-hover); }
 
 /* Keep controls usable without hiding content outside the page viewport. */
 .page-header, .header-actions, .header-search-group { flex-wrap: wrap; }
 .page-header > *, .panel > *, .header-search-group > * { min-width: 0; }
 .panel, .clay-card { overflow-wrap: anywhere; }
+.badge, .button { overflow-wrap: normal; white-space: nowrap; }
+.history-toggle { display: flex; width: fit-content; align-items: center; gap: 10px; min-height: 44px; margin: 0 0 20px auto; padding: 8px 16px; border: 1px solid var(--color-divider); border-radius: var(--radius-control); background: var(--color-surface); font-size: 14px; font-weight: 600; cursor: pointer; }
 button, select, .button, .header-actions .theme-toggle, .sidebar-toggle { min-height: 44px; }
 button, .button, .header-actions .theme-toggle, .sidebar-toggle { min-width: 44px; }
 @media (max-width: 640px) {
@@ -3737,3 +3741,13 @@ button, .button, .header-actions .theme-toggle, .sidebar-toggle { min-width: 44p
   transform: translateY(-50%);
   pointer-events: none;
 }
+
+.history-toggle input { flex: none; width: 18px; min-height: 18px; height: 18px; }
+.panel .period-bar { padding: 0; border: 0; background: none; box-shadow: none; }
+.staff-mgmt-page { display: flex; flex-direction: column; gap: 20px; }
+.workspace main { padding-bottom: 96px; }
+
+/* Tabs and filters of a page. */
+.page-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.page-chips button { min-height: 44px; padding: 8px 16px; border: 1px solid var(--color-divider); border-radius: 999px; background: var(--color-surface); color: var(--color-ink); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.page-chips button:is([aria-pressed='true'], [aria-selected='true']) { border-color: var(--color-ink); background: var(--color-ink); color: var(--color-surface); }

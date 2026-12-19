@@ -113,9 +113,9 @@ describe('finance tabs', () => {
     mount();
     expect(await screen.findByLabelText('Entradas y salidas diarias')).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Valores exactos del flujo diario' })).toBeInTheDocument();
-    expect(screen.getByLabelText('Conciliación del periodo en cascada')).toBeInTheDocument();
+    expect(screen.getByLabelText('De lo cobrado a lo que queda')).toBeInTheDocument();
     expect(screen.getByLabelText('Comparación de periodos')).toBeInTheDocument();
-    expect(screen.getByRole('region', { name: 'Desglose de conciliación del periodo' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Desglose de lo que queda' })).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Datos de comparación entre periodos' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Cobros netos confirmados por origen' })).not.toBeInTheDocument();
   });
@@ -123,34 +123,34 @@ describe('finance tabs', () => {
   it('calculates Cobros totals from every filtered row, while paging and method filters update independently', async () => {
     const user = userEvent.setup();
     render(<CollectionsHarness />);
-    expect(screen.getByRole('heading', { name: 'Cobros netos filtrados por origen' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Cuánto dejó cada concepto' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Distribución por origen' })).toBeInTheDocument();
     expect(screen.getByLabelText('Distribución de cobros por origen')).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Desglose porcentual por origen' })).toBeInTheDocument();
-    const rankingHeading = screen.getByRole('heading', { name: 'Cobros netos filtrados por origen' });
+    const rankingHeading = screen.getByRole('heading', { name: 'Cuánto dejó cada concepto' });
     const ranking = within(rankingHeading.closest('section')!);
     expect(ranking.getAllByText('Otros').length).toBeGreaterThan(0);
-    const totals = screen.getByRole('region', { name: 'Totales de cobros filtrados' });
-    expect(within(totals).getByText('Cobros brutos filtrados').parentElement).toHaveTextContent('231.00');
+    const totals = screen.getByRole('region', { name: 'Totales de cobros' });
+    expect(within(totals).getByText('Total cobrado').parentElement).toHaveTextContent('231.00');
     expect(ranking.getByText(/231\.00 MXN/)).toBeInTheDocument();
     expect(screen.getByText(/Página 1 de 2/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Siguiente' }));
     expect(screen.getByText(/Página 2 de 2/)).toBeInTheDocument();
     await user.selectOptions(screen.getByLabelText('Método'), 'card');
-    const filteredRankingHeading = screen.getByRole('heading', { name: 'Cobros netos filtrados por origen' });
+    const filteredRankingHeading = screen.getByRole('heading', { name: 'Cuánto dejó cada concepto' });
     expect(within(filteredRankingHeading.closest('section')!).getByText(/21\.00 MXN/)).toBeInTheDocument();
-    expect(within(totals).getByText('Cobros brutos filtrados').parentElement).toHaveTextContent('21.00');
+    expect(within(totals).getByText('Total cobrado').parentElement).toHaveTextContent('21.00');
     expect(screen.getByText(/Página 1 de 1/)).toBeInTheDocument();
-    expect(within(screen.getByRole('region', { name: 'Movimientos de cobros filtrados' })).getAllByRole('row')).toHaveLength(2);
+    expect(within(screen.getByRole('region', { name: 'Movimientos de cobros' })).getAllByRole('row')).toHaveLength(2);
     await user.type(screen.getByRole('searchbox', { name: /Buscar concepto/ }), 'event 21');
-    expect(within(screen.getByRole('region', { name: 'Totales de cobros filtrados' })).getByText('Cobros brutos filtrados').parentElement).toHaveTextContent('21.00');
+    expect(within(screen.getByRole('region', { name: 'Totales de cobros' })).getByText('Total cobrado').parentElement).toHaveTextContent('21.00');
     expect(screen.getByText(/Página 1 de 1/)).toBeInTheDocument();
   });
 
   it('rejects invalid ranges and does not display finance totals for invalid URL dates', () => {
     mount('/owner/expenses?tab=balance&from=2026-02-30&to=2026-03-01');
-    expect(screen.getByRole('alert')).toHaveTextContent(/periodo.*no válido/i);
-    expect(screen.queryByText('Balance registrado')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Periodo no válido' })).toBeVisible();
+    expect(screen.queryByText('Entradas menos salidas del periodo')).not.toBeInTheDocument();
   });
 
   it('searches gasto providers and reconciles the displayed filtered expense amount', async () => {
@@ -170,7 +170,7 @@ describe('finance tabs', () => {
     await user.selectOptions(screen.getByLabelText('Método'), 'card');
     expect(screen.getByText(/Vista impresa: Cobros/)).toBeInTheDocument();
     expect(screen.getByText(/Método: Tarjeta/)).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Exportar / imprimir' }));
+    await user.click(screen.getByRole('button', { name: 'Imprimir o guardar PDF' }));
     expect(print).toHaveBeenCalledOnce();
   });
 });

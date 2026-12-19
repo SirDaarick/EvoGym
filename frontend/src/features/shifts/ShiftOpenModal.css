@@ -418,3 +418,5 @@
     width: 100%;
   }
 }
+
+.shift-open-error { flex: none; padding: 12px 24px 0; }

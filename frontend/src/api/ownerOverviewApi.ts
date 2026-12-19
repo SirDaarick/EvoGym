@@ -16,14 +16,19 @@ export interface OwnerOverviewResponse {
   finances: { cash_minor: number; card_minor: number; confirmed_count: number; pending_transfer_minor: number;
     pending_transfer_count: number; shift_discrepancies: OverviewShiftDiscrepancy[];
     count_discrepancies: { shift_id: string; product: string; expected_quantity: number | null; physical_quantity: number }[];
-    by_method?: OverviewMethodRow[]; deposits?: OverviewDeposits };
+    by_method?: OverviewMethodRow[]; deposits?: OverviewDeposits;
+    expenses_minor?: number; by_family?: { label: string; amount_minor: number }[] };
+  daily?: { date: string; income_minor: number; expenses_minor: number; visits: number }[];
+  previous?: { from: string; to: string; confirmed_minor: number; total_check_ins: number };
   cancellations?: OverviewCancellations;
   members: { total_members: number; active_members: number; active_percent: number;
-    expiring_soon_count: number; expired_count: number };
+    expiring_soon_count: number; expired_count: number; debtors_count?: number; debt_minor?: number };
   attendance: { peak_hour: number | null;
-    total_check_ins: number; memberships_sold_count: number; memberships_renewed_count: number };
-  inventory: { low_stock_count: number; retail_units_sold: number; retail_revenue_minor: number };
-  staff: { next_payday: string; days_until_payday: number; estimated_payroll_minor: number; staff_on_duty_count: number; staff_absent_count: number };
+    total_check_ins: number; memberships_sold_count: number; memberships_renewed_count: number;
+    hourly?: { hour: number; visits: number }[] };
+  inventory: { low_stock_count: number; retail_units_sold: number; retail_revenue_minor: number;
+    low_stock_items?: { name: string; quantity: number }[]; top_products?: { name: string; units: number; amount_minor: number }[] };
+  staff: { next_payday: string; days_until_payday: number; estimated_payroll_minor: number; staff_on_duty_count: number; staff_absent_count: number; staff_total_count?: number };
   alerts: { total_count: number; category_counts: { category: string; count: number }[] };
   operations?: { registers_count: number; open_shifts_count: number; open_sync_flags_count: number };
 }
@@ -175,7 +180,7 @@ export interface SyncAuditFlag { id: string; branch_id: string; shift_id?: strin
 /** Open (unresolved) discrepancies raised while reconciling offline work. */
 export async function listOpenSyncFlags(request: AuthenticatedRequest, branchId: string): Promise<SyncAuditFlag[]> {
   const response = await request(`/api/v1/sync/audit-flags?branch_id=${encodeURIComponent(branchId)}`);
-  if (!response.ok) throw new Error('No se pudieron cargar las incidencias de sincronización.');
+  if (!response.ok) throw new Error('No se pudieron cargar los registros hechos sin internet.');
   const data = await response.json() as unknown;
   return Array.isArray(data) ? data as SyncAuditFlag[] : [];
 }

@@ -17,14 +17,14 @@ export interface AdminDevicePairingCode {
 
 export class StaffDevicesApiError extends Error {
   constructor(readonly status?: number) {
-    super('Device pairing could not be completed.');
+    super('No se pudo vincular el celular.');
     this.name = 'StaffDevicesApiError';
   }
 }
 
 export class StaffDevicesConfigurationError extends Error {
   constructor() {
-    super('Staff device pairing is not configured.');
+    super('La vinculación de celulares no está configurada.');
     this.name = 'StaffDevicesConfigurationError';
   }
 }

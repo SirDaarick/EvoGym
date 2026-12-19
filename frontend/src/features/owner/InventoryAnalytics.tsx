@@ -617,9 +617,9 @@ function LiveInventoryAnalytics({ apiRequest }: { apiRequest: AuthenticatedReque
       {loadError && <div role="alert"><Notice tone="error">{loadError}</Notice></div>}
       {/* Page Header */}
       <PageHeader
-        eyebrow="PROPIETARIO · INVENTARIO Y CATÁLOGO"
-        title="Gestión y Análisis de Inventario"
-        description="Control de catálogo de productos, existencias en tiempo real, rotación de inventario y análisis de ventas."
+        eyebrow="INVENTARIO"
+        title="Inventario"
+        description="Cuántas piezas quedan, qué se vende más y qué hace falta comprar."
         action={
           <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
             <Button
@@ -651,7 +651,7 @@ function LiveInventoryAnalytics({ apiRequest }: { apiRequest: AuthenticatedReque
       {/* Period Selection Controls */}
       <section className="inventory-analytics-controls" aria-label="Controles de período">
         <div className="inventory-period-group">
-          <span className="inventory-period-label">Período de análisis:</span>
+          <span className="inventory-period-label">Periodo:</span>
           {PERIOD_OPTIONS.map(opt => (
             <button
               key={opt.id}
@@ -678,7 +678,7 @@ function LiveInventoryAnalytics({ apiRequest }: { apiRequest: AuthenticatedReque
         {/* KPI 1: Productos activos y valor de catálogo */}
         <Panel className="inventory-kpi-card">
           <div className="inventory-kpi-header">
-            <p className="inventory-kpi-title">Catálogo y valor en piso</p>
+            <p className="inventory-kpi-title">Valor del inventario</p>
             <div className="inventory-kpi-icon-wrap" aria-hidden="true">
               <HugeiconsIcon icon={Coins01Icon} size={20} />
             </div>
@@ -701,7 +701,7 @@ function LiveInventoryAnalytics({ apiRequest }: { apiRequest: AuthenticatedReque
           </div>
           <p className="inventory-kpi-value">{analytics.kpis.totalRevenueFormatted} MXN</p>
           {hasIncompleteHistory && <p className="muted">
-            Importes históricos incompletos. Las cifras de ventas solo incluyen importes registrados.
+            Algunas ventas antiguas no tienen importe y no se sumaron.
           </p>}
           <div className="inventory-kpi-footer">
             <span>{analytics.kpis.totalUnitsSold} unidades vendidas</span>
@@ -737,7 +737,7 @@ function LiveInventoryAnalytics({ apiRequest }: { apiRequest: AuthenticatedReque
             <div>
               <h2 className="inventory-panel-title">Productos más vendidos</h2>
               <p className="inventory-panel-desc">
-                Top 5 productos con mayor rotación en el período seleccionado
+                Los 5 productos más vendidos del periodo
               </p>
             </div>
             <div
@@ -826,7 +826,7 @@ function LiveInventoryAnalytics({ apiRequest }: { apiRequest: AuthenticatedReque
           <div>
             <h2 className="inventory-panel-title">Catálogo de productos y existencias</h2>
             <p className="inventory-panel-desc">
-              Administración de precios, costos, disponibilidad de inventario y estado en catálogo
+              Cambia precios, costos y qué productos se pueden vender
             </p>
           </div>
         </div>
@@ -1064,7 +1064,7 @@ function LiveInventoryAnalytics({ apiRequest }: { apiRequest: AuthenticatedReque
                   onChange={e => setNewProductStock(e.target.value)}
                 />
                 <span className="muted" style={{ fontSize: '12px', marginTop: '4px', display: 'block' }}>
-                  Se registrará un movimiento de recepción inicial en el turno activo.
+                  Las piezas se sumarán al turno abierto.
                 </span>
               </div>
 
@@ -1102,7 +1102,7 @@ function LiveInventoryAnalytics({ apiRequest }: { apiRequest: AuthenticatedReque
                   Editar producto
                 </h2>
                 <p className="inventory-modal-desc">
-                  Actualiza precios, costos o datos de catálogo sin alterar registros de ventas previas.
+                  Los cambios no afectan las ventas que ya se hicieron.
                 </p>
               </div>
             </div>
@@ -1206,7 +1206,7 @@ function LiveInventoryAnalytics({ apiRequest }: { apiRequest: AuthenticatedReque
                 </h2>
                 <p className="inventory-modal-desc">
                   {confirmToggleProduct.active
-                    ? `El producto "${confirmToggleProduct.name}" ya no estará disponible para venta en recepción. Sus movimientos y ventas históricas se conservarán intactos.`
+                    ? `El producto "${confirmToggleProduct.name}" ya no estará disponible para venta en recepción. Sus ventas anteriores se conservan.`
                     : `El producto "${confirmToggleProduct.name}" volverá a estar disponible para cobro y control de inventario en recepción.`}
                 </p>
               </div>

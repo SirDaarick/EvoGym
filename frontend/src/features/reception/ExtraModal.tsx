@@ -134,12 +134,12 @@ export function ExtraModal({ isOpen, onClose, apiRequest, registerId }: ExtraMod
         <div className="guantes-modal-header">
           <div className="guantes-modal-title-group">
             <h2 id="extra-modal-title">Registrar Extra</h2>
-            <p className="muted">Registro de cambio aportado por recepción por falta de feria en caja</p>
+            <p className="muted">Dinero que alguien puso en la caja para dar cambio</p>
           </div>
           <button
             type="button"
             className="guantes-close-btn"
-            aria-label="Cerrar modal de extra"
+            aria-label="Cerrar ventana de extra"
             onClick={onClose}
           >
             ✕

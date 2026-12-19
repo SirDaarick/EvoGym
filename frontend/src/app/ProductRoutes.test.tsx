@@ -128,25 +128,24 @@ describe('ProductRoutes mode boundary', () => {
     expect(await screen.findByRole('button', { name: /Nuevo recepcionista/ })).toBeDisabled();
     await selectBranchWhenLoaded(branchId);
     expect(await screen.findByText('Ana Pérez')).toBeInTheDocument();
-    expect(screen.getAllByText('No disponible en API').length).toBeGreaterThan(0);
-    const staffPage = screen.getByRole('heading', { name: 'Equipo de Recepción' }).closest('.staff-mgmt-page') as HTMLElement;
+    expect(screen.getAllByText('Sin registrar').length).toBeGreaterThan(0);
+    const staffPage = screen.getByRole('heading', { name: 'Personal de recepción' }).closest('.staff-mgmt-page') as HTMLElement;
     expect(staffPage?.querySelector(':scope > header.page-header')).toBeInTheDocument();
     expect(within(staffPage!).getByRole('radiogroup', { name: 'Filtrar por estado' })).toBeInTheDocument();
     expect(within(staffPage!).getByRole('button', { name: /Nuevo recepcionista/ })).toBeEnabled();
     expect(within(staffPage!).getByRole('columnheader', { name: 'Turno' })).toBeInTheDocument();
     expect(within(staffPage!).getByRole('columnheader', { name: 'Sueldo mensual' })).toBeInTheDocument();
-    expect(within(staffPage!).getByRole('columnheader', { name: 'Credencial' })).toBeInTheDocument();
+    expect(screen.queryByText(/API/)).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Editar' }));
     expect(screen.getByText('Horario semanal recurrente')).toBeInTheDocument();
     expect(screen.getByLabelText('Sueldo mensual (MXN) *')).toBeDisabled();
-    expect(screen.getByRole('switch', { name: 'Estado de PIN no disponible en API' })).toHaveAttribute('aria-disabled', 'true');
     await userEvent.selectOptions(screen.getByLabelText('Vincular cuenta de acceso'), accountId);
     await userEvent.click(screen.getByRole('button', { name: 'Vincular cuenta' }));
     expect(await screen.findByRole('status')).toHaveTextContent(/quedó vinculada/);
     const pinButton = await screen.findByRole('button', { name: 'Emitir PIN' });
     expect(pinButton).toBeEnabled();
     await userEvent.click(pinButton);
-    expect(await screen.findByRole('heading', { name: 'PIN Inicial Generado' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'PIN nuevo' })).toBeInTheDocument();
     expect(adminSession.request).toHaveBeenCalledWith(`/api/v1/staff/credentials/${accountId}/initial-pin`, expect.anything());
   });
   it('opens the existing pairing design for the linked server account and issues only on request', async () => {
@@ -210,7 +209,7 @@ describe('ProductRoutes mode boundary', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Vincular Dispositivo' }));
     await userEvent.click(await screen.findByRole('button', { name: /generar nuevo/i }));
     await waitFor(() => expect(adminSession.request).toHaveBeenCalledWith(`/api/v1/admin/staff/${accountId}/device-pairing`, expect.objectContaining({ method: 'POST' })));
-    await userEvent.click(screen.getByRole('button', { name: 'Cerrar modal' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Cerrar ventana' }));
     resolveIssue(new Response(JSON.stringify({ id: '423e4567-e89b-42d3-a456-426614174000', pairing_code: '417305', expires_at: '2030-01-01T00:10:00Z' })));
 
     await userEvent.click(await screen.findByRole('button', { name: 'Vincular Dispositivo' }));
@@ -241,7 +240,7 @@ describe('ProductRoutes mode boundary', () => {
     expect(screen.getByTestId('pairing-code-display')).not.toHaveTextContent(/\d{3}-\d{3}/);
     expect(screen.queryByText(/iPhone 14 · Safari/)).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: /generar nuevo/i }));
-    expect(await screen.findByRole('alert')).toHaveTextContent(/no se pudo generar el código en el servidor/i);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/no se pudo generar el código/i);
     expect(screen.getByTestId('pairing-code-display')).not.toHaveTextContent(/\d{3}-\d{3}/);
     expect(localStorage.getItem('evogym:pairing_codes')).toBeNull();
   });
@@ -357,7 +356,7 @@ describe('ProductRoutes mode boundary', () => {
     access.principal = { kind: 'admin', identity: { is_owner: false, can_manage_employees: false } };
     render(withQuery(<MemoryRouter initialEntries={['/owner/staff']}><ProductRoutes /></MemoryRouter>));
     expect(await screen.findByRole('heading', { name: 'Personal' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Función no disponible' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Aún no está lista' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Emitir PIN' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Editar' })).not.toBeInTheDocument();
     // Only the header's register status lookup may run; the staff page itself must not call the API.

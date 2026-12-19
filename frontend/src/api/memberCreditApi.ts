@@ -22,7 +22,7 @@ export interface MemberCreditMovementPage {
 }
 
 const MESSAGES = {
-  403: 'No tienes autorización para registrar saldo a favor en esta caja.',
+  403: 'No tienes permiso para registrar saldo a favor en esta caja.',
   404: 'No se encontró el socio o la caja.',
   409: 'No se pudo registrar el saldo a favor. Verifica que la caja tenga un turno abierto.',
 };

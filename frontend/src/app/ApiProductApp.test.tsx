@@ -181,9 +181,9 @@ describe('API product routes', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Abrir Turno' }));
     await userEvent.selectOptions(await screen.findByLabelText('Forma de conteo'), 'manual');
     await userEvent.type(screen.getByLabelText('Fondo inicial (MXN)'), '0');
-    await userEvent.click(screen.getByRole('button', { name: 'Continuar a Inventario →' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Continuar a Resumen →' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Confirmar e Iniciar Turno' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Continuar al inventario →' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Continuar al resumen →' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Confirmar y abrir turno' }));
 
     await waitFor(() => expect(admin.request).toHaveBeenCalledWith('/api/v1/shifts/open', expect.objectContaining({ method: 'POST' })));
     const request = admin.request.mock.calls.find(([path]) => path === '/api/v1/shifts/open');
@@ -215,23 +215,23 @@ describe('API product routes', () => {
     await user.click(await screen.findByRole('button', { name: 'Abrir Turno' }));
     await user.type(await screen.findByLabelText('Billete $100.00 · cantidad'), '3');
     await user.type(screen.getByLabelText('Billete $50.00 · cantidad'), '4');
-    await user.click(screen.getByRole('button', { name: 'Continuar a Inventario →' }));
+    await user.click(screen.getByRole('button', { name: 'Continuar al inventario →' }));
     fireEvent.change(screen.getByLabelText('Stock físico de Protein'), { target: { value: '4' } });
     fireEvent.change(screen.getByLabelText('Stock físico de Water'), { target: { value: '11' } });
 
-    await user.click(screen.getByRole('button', { name: 'Continuar a Resumen →' }));
-    expect(screen.getByText('2. Inventario Inicial')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Continuar al resumen →' }));
+    expect(screen.getByText('Contar los productos')).toBeInTheDocument();
     expect(screen.getByRole('alert')).toHaveTextContent('Indica el motivo de la diferencia de Protein.');
     await user.selectOptions(screen.getByLabelText('Motivo de diferencia para Protein'), 'Otro motivo');
     await user.selectOptions(screen.getByLabelText('Motivo de diferencia para Water'), 'Otro motivo');
-    await user.click(screen.getByRole('button', { name: 'Continuar a Resumen →' }));
-    expect(screen.getByText('2. Inventario Inicial')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Continuar al resumen →' }));
+    expect(screen.getByText('Contar los productos')).toBeInTheDocument();
     expect(screen.getByRole('alert')).toHaveTextContent('Indica el motivo de la diferencia de Protein.');
     await user.type(screen.getAllByPlaceholderText('Especificar motivo...')[0], 'Conteo físico verificado');
     await user.selectOptions(screen.getByLabelText('Motivo de diferencia para Water'), 'Caducidad');
-    await user.click(screen.getByRole('button', { name: 'Continuar a Resumen →' }));
+    await user.click(screen.getByRole('button', { name: 'Continuar al resumen →' }));
 
-    const confirm = screen.getByRole('button', { name: 'Confirmar e Iniciar Turno' });
+    const confirm = screen.getByRole('button', { name: 'Confirmar y abrir turno' });
     await user.click(confirm);
     await waitFor(() => expect(admin.request).toHaveBeenCalledWith('/api/v1/shifts/open', expect.objectContaining({ method: 'POST' })));
     const payload = JSON.parse(String(admin.request.mock.calls.find(([path]) => path === '/api/v1/shifts/open')?.[1]?.body));
@@ -246,12 +246,12 @@ describe('API product routes', () => {
     expect(admin.request.mock.calls.filter(([path]) => path === '/api/v1/shifts/open')).toHaveLength(1);
 
     resolveOpen(new Response(JSON.stringify({ detail: 'Revisa los datos enviados.' }), { status: 422 }));
-    const dialog = screen.getByRole('dialog', { name: 'Iniciar Nuevo Turno de Trabajo' });
+    const dialog = screen.getByRole('dialog', { name: 'Abrir turno' });
     expect(await within(dialog).findByText('Revisa los datos enviados.')).toBeInTheDocument();
     expect(dialog).toHaveAttribute('open');
     expect(screen.getByLabelText('Billete $100.00 · cantidad')).toHaveValue('3');
     expect(screen.getByLabelText('Billete $50.00 · cantidad')).toHaveValue('4');
-    await user.click(screen.getByRole('button', { name: 'Continuar a Inventario →' }));
+    await user.click(screen.getByRole('button', { name: 'Continuar al inventario →' }));
     expect(screen.getByLabelText('Stock físico de Protein')).toHaveValue(4);
     expect(screen.getByLabelText('Stock físico de Water')).toHaveValue(11);
     expect(screen.getAllByPlaceholderText('Especificar motivo...')[0]).toHaveValue('Conteo físico verificado');
@@ -271,7 +271,7 @@ describe('API product routes', () => {
     });
     render(withQuery(<MemoryRouter initialEntries={['/owner/members']}><ProductRoutes /></MemoryRouter>));
     await userEvent.click(await screen.findByRole('button', { name: 'Caja cerrada · Abrir turno' }));
-    expect(await screen.findByRole('dialog', { name: 'Iniciar Nuevo Turno de Trabajo' })).toBeInTheDocument();
+    expect(await screen.findByRole('dialog', { name: 'Abrir turno' })).toBeInTheDocument();
   });
 
   it('opens the closing flow from the header shift button when the register is open', async () => {
@@ -310,7 +310,7 @@ describe('API product routes', () => {
       ? new Response('{}', { status: 403 })
       : new Response('{}'));
     render(withQuery(<MemoryRouter initialEntries={['/owner/members']}><ProductRoutes /></MemoryRouter>));
-    expect(await screen.findByText('No tienes autorización para consultar estos datos.')).toBeInTheDocument();
+    expect(await screen.findByText('No tienes permiso para consultar estos datos.')).toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: 'Buscar socio' })).toBeInTheDocument();
     expect(screen.queryByText('María López')).not.toBeInTheDocument();
   });
@@ -337,8 +337,8 @@ describe('API product routes', () => {
     expect(screen.getByText('$125.00 MXN')).toBeInTheDocument();
     expect(screen.queryByText(/0 meses/i)).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Historial de compras' })).toBeInTheDocument();
-    expect(screen.getAllByText('No disponible en esta integración')).toHaveLength(2);
-    expect(screen.queryByText(/Vencimiento: No disponible en esta integración/)).not.toBeInTheDocument();
+    expect(screen.getAllByText('Sin información')).toHaveLength(2);
+    expect(screen.queryByText(/Vencimiento: Sin información/)).not.toBeInTheDocument();
     expect(screen.queryByText('Sin asignación')).not.toBeInTheDocument();
     expect(await screen.findByText('Sin compras registradas')).toBeInTheDocument();
     expect(screen.getByRole('group', { name: 'Calendario de asistencias' })).toBeInTheDocument();
@@ -346,7 +346,7 @@ describe('API product routes', () => {
     expect(recentVisits.closest('details')).not.toHaveAttribute('open');
     await userEvent.click(recentVisits);
     expect(recentVisits.closest('details')).toHaveAttribute('open');
-    expect(screen.getByText('Períodos activos informados por la API; no representa el historial completo de pagos.')).toBeInTheDocument();
+    expect(screen.getByText('Membresías activas del socio.')).toBeInTheDocument();
     expect(screen.queryByText(/visitas totales/i)).not.toBeInTheDocument();
     expect(admin.request).toHaveBeenCalledWith(`/api/v1/members/${member.id}/reload?visit_limit=12`, expect.any(Object));
     await userEvent.click(screen.getByRole('tab', { name: 'Mostrador' }));
@@ -359,7 +359,7 @@ describe('API product routes', () => {
     const branchId = '423e4567-e89b-42d3-a456-426614174000';
     access.principal = { kind: 'employee', identity: { id: 'reception-1', display_name: 'Reception', is_owner: false, can_manage_employees: false }, branch: { branch_id: branchId }, session: { purpose: 'reception', accessToken: 'session-token' } };
     render(<MemoryRouter initialEntries={['/reception/staff']}><ProductRoutes /></MemoryRouter>);
-    expect(await screen.findByText('Pase de Lista del Personal')).toBeInTheDocument();
+    expect(await screen.findByText('Asistencia del personal')).toBeInTheDocument();
     expect(await screen.findByText('API Employee')).toBeInTheDocument();
     expect(screen.getByTestId('staff-card-profile-1')).not.toHaveTextContent('·');
     expect(screen.queryByText('Emigdio')).not.toBeInTheDocument();
@@ -394,7 +394,7 @@ describe('API product routes', () => {
       ? new Response('{}', { status: 404 })
       : new Response('{}'));
     render(<MemoryRouter initialEntries={[`/owner/members/${member.id}`]}><ProductRoutes /></MemoryRouter>);
-    expect(await screen.findByRole('alert')).toHaveTextContent('El recurso solicitado no está disponible.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('No encontramos esa información.');
     expect(screen.queryByText('Ada Lovelace')).not.toBeInTheDocument();
     expect(screen.queryByText('María López')).not.toBeInTheDocument();
   });
@@ -500,7 +500,7 @@ describe('API product routes', () => {
 
     // 1. Owner inventory route
     render(<MemoryRouter initialEntries={['/owner/inventory']}><ProductRoutes /></MemoryRouter>);
-    expect(await screen.findByRole('heading', { name: 'Gestión y Análisis de Inventario' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Inventario' })).toBeInTheDocument();
     expect(screen.queryByText('Esta pantalla conserva su acceso, pero la operación todavía no está conectada a la API.')).not.toBeInTheDocument();
 
     cleanup();
@@ -680,7 +680,7 @@ describe('API product routes', () => {
     });
 
     render(<MemoryRouter initialEntries={['/owner/gimi']}><ProductRoutes /></MemoryRouter>);
-    expect(await screen.findByRole('heading', { name: 'Monitor y Conocimiento de Gimi' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Gimi' })).toBeInTheDocument();
     expect(screen.queryByText('Esta pantalla conserva su acceso, pero la operación todavía no está conectada a la API.')).not.toBeInTheDocument();
   });
 });

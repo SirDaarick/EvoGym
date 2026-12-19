@@ -461,7 +461,7 @@ export function getMemberHabits(
       'Atleta altamente comprometido. Ideal para ofrecer promociones trimestrales o combos de suplementación.';
   } else if (weeklyVisits < 2) {
     engagementLevel = 'low';
-    engagementLabel = 'Baja frecuencia (<2 días/sem · Riesgo)';
+    engagementLabel = 'Viene poco (menos de 2 días por semana)';
     serviceRecommendation =
       'Socio con riesgo de abandono. Recepción debe animar su regreso y consultar cómo va con sus objetivos.';
   }

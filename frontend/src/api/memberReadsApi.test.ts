@@ -144,7 +144,7 @@ describe('memberReadsApi - getMemberReload', () => {
     });
 
     await expect(getMemberReload('mem-1', 'bad-token', mockConfig)).rejects.toThrow(
-      'La sesión expiró o se requiere autenticación.'
+      'Tu sesión terminó. Inicia sesión de nuevo.'
     );
   });
 

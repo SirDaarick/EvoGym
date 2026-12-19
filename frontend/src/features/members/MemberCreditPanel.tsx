@@ -223,7 +223,7 @@ export function MemberCreditPanel({ memberId, memberName, creditMinor, pendingMi
       {hasPendingBalance && debtContext && <>
         {debtContext.oldestAt
           ? <small>Adeudo pendiente más antiguo: <time dateTime={debtContext.oldestAt}>{debtDateFormat.format(new Date(debtContext.oldestAt))}</time></small>
-          : <small className="muted">Fecha del adeudo no disponible en esta sucursal.</small>}
+          : <small className="muted">Sin fecha registrada.</small>}
         <details className="record-credit-movements" onToggle={event => setDebtHistoryOpen(event.currentTarget.open)}>
           <summary>Entradas con adeudo</summary>
           {debtHistoryOpen && <DebtEntryHistory key={memberId} memberId={memberId} now={debtContext.now} apiRequest={apiRequest} />}

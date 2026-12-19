@@ -50,10 +50,10 @@ export function useStaffRoster(branchId: string) {
     seriesQuery.isLoading || payrollQuery.isLoading;
 
   let loadError = '';
-  if (!request) loadError = 'La sesión Admin no está disponible. Vuelve a iniciar sesión.';
-  else if (branchesQuery.isError) loadError = 'No se pudieron cargar las sucursales desde la API.';
+  if (!request) loadError = 'Tu sesión terminó. Vuelve a iniciar sesión.';
+  else if (branchesQuery.isError) loadError = 'No se pudieron cargar las sucursales.';
   else if (branchId && (profilesQuery.isError || accountsQuery.isError)) {
-    loadError = 'No se pudo cargar el personal de la sucursal. No se usaron datos locales.';
+    loadError = 'No se pudo cargar el personal de la sucursal.';
   } else if (branchId && payrollQuery.isError) loadError = 'No se pudo cargar la nómina de la sucursal.';
 
   /** Re-evaluates the payroll week and refetches every staff query. */

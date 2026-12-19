@@ -233,7 +233,7 @@ export async function createInventoryPurchase(
 export async function listPurchaseCostAlerts(request: AuthenticatedRequest, branchId: string): Promise<PurchaseCostAlert[]> {
   const res = await request(`/api/v1/inventory/branches/${encodeURIComponent(branchId)}/purchase-cost-alerts`);
   const page = await handleResponse<{ items: PurchaseCostAlert[] }>(res);
-  if (!Array.isArray(page.items)) throw new Error('Invalid purchase cost alerts response.');
+  if (!Array.isArray(page.items)) throw new Error('No se pudieron leer los cambios de costo.');
   return page.items;
 }
 

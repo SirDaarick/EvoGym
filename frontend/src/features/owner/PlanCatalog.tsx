@@ -167,7 +167,7 @@ function CatalogView({ plans, loading = false, loadError, refreshNotice, onSave,
         cell: ({ row }) => (
           <div>
             <div className="plan-table-name">{row.original.name}</div>
-            {row.original.legacy ? <small className="muted">Oferta previa · fuera del catálogo fuente</small> : null}
+            {row.original.legacy ? <small className="muted">Plan anterior</small> : null}
           </div>
         ),
       },
@@ -216,7 +216,7 @@ function CatalogView({ plans, loading = false, loadError, refreshNotice, onSave,
           <div>
             <div>{row.original.applicability}</div>
             <span className="plan-table-restriction-note muted">
-              {row.original.restriction || 'Registro de cobro pendiente de validación; no activa acceso automáticamente.'}
+              {row.original.restriction || 'Sin restricciones'}
             </span>
           </div>
         ),
@@ -284,9 +284,9 @@ function CatalogView({ plans, loading = false, loadError, refreshNotice, onSave,
   return (
     <div className="plan-catalog-root">
       <PageHeader
-        eyebrow="PROPIETARIO · GESTIÓN DE PLANES"
+        eyebrow="PLANES"
         title="Catálogo de planes"
-        description="Gestión integral de membresías y pases de visita. Define precios, vigencias operativas y disponibilidad para recepción."
+        description="Crea y edita las membresías y visitas que recepción puede cobrar."
       />
 
       {loadError ? <p role="alert">{loadError}</p> : null}
@@ -296,16 +296,16 @@ function CatalogView({ plans, loading = false, loadError, refreshNotice, onSave,
         <SkeletonStatGrid count={4} label="Cargando indicadores de planes…" />
       ) : (
         <div className="stat-grid">
-        <StatTile label="Total planes" value={counts.total} detail="Planes registrados en catálogo">
+        <StatTile label="Total planes" value={counts.total} detail="Guardados en el sistema">
           <HugeiconsIcon icon={Cash01Icon} size={20} aria-hidden="true" />
         </StatTile>
-        <StatTile label="Planes activos" value={counts.active} detail="Disponibles para cobro en recepción">
+        <StatTile label="Planes activos" value={counts.active} detail="Recepción los puede cobrar">
           <Badge tone="success">Activos</Badge>
         </StatTile>
-        <StatTile label="Membresías" value={counts.membership} detail="Planes de acceso periódico">
+        <StatTile label="Membresías" value={counts.membership} detail="Por semana, mes o año">
           <Badge tone="neutral">Membresías</Badge>
         </StatTile>
-        <StatTile label="Pases por visita" value={counts.visit} detail="Tarifas de acceso único">
+        <StatTile label="Pases por visita" value={counts.visit} detail="Pago por un día">
           <Badge tone="neutral">Visitas</Badge>
         </StatTile>
       </div>
@@ -385,7 +385,7 @@ function CatalogView({ plans, loading = false, loadError, refreshNotice, onSave,
         {/* TanStack Table */}
         <TableRegion label="Planes y visitas">
           <table>
-            <caption>MXN · catálogo administrado por el propietario</caption>
+            <caption>Precios en pesos mexicanos</caption>
             <thead>
               {table.getHeaderGroups().map(headerGroup => (
                 <tr key={headerGroup.id}>
@@ -428,7 +428,7 @@ function CatalogView({ plans, loading = false, loadError, refreshNotice, onSave,
       </Panel>
 
       <Notice tone="warning">
-        La beca de Box requiere selección del entrenador; no es tarifa general. Estudiantes y Box kids no se aprueban automáticamente. No se calculan fechas mensuales ni periodos de 30 días.
+        La beca de Box la autoriza el entrenador. Para Estudiantes y Box Kids, recepción confirma los requisitos antes de cobrar.
       </Notice>
 
 
@@ -456,7 +456,7 @@ function CatalogView({ plans, loading = false, loadError, refreshNotice, onSave,
                 type="button"
                 className="plan-modal-close-btn"
                 onClick={() => setConfirmTogglePlan(null)}
-                aria-label="Cerrar modal"
+                aria-label="Cerrar ventana"
               >
                 ×
               </button>
@@ -469,7 +469,7 @@ function CatalogView({ plans, loading = false, loadError, refreshNotice, onSave,
             </p>
             <Notice tone={confirmTogglePlan.active !== false ? 'warning' : 'neutral'}>
               {confirmTogglePlan.active !== false
-                ? 'La recepción ya no podrá ofrecerlo ni cobrarlo. Los registros históricos y cobros pasados se conservan intactos.'
+                ? 'La recepción ya no podrá ofrecerlo ni cobrarlo. Los cobros anteriores se conservan.'
                 : 'El plan volverá a estar disponible inmediatamente para la recepción.'}
             </Notice>
 

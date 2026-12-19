@@ -30,7 +30,7 @@ export function PendingBalanceModal({
       open
       onClose={onClose}
       title="Confirmar saldo pendiente"
-      closeLabel="Cerrar modal de saldo pendiente"
+      closeLabel="Cerrar ventana de saldo pendiente"
       maxWidth="480px"
       footer={
         <>
@@ -71,7 +71,7 @@ export function PendingBalanceModal({
           <strong style={{ textAlign: 'right' }}>{formatMoney(totalMinor)} MXN</strong>
 
           <span className="muted">Monto cubierto ahora:</span>
-          <strong style={{ textAlign: 'right', color: '#175D3B' }}>{formatMoney(coveredMinor)} MXN</strong>
+          <strong style={{ textAlign: 'right', color: 'var(--color-success)' }}>{formatMoney(coveredMinor)} MXN</strong>
 
           <span className="muted">Saldo pendiente por asignar:</span>
           <strong style={{ textAlign: 'right', color: 'var(--color-primary-ink)' }}>

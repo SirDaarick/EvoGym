@@ -24,7 +24,7 @@ function MoonIcon() {
 function initials(name: string) { return name.trim().split(/\s+/).slice(0, 2).map(part => part[0] ?? '').join('').toUpperCase() || '?'; }
 
 function signInErrorMessage(error: Error) {
-  if (!(error instanceof AdminAuthHttpError)) return 'No se pudo conectar con el servidor. Revisa tu conexión e intenta de nuevo.';
+  if (!(error instanceof AdminAuthHttpError)) return 'No hay conexión. Revisa tu internet e intenta de nuevo.';
   if (error.status === 401) return 'Usuario o contraseña incorrectos, o la sesión venció.';
   if (error.status === 429) return 'Demasiados intentos. Espera unos minutos.';
   return 'No se pudo iniciar sesión. Intenta de nuevo.';
@@ -201,7 +201,7 @@ export function StaffProfileSelection() {
           <p className="muted">{access.principal ? `Sesión activa para ${currentName}.` : pairingFlowVisible ? 'Quedará vinculado solo a tu perfil.' : showAdminSignIn || verifying ? 'Accede con tu cuenta de administrador para continuar.' : station ? `Recepción de ${station.branchName}. Toca tu nombre e ingresa tu PIN.` : 'Selecciona tu cuenta de personal para comenzar el turno u operaciones'}</p>
           {access.error && pairStatus !== 'error' && <p className="staff-pin-error" role="alert">{access.error}</p>}
           {admin.status === 'restoring' || access.loading ? <p role="status">Verificando acceso…</p> : null}
-          {admin.status === 'pendingapproval' && admin.approval?.method === 'totp' && <form className="staff-access-panel" onSubmit={event => void submitTotpApproval(event)} aria-label="Verificación con Google Authenticator">
+          {admin.status === 'pendingapproval' && admin.approval?.method === 'totp' && <form className="staff-access-panel" onSubmit={event => void submitTotpApproval(event)} aria-label="Confirma que eres tú">
             <h2>Verifica este dispositivo</h2>
             <p className="muted">Ingresa el código de 6 dígitos de Google Authenticator (o un código de respaldo).</p>
             <label className="staff-access-field">
@@ -212,7 +212,7 @@ export function StaffProfileSelection() {
             <Button variant="primary" type="submit" disabled={submitting || totpCode.trim().length < 6}>{submitting ? 'Verificando…' : 'Verificar y entrar'}</Button>
             <Button variant="secondary" type="button" disabled={submitting} onClick={() => { setTotpCode(''); setTotpError(''); admin.cancelPendingApproval(); }}>Cancelar</Button>
           </form>}
-          {admin.status === 'pendingapproval' && admin.approval?.method !== 'totp' && <section className="staff-access-panel" aria-label="Aprobación de dispositivo"><p role="status">Aprobando acceso de dispositivo en servidor…</p><Button variant="primary" disabled={submitting} onClick={() => void admin.pollApproval()}>Verificar aprobación</Button></section>}
+          {admin.status === 'pendingapproval' && admin.approval?.method !== 'totp' && <section className="staff-access-panel" aria-label="Aprobación de dispositivo"><p role="status">Autorizando este dispositivo…</p><Button variant="primary" disabled={submitting} onClick={() => void admin.pollApproval()}>Verificar aprobación</Button></section>}
           {showAdminSignIn && !pairingFlowVisible && admin.error && <p className="staff-pin-error" role="alert">{signInErrorMessage(admin.error)}</p>}
           {showAdminSignIn && !pairingFlowVisible && <form className="staff-access-panel" onSubmit={event => void submitAdmin(event)} aria-label="Acceso de administrador">
             <label className="staff-access-field"><span>Usuario Admin</span><input autoComplete="username" name="login_identifier" value={username} onChange={event => setUsername(event.target.value)} disabled={submitting} /></label>
@@ -225,7 +225,7 @@ export function StaffProfileSelection() {
           </form>}
           {!access.principal && !verifying && !pairingFlowVisible && access.canUnlinkPairedDevice && <div className="staff-login-link-container">
             <Button variant="secondary" className="staff-login-link" disabled={submitting || access.loading} onClick={() => {
-              if (window.confirm('Desvincular este dispositivo? Para volver a entrar, un Admin tendrá que generar un nuevo código de vinculación.')) {
+              if (window.confirm('Desvincular este dispositivo? Para volver a entrar, un administrador tendrá que generar un nuevo código de vinculación.')) {
                 void access.unlinkPairedDevice().catch(() => undefined);
               }
             }}>Desvincular este dispositivo</Button>
@@ -250,10 +250,10 @@ export function StaffProfileSelection() {
           <div className="staff-avatar staff-avatar-modal" aria-hidden="true">{initials(access.principal.identity.display_name)}</div>
           <strong>{access.principal.identity.display_name}</strong>
           {access.principal.kind === 'employee' && <p>{access.principal.branch.branch_name}</p>}
-          <p role="status">Identidad verificada por el servidor. Las operaciones disponibles dependen de los permisos del servidor.</p>
+          <p role="status">Acceso confirmado.</p>
           <Button variant="secondary" disabled={submitting} onClick={() => void signOut()}>Cerrar sesión</Button>
         </section> : <>
-          {admin.status === 'authenticated' && !adminIdentity && <p role="alert">La sesión Admin no devolvió una identidad válida. Vuelve a iniciar sesión.</p>}
+          {admin.status === 'authenticated' && !adminIdentity && <p role="alert">No pudimos confirmar tu cuenta. Vuelve a iniciar sesión.</p>}
           {!showAdminSignIn && !verifying && !access.loading && cards.length > 0 && <section className="staff-reception-section" aria-label="Perfiles disponibles"><div className="staff-grid-row staff-grid-row-1">
             {cards.map(identity => <Button key={`${identity.kind}:${identity.id}`} variant="secondary" className={`staff-card ${identity.kind === 'admin' ? 'staff-admin-card' : 'staff-recep-card'}`} onClick={() => selectIdentity(identity)} disabled={identity.kind === 'unlinked'} aria-label={`${identity.display_name}${identity.kind === 'admin' ? ' · Admin' : identity.kind === 'unlinked' ? ` · Pendiente de vincular cuenta · ${identity.branch_profiles[0]?.branch_name ?? ''}` : ' · Personal'}`}>
               <div className={`staff-avatar ${identity.kind === 'admin' ? 'staff-avatar-admin' : 'staff-avatar-recep'}`} aria-hidden="true">{initials(identity.display_name)}</div><strong className="staff-name">{identity.display_name}</strong>{identity.kind === 'admin' && <span>Admin</span>}{identity.kind === 'unlinked' && <span>Pendiente de vincular cuenta · {identity.branch_profiles[0]?.branch_name}</span>}

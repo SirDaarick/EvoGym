@@ -85,7 +85,7 @@ export async function executeOfflineCashSale(ctx: SaleContext, onlineIdempotency
   ui.resetCart();
   ui.invalidateStock();
   ui.setError(false);
-  ui.setMessage(`Venta en contingencia registrada. Folio: ${res.eventId}`);
+  ui.setMessage(`Venta guardada sin internet. Folio: ${res.eventId}`);
   return res;
 }
 
@@ -111,7 +111,7 @@ export async function runCashSale(ctx: SaleContext) {
       return;
     } catch {
       ui.setError(true);
-      ui.setMessage('No se pudo registrar la venta en contingencia.');
+      ui.setMessage('No se pudo guardar la venta sin internet.');
       return;
     }
   }

@@ -14,7 +14,7 @@ export function IssuedPinDialog({ pin, description, employeeName, onClose }: Pro
     <Dialog
       open
       onClose={onClose}
-      title="PIN Inicial Generado"
+      title="PIN nuevo"
       description={description}
       maxWidth="420px"
       hideCloseButton

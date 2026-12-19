@@ -19,8 +19,8 @@ function safeFailure(error: unknown): string {
   if (error instanceof StaffCredentialsConfigurationError) return error.message;
   if (error instanceof StaffCredentialsApiError && error.status === 429) return error.message;
   if (error instanceof StaffCredentialsApiError && error.status === 401) return error.message;
-  if (error instanceof StaffCredentialsApiError && error.status === 413) return 'The submitted information is too large. Check the fields and try again.';
-  return 'The PIN could not be changed. Check your connection and try again.';
+  if (error instanceof StaffCredentialsApiError && error.status === 413) return 'Revisa los datos e intenta de nuevo.';
+  return 'No se pudo cambiar el PIN. Revisa tu internet e intenta de nuevo.';
 }
 
 export function FirstPinChangePage({ apiOrigin, fetchImpl }: FirstPinChangePageProps) {
@@ -63,15 +63,15 @@ export function FirstPinChangePage({ apiOrigin, fetchImpl }: FirstPinChangePageP
     if (!branchIsValid || submitting || submitInFlight.current) return;
     report('');
     if (!loginIdentifier.trim() || !/^\d{6}$/.test(currentPin) || !/^\d{6}$/.test(newPin)) {
-      report('Enter your login identifier and six-digit current and new PINs.');
+      report('Escribe tu usuario, tu PIN actual y el nuevo. Cada PIN tiene seis números.');
       return;
     }
     if (currentPin === newPin) {
-      report('Choose a new PIN that is different from your current PIN.');
+      report('El PIN nuevo debe ser diferente al actual.');
       return;
     }
     if (newPin !== confirmation) {
-      report('The new PIN and confirmation do not match.');
+      report('Los PIN nuevos no coinciden.');
       return;
     }
     const submitted = { loginIdentifier: loginIdentifier.trim(), branchId, currentPin, newPin };
@@ -100,23 +100,23 @@ export function FirstPinChangePage({ apiOrigin, fetchImpl }: FirstPinChangePageP
   return <ProfileEntryLayout>
     <main className="staff-selection-main" id="main-content" tabIndex={-1} aria-labelledby="first-pin-title">
       <div className="staff-selection-heading">
-        <h1 id="first-pin-title">Change your initial PIN</h1>
+        <h1 id="first-pin-title">Cambia tu PIN</h1>
         {branchIsValid ? <>
-          <p className="muted">This page uses the branch context supplied by your administrator. It does not grant access by itself.</p>
-          <p className="muted">Your temporary PIN expires after 7 days. Change it before signing in to employee services.</p>
+          <p className="muted">Usa el PIN temporal que te dio tu administrador.</p>
+          <p className="muted">El PIN temporal dura 7 días. Cámbialo para poder entrar.</p>
           <form className="staff-access-panel" onSubmit={event => void submit(event)}>
-            <Field label="Login identifier" id="first-pin-login" name="login_identifier" autoComplete="username" required
+            <Field label="Usuario" id="first-pin-login" name="login_identifier" autoComplete="username" required
               value={loginIdentifier} onChange={event => setLoginIdentifier(event.target.value)} disabled={submitting} />
-            <Field label="Temporary current PIN" id="first-pin-current" name="current_pin" type="password" inputMode="numeric" autoComplete="off"
+            <Field label="PIN temporal" id="first-pin-current" name="current_pin" type="password" inputMode="numeric" autoComplete="off"
               pattern="[0-9]{6}" maxLength={6} required value={currentPin} onChange={event => setCurrentPin(event.target.value)} disabled={submitting} />
-            <Field label="New six-digit PIN" id="first-pin-new" name="new_pin" type="password" inputMode="numeric" autoComplete="new-password"
+            <Field label="PIN nuevo (6 números)" id="first-pin-new" name="new_pin" type="password" inputMode="numeric" autoComplete="new-password"
               pattern="[0-9]{6}" maxLength={6} required value={newPin} onChange={event => setNewPin(event.target.value)} disabled={submitting} />
-            <Field label="Confirm new PIN" id="first-pin-confirm" name="pin_confirmation" type="password" inputMode="numeric" autoComplete="new-password"
+            <Field label="Repite el PIN nuevo" id="first-pin-confirm" name="pin_confirmation" type="password" inputMode="numeric" autoComplete="new-password"
               pattern="[0-9]{6}" maxLength={6} required value={confirmation} onChange={event => setConfirmation(event.target.value)} disabled={submitting} />
-            <Button variant="primary" type="submit" disabled={submitting}>{submitting ? 'Changing PIN…' : 'Change PIN'}</Button>
+            <Button variant="primary" type="submit" disabled={submitting}>{submitting ? 'Guardando…' : 'Guardar PIN'}</Button>
           </form>
           {message && messageBranchId === branchId && <p role={success ? 'status' : 'alert'}>{message}</p>}
-        </> : <p role="alert">This link is missing valid branch context. Ask your administrator for a new branch-specific link.</p>}
+        </> : <p role="alert">Este enlace no sirve. Pide uno nuevo a tu administrador.</p>}
       </div>
     </main>
   </ProfileEntryLayout>;

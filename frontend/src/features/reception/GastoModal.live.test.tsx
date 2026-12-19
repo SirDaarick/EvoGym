@@ -47,7 +47,7 @@ it('blocks dismissal during an expense submission and allows it again afterward'
   await userEvent.click(screen.getByRole('radio', { name: 'Limpieza' }));
   await userEvent.click(screen.getByRole('button', { name: /^Registrar gasto/ }));
   const dialog = screen.getByRole('dialog', { name: 'Registrar Gasto' });
-  const close = screen.getByRole('button', { name: 'Cerrar modal de gasto' });
+  const close = screen.getByRole('button', { name: 'Cerrar ventana de gasto' });
   expect(close).toBeDisabled();
   expect(fireEvent(dialog, new Event('cancel', { cancelable: true }))).toBe(false);
   fireEvent.pointerDown(dialog);

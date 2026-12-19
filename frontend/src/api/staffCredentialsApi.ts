@@ -36,17 +36,17 @@ export interface IssuedReceptionStation extends ReceptionStationChoice {
 
 export class StaffCredentialsApiError extends Error {
   constructor(readonly status?: number) {
-    super(status === 429 ? 'Too many attempts. Wait a few minutes before trying again.'
-      : status === 401 ? 'Your Admin session or employee credentials could not be verified.'
-        : status === 404 ? 'The selected branch, employee, or account is no longer available.'
-          : 'The request could not be completed. Check your connection and try again.');
+    super(status === 429 ? 'Demasiados intentos. Espera unos minutos.'
+      : status === 401 ? 'No pudimos confirmar tu sesión. Inicia sesión de nuevo.'
+        : status === 404 ? 'La sucursal, persona o cuenta ya no está disponible.'
+          : 'No se pudo completar. Revisa tu internet e intenta de nuevo.');
     this.name = 'StaffCredentialsApiError';
   }
 }
 
 export class StaffCredentialsConfigurationError extends Error {
   constructor() {
-    super('The employee PIN service is not configured. Contact your administrator.');
+    super('El cambio de PIN no está configurado. Avisa al administrador.');
     this.name = 'StaffCredentialsConfigurationError';
   }
 }

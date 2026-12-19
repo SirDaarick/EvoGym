@@ -1,11 +1,12 @@
 .finance-page {
-  --finance-accent: #bd561c;
-  --finance-outflow: #506574;
+  --finance-accent: var(--chart-money);
+  --finance-outflow: var(--chart-spend);
   --finance-income: #10b981;
   --finance-surface: var(--color-surface, #fffdfa);
-  --finance-border: var(--color-border, #e5ddd6);
+  --finance-border: var(--color-divider);
   --finance-ink: var(--color-ink, #292421);
   min-width: 0;
+  padding: 0;
   display: grid;
   gap: 1.25rem;
   color: var(--finance-ink);
@@ -95,9 +96,6 @@
   min-width: 0;
   padding: clamp(.9rem, 2vw, 1.3rem);
 }
-.finance-kpi { border-top: 3px solid var(--finance-accent); }
-.finance-kpi-outflow { border-top-color: var(--finance-outflow); }
-.finance-kpi-balance { background: color-mix(in srgb, var(--finance-accent) 8%, var(--finance-surface)); }
 .finance-kpis strong { overflow-wrap: anywhere; font-size: clamp(1.25rem, 3vw, 2rem); font-variant-numeric: tabular-nums; }
 .finance-kpis small { color: var(--color-muted, #706761); line-height: 1.45; }
 .finance-flow-panel { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .9rem; padding: 1rem; }
@@ -162,7 +160,6 @@
 .finance-page .table-region table { min-width: 42rem; }
 .finance-page .table-region button { min-height: 40px; border: 0; color: inherit; background: transparent; font: inherit; font-weight: 650; text-align: left; cursor: pointer; }
 .finance-page .table-region button[aria-sort="ascending"], .finance-page .table-region button[aria-sort="descending"] { color: var(--finance-accent); }
-.finance-page .panel { border-radius: .9rem; }
 
 .finance-sr-only {
   position: absolute;
@@ -227,10 +224,10 @@
 }
 
 :root[data-theme="dark"] .finance-page {
-  --finance-accent: #ff9a5a; --finance-outflow: #a8bdc8; --finance-income: #34d399; --finance-border: #3c3937; --finance-surface: #22201f; --finance-ink: #f4efeb;
+  --finance-income: #34d399;
 }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme]) .finance-page { --finance-accent: #ff9a5a; --finance-outflow: #a8bdc8; --finance-income: #34d399; --finance-border: #3c3937; --finance-surface: #22201f; --finance-ink: #f4efeb; }
+  :root:not([data-theme]) .finance-page { --finance-income: #34d399; }
 }
 
 @media (prefers-reduced-motion: reduce) {

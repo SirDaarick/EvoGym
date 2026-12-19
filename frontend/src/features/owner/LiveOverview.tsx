@@ -7,7 +7,7 @@ import { useAdminBranch, useBranchFilter } from '../../app/AdminBranchContext';
 import { getPendingMoney } from '../../api/pendingMoneyApi';
 import { getOwnerOverview, type OwnerOverviewResponse } from '../../api/ownerOverviewApi';
 import { Button, Notice, PageHeader, SkeletonBentoOverview } from '../../shared/ui';
-import { OverviewView, type PendingTransfers } from './Overview';
+import { OVERVIEW_DESCRIPTION, OverviewView, type PendingTransfers } from './Overview';
 
 export function LiveOverview({ apiRequest }: { apiRequest: AuthenticatedRequest }) {
   const [params, setParams] = useSearchParams();
@@ -20,17 +20,19 @@ export function LiveOverview({ apiRequest }: { apiRequest: AuthenticatedRequest 
   const updateParams = (values: Record<string, string>) =>
     setParams(current => new URLSearchParams({ ...Object.fromEntries(current), ...values }), { replace: true });
   const [snapshot, setSnapshot] = useState<{
-    scope: string; request: AuthenticatedRequest; data: OwnerOverviewResponse; updatedAt: Date; stale: boolean;
+    scope: string; reload: number; request: AuthenticatedRequest; data: OwnerOverviewResponse; updatedAt: Date; stale: boolean;
   } | null>(null);
   const [failedScope, setFailedScope] = useState<string | null>(null);
-  const [transfers, setTransfers] = useState<{ scope: string; request: AuthenticatedRequest; value: PendingTransfers } | null>(null);
+  const [transfers, setTransfers] = useState<{ branchId: string; request: AuthenticatedRequest; value: PendingTransfers } | null>(null);
   const [reload, setReload] = useState(0);
   const [branches, setBranches] = useState<BranchItem[]>([]);
   const branchId = useBranchFilter();
   const headerOwnsBranch = Boolean(useAdminBranch()?.branchId);
   const scope = JSON.stringify([branchId, period?.from, period?.to]);
   const data = snapshot?.request === apiRequest ? snapshot.data : null;
-  const hasSnapshot = Boolean(data && snapshot?.scope === scope);
+  // The answer names its own dates and branch, so learning them later (defaults, header branch) is not a new question.
+  const hasSnapshot = Boolean(data && (snapshot?.scope === scope || (data.period.from === period?.from
+    && data.period.to === period?.to && data.period.branch_id === branchId)));
   const failed = failedScope === scope;
   const loading = (!period || validPeriod(period)) && !hasSnapshot && !failed;
   const error = failed && !hasSnapshot ? 'No se pudo cargar el resumen del negocio.' : '';
@@ -46,18 +48,14 @@ export function LiveOverview({ apiRequest }: { apiRequest: AuthenticatedRequest 
   }, []);
   useEffect(() => {
     if (period && !validPeriod(period)) return;
+    if (hasSnapshot && snapshot?.reload === reload) return;
     let active = true;
     void getOwnerOverview(apiRequest, { ...period, branchId: branchId || undefined }).then(result => {
       if (!active) return;
-      setSnapshot({ scope, request: apiRequest, data: result, updatedAt: new Date(), stale: false });
-      setFailedScope(null);
       if (!period) setDefaultPeriod({ from: result.period.from, to: result.period.to });
-      // Pending transfers are not limited to the period: an old one still needs a decision.
-      void getPendingMoney({ branchId: result.period.branch_id, apiRequest }).then(({ items }) => {
-        const pending = items.filter(item => item.item_type === 'pending_transfer');
-        if (active) setTransfers({ scope, request: apiRequest, value: { count: pending.length,
-          amountMinor: pending.reduce((total, item) => total + item.amount_minor, 0) } });
-      }).catch(() => { if (active) setTransfers({ scope, request: apiRequest, value: null }); });
+      // Without chosen dates the server picks them; adopting them must not ask the same question again.
+      setSnapshot({ scope: period ? scope : JSON.stringify([branchId, result.period.from, result.period.to]), reload, request: apiRequest, data: result, updatedAt: new Date(), stale: false });
+      setFailedScope(null);
     }).catch(() => {
       if (!active) return;
       setFailedScope(scope);
@@ -66,20 +64,32 @@ export function LiveOverview({ apiRequest }: { apiRequest: AuthenticatedRequest 
     });
     return () => { active = false; };
   }, [apiRequest, period?.from, period?.to, branchId, reload, scope]);
+  useEffect(() => {
+    if (!snapshot || snapshot.stale || snapshot.request !== apiRequest) return;
+    let active = true;
+    const loadedBranch = snapshot.data.period.branch_id;
+    // Pending transfers are not limited to the period: an old one still needs a decision.
+    void getPendingMoney({ branchId: loadedBranch, apiRequest }).then(({ items }) => {
+      const pending = items.filter(item => item.item_type === 'pending_transfer');
+      if (active) setTransfers({ branchId: loadedBranch, request: apiRequest, value: { count: pending.length,
+        amountMinor: pending.reduce((total, item) => total + item.amount_minor, 0) } });
+    }).catch(() => { if (active) setTransfers({ branchId: loadedBranch, request: apiRequest, value: null }); });
+    return () => { active = false; };
+  }, [apiRequest, snapshot]);
 
   if (!data && period && !validPeriod(period)) return <div className="overview-page">
-    <PageHeader eyebrow="PROPIETARIO · VISIÓN DEL PERIODO" title="Resumen del negocio"
-      description="Restablece las fechas para consultar el resumen." />
+    <PageHeader eyebrow="RESUMEN" title="Resumen del negocio"
+      description={OVERVIEW_DESCRIPTION} />
     <div role="alert"><Notice tone="error">El periodo seleccionado no es válido.</Notice></div>
-    <button type="button" onClick={() => setParams(current => {
+    <Button variant="secondary" onClick={() => setParams(current => {
       const next = new URLSearchParams(current);
       next.delete('from');
       next.delete('to');
       return next;
-    }, { replace: true })}>Restablecer periodo</button>
+    }, { replace: true })}>Volver a las fechas de siempre</Button>
   </div>;
   if (!period || !data) return <div className="overview-page">
-    <PageHeader eyebrow="PROPIETARIO · VISIÓN DEL PERIODO" title="Resumen del negocio" description="Cobros confirmados y diferencias observadas para revisar; no es un estado de resultados." />
+    <PageHeader eyebrow="RESUMEN" title="Resumen del negocio" description={OVERVIEW_DESCRIPTION} />
     {loading && <SkeletonBentoOverview label="Cargando resumen…" />}
     {error && <div role="alert"><Notice tone="error">{error}</Notice></div>}
     {error && <Button variant="secondary" onClick={refresh}>Actualizar</Button>}
@@ -87,7 +97,7 @@ export function LiveOverview({ apiRequest }: { apiRequest: AuthenticatedRequest 
 
   return <OverviewView period={period} setPeriod={value => updateParams({ from: value.from, to: value.to })}
     loading={loading} error={error} data={validPeriod(period) && hasSnapshot ? data : null}
-    transfers={transfers?.scope === scope && transfers.request === apiRequest ? transfers.value : undefined}
+    transfers={transfers?.branchId === data.period.branch_id && transfers.request === apiRequest ? transfers.value : undefined}
     timezone={data.period.timezone} updatedAt={snapshot?.updatedAt} stale={hasSnapshot && snapshot?.stale} onRefresh={refresh}
     branch={headerOwnsBranch ? undefined : { options: branches, value: branchId || data.period.branch_id, onChange: id => updateParams({ branch_id: id }) }} />;
 }

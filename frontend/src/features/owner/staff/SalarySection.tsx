@@ -16,7 +16,7 @@ export function SalarySection({ profile, value, error, saving, onChange }: Props
       <Field id="staff-name-input" label="Nombre completo *" value={profile.full_name} readOnly />
       <div className="field-row">
         <Field id="staff-salary-input" label="Sueldo mensual (MXN) *" type="text" disabled={unavailable || saving}
-          value={unavailable ? 'No disponible en API' : value} error={error} onChange={event => onChange(event.target.value)} />
+          value={unavailable ? 'Sin registrar' : value} error={error} onChange={event => onChange(event.target.value)} />
       </div>
     </>
   );

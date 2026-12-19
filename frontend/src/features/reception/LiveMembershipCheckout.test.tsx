@@ -236,7 +236,7 @@ describe('LiveMembershipCheckout', () => {
     await waitFor(() => expect(api.cash).toHaveBeenCalledTimes(2));
     expect(api.cash.mock.calls[1]).toEqual(originalCall);
     expect(await screen.findByText(/Pago confirmado/)).toBeInTheDocument();
-    expect(screen.getByText(/Membresía activada por el backend: 2026-10-28 a 2026-11-28/)).toBeInTheDocument();
+    expect(screen.getByText(/Membresía activa del 2026-10-28 a 2026-11-28/)).toBeInTheDocument();
   });
 
   it('displays sample entitlement confirmation instead of missing membership period notice', async () => {
@@ -254,7 +254,7 @@ describe('LiveMembershipCheckout', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cobrar en efectivo' }));
 
     expect(await screen.findByText(/Pago confirmado/)).toBeInTheDocument();
-    expect(screen.getByText(/Acceso de clase de muestra activado por el backend/i)).toBeInTheDocument();
+    expect(screen.getByText(/La clase de muestra quedó activa/i)).toBeInTheDocument();
     expect(screen.queryByText(/Sin periodo de membresía devuelto/)).not.toBeInTheDocument();
   });
 
@@ -331,12 +331,12 @@ describe('LiveMembershipCheckout', () => {
     expect(api.debtPayment).not.toHaveBeenCalled();
 
     // 3. Valid amount (150.00) hits backend 409 conflict
-    api.debtPayment.mockRejectedValueOnce(new Error('La solicitud entra en conflicto con el estado actual.'));
+    api.debtPayment.mockRejectedValueOnce(new Error('Alguien cambió esta información. Actualiza la página e intenta de nuevo.'));
     fireEvent.change(amountInput, { target: { value: '150.00' } });
     expect(submitBtn).toBeEnabled();
     fireEvent.click(submitBtn);
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('La solicitud entra en conflicto con el estado actual.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Alguien cambió esta información. Actualiza la página e intenta de nuevo.');
     expect(api.debtPayment).toHaveBeenCalledTimes(1);
     const firstKey = api.debtPayment.mock.calls[0][2];
 
@@ -502,7 +502,7 @@ describe('LiveMembershipCheckout', () => {
     await waitFor(() => expect(api.cash).toHaveBeenCalledTimes(1));
     expect(api.refreshRoster).toHaveBeenCalledTimes(1);
     expect(await screen.findByText(/Pago confirmado/)).toBeInTheDocument();
-    expect(screen.getByText(/La operación se registró, pero no se pudo actualizar la copia local de socios/)).toBeInTheDocument();
+    expect(screen.getByText(/La operación se registró, pero la lista de socios puede tardar/)).toBeInTheDocument();
   });
 
   it('handles debt repayment local refresh failure gracefully without hiding receipt', async () => {
@@ -520,7 +520,7 @@ describe('LiveMembershipCheckout', () => {
     await waitFor(() => expect(api.debtPayment).toHaveBeenCalledTimes(1));
     expect(api.refreshRoster).toHaveBeenCalledTimes(1);
     expect(await screen.findByRole('heading', { name: 'Abono registrado' })).toBeInTheDocument();
-    expect(screen.getByText(/La operación se registró, pero no se pudo actualizar la copia local de socios/)).toBeInTheDocument();
+    expect(screen.getByText(/La operación se registró, pero la lista de socios puede tardar/)).toBeInTheDocument();
   });
 
   it('excludes inactive plans from sale options and offers only single current version per active plan (D-A4)', async () => {
@@ -585,7 +585,7 @@ describe('LiveMembershipCheckout', () => {
     fireEvent.change(planSelect, { target: { value: plan.id } });
     fireEvent.change(screen.getByLabelText('Caja abierta'), { target: { value: overtimeRegister.id } });
 
-    expect(await screen.findByText(/Venta en overtime · turno anterior: closed-shift-prev-1/)).toBeInTheDocument();
+    expect(await screen.findByText(/Venta entre turnos · turno anterior: closed-shift-prev-1/)).toBeInTheDocument();
     expect(api.shift).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Transferencia bancaria' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Liquidar adeudo' })).toBeDisabled();

@@ -59,7 +59,7 @@
   gap: 8px;
   min-height: 44px;
   padding: 8px 10px;
-  border: 1px solid var(--color-boundary);
+  border: 1px solid var(--color-divider);
   border-radius: 10px;
   background: var(--color-canvas);
   font-size: 13px;

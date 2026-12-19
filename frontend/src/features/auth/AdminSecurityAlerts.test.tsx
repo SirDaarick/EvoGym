@@ -19,10 +19,10 @@ describe('AdminSecurityAlerts', () => {
     });
     render(<AdminSecurityAlerts status="authenticated" request={request} />);
     expect((await screen.findByRole('listitem')).textContent).toContain('employee@example.invalid');
-    fireEvent.click(screen.getByRole('button', { name: 'Acknowledge lockout for employee@example.invalid' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Marcar como revisado: employee@example.invalid' }));
     await waitFor(() => expect(screen.queryByRole('listitem')).toBeNull());
     expect(request.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
-    expect(screen.getByText('No pending lockout alerts.')).toBeTruthy();
+    expect(screen.getByText('No hay personal bloqueado.')).toBeTruthy();
   });
 
   it('clears prior results on permission denial and does not expose raw server errors', async () => {
@@ -33,7 +33,7 @@ describe('AdminSecurityAlerts', () => {
     const view = render(<AdminSecurityAlerts status="authenticated" request={request} />);
     expect((await screen.findByRole('listitem')).textContent).toContain('employee@example.invalid');
     denied = true;
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh lockout alerts' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Actualizar' }));
     expect(await screen.findByRole('alert')).toBeTruthy();
     await waitFor(() => expect(screen.queryByRole('listitem')).toBeNull());
     expect(screen.queryByText('secret server detail')).toBeNull();

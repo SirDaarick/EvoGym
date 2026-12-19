@@ -4,7 +4,7 @@ import { selectTheme } from '../shared/theme';
 import { Button } from '../shared/ui';
 import logo from '../assets/evogym-logo-128.webp';
 
-export type ShellIconName = 'home' | 'overview' | 'alerts' | 'attendance' | 'expenses' | 'members' | 'sales' | 'shifts' | 'inventory' | 'staff' | 'history' | 'plans' | 'gimi' | 'profile' | 'switch' | 'logout' | 'components';
+export type ShellIconName = 'home' | 'overview' | 'alerts' | 'attendance' | 'expenses' | 'members' | 'sales' | 'shifts' | 'inventory' | 'staff' | 'history' | 'plans' | 'gimi' | 'profile' | 'switch' | 'logout' | 'components' | 'documents' | 'developer' | 'report';
 
 export interface ProductNavigationItem {
   label: string;
@@ -15,6 +15,9 @@ export interface ProductNavigationItem {
 }
 
 const navIcons: Record<ShellIconName, ReactNode> = {
+  documents: <><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><path d="M14 2v6h6M8 13h8M8 17h5" /></>,
+  developer: <><path d="M3 12h4l3 8 4-16 3 8h4" /></>,
+  report: <><path d="M21 11.5a8.4 8.4 0 0 1-12.3 7.4L3 21l2.1-5.7A8.4 8.4 0 1 1 21 11.5z" /><path d="M12.5 8v4M12.5 15h.01" /></>,
   home: <><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z" /></>,
   overview: <><rect x="3" y="12" width="4" height="9" rx="1" /><rect x="10" y="7" width="4" height="14" rx="1" /><rect x="17" y="3" width="4" height="18" rx="1" /></>,
   alerts: <><path d="M12 9v4M12 17h.01M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" /></>,
@@ -207,7 +210,7 @@ export function ApplicationShell({ items, brandTo = '/', caption = 'Acceso verif
       <p className="sidebar-caption">{caption}</p>
       <nav aria-label="Navegación principal">{items.map(item => item.to
         ? <NavLink key={item.label} to={item.to} aria-label={item.label} title={item.label} onClick={() => setMobileNavOpen(false)}>{item.icon && <NavIcon name={item.icon} />}<span className="sidebar-label" aria-hidden="true">{item.label}</span></NavLink>
-        : <button key={item.label} type="button" disabled aria-label={`${item.label} · No disponible`} title="No disponible en esta sesión">{item.icon && <NavIcon name={item.icon} />}<span className="sidebar-label">{item.label} · No disponible</span></button>)}</nav>
+        : <button key={item.label} type="button" disabled aria-label={`${item.label} · No disponible`} title="No disponible">{item.icon && <NavIcon name={item.icon} />}<span className="sidebar-label">{item.label} · No disponible</span></button>)}</nav>
       {(sidebarBottomItems.length > 0 || sidebarBottom) && <div className="sidebar-bottom">
         {sidebarBottomItems.map(item => item.to
           ? <NavLink key={item.label} to={item.to} aria-label={item.label} title={item.label} onClick={() => setMobileNavOpen(false)}>{item.icon && <NavIcon name={item.icon} />}<span className="sidebar-label" aria-hidden="true">{item.label}</span></NavLink>

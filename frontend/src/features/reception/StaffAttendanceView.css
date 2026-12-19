@@ -215,7 +215,7 @@
 }
 
 .staff-card-item:hover {
-  border-color: var(--color-boundary);
+  border-color: var(--color-card-hover);
   box-shadow: 0 10px 24px rgba(35, 29, 31, 0.08);
 }
 

@@ -19,6 +19,10 @@ import { AlertCenter } from '../features/owner/AlertCenter';
 import { Overview } from '../features/owner/Overview';
 import { AttendanceAnalytics } from '../features/owner/AttendanceAnalytics';
 import { History } from '../features/owner/History';
+import { Documents } from '../features/documents/Documents';
+import { Developer } from '../features/developer/Developer';
+import { ReportProblem } from '../features/support/ReportProblem';
+import { watchBrowserErrors } from '../features/support/browserErrors';
 import { GimiDashboard } from '../features/gimi/GimiDashboard';
 import { GimiChatWidget } from '../features/gimi/GimiChatWidget';
 import { Button, EmptyState, PageHeader, Panel } from '../shared/ui';
@@ -31,8 +35,8 @@ import type { Role } from '../domain/models';
 
 function UnavailablePage({ title }: { title: string }) {
   return <>
-    <PageHeader eyebrow="API · DISPONIBILIDAD" title={title} description="Esta pantalla conserva su acceso, pero la operación todavía no está conectada a la API." />
-    <Panel><EmptyState title="Función no disponible">No se ejecutaron cambios ni se cargaron datos locales. Vuelve a intentarlo cuando la integración esté habilitada.</EmptyState></Panel>
+    <PageHeader eyebrow="EVOGYM" title={title} description="Esta sección todavía no está disponible." />
+    <Panel><EmptyState title="Aún no está lista">No se hizo ningún cambio. Elige otra sección del menú.</EmptyState></Panel>
   </>;
 }
 
@@ -66,8 +70,8 @@ const pageTitles: Record<string, string> = {
   '/reception/home': 'Inicio de recepción',
   '/reception/staff': 'Personal',
   '/owner/overview': 'Resumen del negocio',
-  '/owner/alerts': 'Centro de alertas operativas',
-  '/owner/attendance': 'Afluencia del gimnasio',
+  '/owner/alerts': 'Alertas',
+  '/owner/attendance': 'Visitas del gimnasio',
   '/owner/expenses': 'Finanzas del negocio',
   '/owner/members': 'Socios y membresías',
   '/reception/members': 'Socios y membresías',
@@ -78,7 +82,10 @@ const pageTitles: Record<string, string> = {
   '/owner/history': 'Historial de movimientos',
   '/owner/plans': 'Catálogo de planes',
   '/owner/permissions': 'Permisos y accesos',
-  '/owner/gimi': 'Monitor y Conocimiento de Gimi',
+  '/owner/gimi': 'Asistente Gimi',
+  '/owner/documents': 'Documentos',
+  '/reception/documents': 'Documentos',
+  '/owner/developer': 'Monitor del sistema',
 };
 
 export function ApiProductApp() {
@@ -87,6 +94,9 @@ export function ApiProductApp() {
   const location = useLocation();
   const navigate = useNavigate();
   const principal = access.principal;
+  const [reporting, setReporting] = useState(false);
+  const errorRequest = !principal ? null : principal.kind === 'admin' ? admin.request : access.request;
+  useEffect(() => errorRequest ? watchBrowserErrors(errorRequest) : undefined, [errorRequest]);
   if (!principal) return <Navigate to="/" replace />;
 
   const isAdmin = principal.kind === 'admin';
@@ -95,8 +105,12 @@ export function ApiProductApp() {
   const apiRequest = isAdmin ? admin.request : access.request;
   const canManageEmployees = isAdmin && principal.identity.can_manage_employees;
   const isOwner = isAdmin && principal.identity.is_owner;
+  const isDeveloper = isAdmin && principal.identity.is_developer === true;
+  // An account created only to monitor the system never sees the business.
+  const monitorOnly = isDeveloper && principal.identity.has_business_access === false;
+  const home = monitorOnly ? '/owner/developer' : homePath(role);
 
-  const items: ProductNavigationItem[] = navigation
+  const items: ProductNavigationItem[] = monitorOnly ? [] : navigation
     .filter(item => item.roles.includes(role))
     .filter(item => !isAdmin || canManageEmployees || item.slug !== 'staff')
     .map(item => ({
@@ -106,7 +120,7 @@ export function ApiProductApp() {
     }));
   if (isOwner) items.push({ label: 'Permisos', to: '/owner/permissions', icon: 'components' });
 
-  const shellItems: ProductNavigationItem[] = items.map(item => item);
+  if (isDeveloper) items.push({ label: 'Desarrollador', to: '/owner/developer', icon: 'developer' });
 
   async function signOut() {
     try {
@@ -132,13 +146,14 @@ export function ApiProductApp() {
     }
   }
   const appSidebarItems = [
+    { label: 'Reportar un problema', icon: 'report' as const, onClick: () => setReporting(true) },
     { label: 'Cambiar perfil', icon: 'switch' as const, onClick: () => void switchProfile() },
     { label: 'Cerrar sesión', icon: 'logout' as const, onClick: () => void signOut() },
   ];
 
   const pathname = location.pathname;
   const requestedRole = pathname.startsWith('/owner/') ? 'OWNER' : pathname.startsWith('/reception/') ? 'RECEPTION' : role;
-  if (requestedRole !== role) return <Navigate to={homePath(role)} replace />;
+  if (requestedRole !== role || (monitorOnly && pathname !== home)) return <Navigate to={home} replace />;
 
   let content = <UnavailablePage title={pageTitles[pathname] ?? 'Función no disponible'} />;
   if (pathname === '/reception/home' && principal.kind === 'employee') {
@@ -153,6 +168,10 @@ export function ApiProductApp() {
     content = <AlertCenter apiRequest={apiRequest} />;
   } else if (pathname === '/owner/plans' && isAdmin && admin.status === 'authenticated') {
     content = <PlanCatalog apiRequest={apiRequest} />;
+  } else if (pathname === '/owner/developer' && isDeveloper && admin.status === 'authenticated') {
+    content = <Developer request={admin.request} />;
+  } else if ((pathname === '/owner/documents' && isAdmin && admin.status === 'authenticated') || (pathname === '/reception/documents' && principal.kind === 'employee')) {
+    content = <Documents request={apiRequest} canManage={isAdmin} />;
   } else if (pathname === '/owner/gimi' && isAdmin && admin.status === 'authenticated') {
     content = <GimiDashboard apiRequest={apiRequest} />;
   } else if (pathname === '/owner/expenses' && isAdmin && admin.status === 'authenticated') {
@@ -177,11 +196,11 @@ export function ApiProductApp() {
     content = <UnavailablePage title="Personal" />;
   }
 
-  return <AdminBranchProvider request={isAdmin && admin.status === 'authenticated' ? admin.request : null}><ApplicationShell
-    items={shellItems}
-    brandTo={homePath(role)}
+  return <AdminBranchProvider request={isAdmin && !monitorOnly && admin.status === 'authenticated' ? admin.request : null}><ApplicationShell
+    items={items}
+    brandTo={home}
     caption={principal.identity.display_name}
-    headerContent={<>
+    headerContent={monitorOnly ? undefined : <>
       {pathname === '/reception/home' && <span id="reception-register-slot" className="reception-register-slot" />}
       <MemberSearch key={role} role={role} request={apiRequest} />
       <Link to={rolePath(role, 'members/new')} className="button button-primary header-new-btn" aria-label="Agregar socio" title="Registrar socio">
@@ -189,7 +208,7 @@ export function ApiProductApp() {
         <span>Nuevo</span>
       </Link>
     </>}
-    headerActionsBeforeTheme={<>
+    headerActionsBeforeTheme={monitorOnly ? undefined : <>
       {isAdmin && <BranchSwitcher />}
       <OfflineStatusBadge />
       {role === 'RECEPTION' && <PendingCheckInLog />}
@@ -200,6 +219,7 @@ export function ApiProductApp() {
       {access.error && <span role="alert">{access.error}</span>}
     </> : isAdmin ? undefined : <Button variant="secondary" title="Bloquear la pantalla y pedir el PIN" onClick={access.lock}>Bloquear</Button>}
     sidebarBottomItems={appSidebarItems}
-    afterMain={<><GimiChatWidget role={role} request={apiRequest} /><ReceptionLock onLeave={switchProfile} /></>}
+    afterMain={<>{!monitorOnly && pathname !== '/owner/gimi' && <GimiChatWidget key={principal.identity.id} role={role} request={apiRequest} />}
+      {reporting && <ReportProblem request={apiRequest} page={pathname} onClose={() => setReporting(false)} />}<ReceptionLock onLeave={switchProfile} /></>}
   >{content}</ApplicationShell></AdminBranchProvider>;
 }
