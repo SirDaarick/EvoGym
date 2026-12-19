@@ -92,6 +92,19 @@ def has_organization_permission(session: Session, staff_id: UUID, permission: Pe
     return False
 
 
+def has_business_access(session: Session, staff_id: UUID) -> bool:
+    """False only for an account with no role at all, such as one created just for the developer profile."""
+    record = owner_registry(session)
+    return record is None or record.staff_id in {None, staff_id} or session.scalar(
+        select(RoleBundleAssignment.id).where(RoleBundleAssignment.staff_id == staff_id,
+                                              RoleBundleAssignment.is_active.is_(True)).limit(1)) is not None
+
+
+def is_developer(session: Session, staff_id: UUID) -> bool:
+    return bool(session.scalar(select(AdminPasswordCredential.is_developer)
+                               .where(AdminPasswordCredential.staff_id == staff_id)))
+
+
 def require_organization_permission(session: Session, staff_id: UUID, permission: Permission | str) -> None:
     if not has_organization_permission(session, staff_id, permission):
         raise AuthorizationDenied("Authorization denied")

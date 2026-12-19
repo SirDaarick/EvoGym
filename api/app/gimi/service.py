@@ -190,7 +190,7 @@ def simulate_whatsapp_inbound(factory, principal, payload: "WhatsappSimulateInpu
 
     clean_phone = whatsapp.normalize_e164(payload.phone)
     if not clean_phone:
-        raise HttpStatusError(400, "Formato de teléfono inválido (debe ser E.164, ej. +525500005606)")
+        raise HttpStatusError(422)
 
     sim_id = f"wamid.sim_{uuid4().hex[:12]}"
     raw_digits = clean_phone.replace("+", "")
@@ -227,15 +227,15 @@ def simulate_whatsapp_inbound(factory, principal, payload: "WhatsappSimulateInpu
 
 
 def chat(factory, principal, settings, payload):
-    """Owner chat turn with Gimi; commits only when the dispatched tool succeeded."""
+    """One chat turn for the owner or reception; commits only when the dispatched tool succeeded."""
     from app.gimi.dispatcher import DispatchStatus, GimiActor
     from app.gimi.orchestrator import GimiOrchestrator
     from app.gimi.schemas import GimiChatResponse
     from app.gimi.tool_definitions import GimiRole
 
-    _require_admin(principal)
-    actor = GimiActor(role=GimiRole.OWNER, staff_user_id=principal.staff_id, branch_id=principal.branch_id)
-    with factory() as session:
+    role = GimiRole.OWNER if principal.organization_admin else GimiRole.STAFF
+    actor = GimiActor(role=role, staff_user_id=principal.staff_id, branch_id=principal.branch_id)
+    with session_factory(factory)() as session:
         res = GimiOrchestrator(settings=settings).interact(
             session=session, actor=actor, message=payload.message, confirmed=payload.confirmed,
             cached_draft=payload.cached_draft, cached_tool=payload.cached_tool,

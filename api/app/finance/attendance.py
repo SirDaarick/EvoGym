@@ -50,7 +50,7 @@ def owner_attendance(factory, principal, from_date, to_date, branch_id):
         zone = ZoneInfo(branch.timezone or "America/Mexico_City")
         today = datetime.now(zone).date()
         first, last = from_date or today, to_date or today
-        if last < first:
+        if last < first or (last - first).days > 366:
             raise HttpStatusError(422)
         start = datetime.combine(first, time.min, zone).astimezone(timezone.utc)
         end = datetime.combine(last + timedelta(days=1), time.min, zone).astimezone(timezone.utc)
@@ -61,9 +61,20 @@ def owner_attendance(factory, principal, from_date, to_date, branch_id):
         total = len(checkins) + len(samples)
 
         busiest = max(days, key=days.get) if days else None
+        local = [_utc(row.occurred_at).astimezone(zone) for row in [*checkins, *samples]]
+        cells = Counter((value.weekday(), value.hour) for value in local)
+        dates = Counter(value.date() for value in local)
+        span = (last - first).days + 1
+        previous_start = datetime.combine(first - timedelta(days=span), time.min, zone).astimezone(timezone.utc)
         return {
             "period": {"from": first, "to": last, "branch_id": branch.id, "timezone": str(zone)},
             "total_check_ins": total,
+            "previous_check_ins": len(q.member_check_ins(session, branch.id, previous_start, start))
+                + len(q.class_sample_check_ins(session, branch.id, previous_start, start)),
+            "unique_members": len({row.member_id for row in checkins}),
+            "daily": [{"date": first + timedelta(days=offset), "visits": dates[first + timedelta(days=offset)]}
+                      for offset in range(span)],
+            "heatmap": [{"day_index": day, "hour": hour, "visits": count} for (day, hour), count in sorted(cells.items())],
             "member_check_ins": len(checkins),
             "class_sample_check_ins": len(samples),
             "peak_hour": _peak(hours),

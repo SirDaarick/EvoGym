@@ -3,10 +3,11 @@
 Orchestrates the entire lifecycle:
 1. Jev Decision Routing (System 1 fast classification)
 2. Domain Dispatcher Execution (RBAC, Draft & Confirm, Domain Services)
-3. OpenRouter Generative Synthesis (Warm, natural presentation to user)
+3. OpenRouter Generative Synthesis, only for members and for questions answered from the gym's own texts.
+   Reception and the owner read the tool's exact text: faster, free, and no figure can be reworded.
 """
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 import json
 import os
 import re
@@ -14,13 +15,17 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 import httpx
+from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from app.db.models import Branch
 from app.gimi.dispatcher import DispatchResult, DispatchStatus, GimiActor, GimiDispatcher
+from app.gimi.extract import extract, required_fields
 from app.gimi.jev_router import JevRouteDecision, JevRouter
 from app.gimi.rag.search import search as rag_search
-from app.gimi.tool_definitions import GimiRole, TOOL_REGISTRY
+from app.gimi.text import fold, period
+from app.gimi.tool_definitions import GimiRole, TOOL_REGISTRY, validate_tool_params
+from app.observability.monitor import monitor
 from app.settings import Settings, get_settings
 
 FAQ_TOOL = "gym_faq_and_rules"
@@ -49,25 +54,64 @@ class GimiOrchestratorResponse:
     data: dict[str, Any] = field(default_factory=dict)
 
 
+_NO = {"no", "cancela", "cancelar", "cancelo", "cancelalo", "espera", "todavia"}
+_YES = {"si", "confirmo", "confirmar", "adelante", "proceder", "procede", "dale", "ok", "correcto", "guardalo", "hazlo"}
+
+CAPABILITIES = {
+    GimiRole.STAFF: (
+        "Puedo ayudarte con:\n"
+        "• Buscar a un socio: «busca a Carlos Martínez»\n"
+        "• Ver quién vence o quién debe: «¿quién vence esta semana?»\n"
+        "• Existencias y precios: «¿cuánta agua queda?»\n"
+        "• Registrar entradas, gastos, mermas o mercancía: «registra un gasto de 200 de cloro»\n"
+        "• Explicarte cómo hacer algo: «¿cómo cierro el turno?»"
+    ),
+    GimiRole.OWNER: (
+        "Puedo ayudarte con:\n"
+        "• Ventas y gastos: «¿cuánto vendimos este mes?»\n"
+        "• Visitas y socios: «¿cuántas visitas hubo hoy?», «¿quién debe?»\n"
+        "• Pendientes: «¿qué necesita mi atención?»\n"
+        "• Inventario: «¿qué está por agotarse?», «¿qué se vende más?»\n"
+        "• Registrar gastos, mermas o mercancía, y explicarte cómo hacer algo"
+    ),
+}
+
+
+def _words(text: str) -> set[str]:
+    return set(re.findall(r"\w+", fold(text)))
+
+
 def _is_affirmative(text: str) -> bool:
     """Whole words only: "así no" contains "si" but must never confirm a sale or an expense."""
-    words = set(re.findall(r"\w+", text.lower()))
-    if words & {"no", "cancela", "cancelar", "cancelo", "espera", "todavía", "todavia"}:
-        return False
-    return bool(words & {"si", "sí", "confirmo", "adelante", "proceder", "procede", "dale", "ok", "correcto"}) or "de acuerdo" in text.lower()
+    words = _words(text)
+    return not words & _NO and (bool(words & _YES) or "de acuerdo" in fold(text))
 
 
-def _plain_reply(result: DispatchResult) -> str:
-    """User-facing text without the LLM. Several summaries are instructions for the model, not for people."""
+def _is_cancel(text: str) -> bool:
+    return bool(_words(text) & _NO) and not re.search(r"\d", text)
+
+
+def _small_talk(text: str, role: GimiRole) -> str | None:
+    """Greetings and thanks get a short answer instead of "I did not understand"."""
+    if role == GimiRole.MEMBER:
+        return None
+    said = fold(text).strip(" .!¡?¿")
+    if re.fullmatch(r"(hola|buen(os|as)? ?(dias|tardes|noches)?|que tal|ayuda|que (puedes|sabes) hacer|en que me ayudas)( gimi)?", said):
+        return CAPABILITIES[role]
+    if re.fullmatch(r"(muchas )?gracias( gimi)?|perfecto|listo|excelente", said):
+        return "Con gusto. Aquí estoy si necesitas algo más."
+    return None
+
+
+def _plain_reply(result: DispatchResult, role: GimiRole) -> str:
+    """User-facing text without the LLM. Every tool summary is already written for people, except the ambiguous one."""
     if result.status == DispatchStatus.AMBIGUOUS:
+        if role in CAPABILITIES:
+            return "No entendí bien tu pregunta. " + CAPABILITIES[role]
         return (
             "No logré identificar con claridad tu solicitud. ¿Podrías indicarme si deseas consultar tu "
             "membresía, revisar adeudos, o consultar el reglamento de EvoGym?"
         )
-    if result.status == DispatchStatus.NEEDS_CONFIRMATION:
-        return "Esta acción necesita tu confirmación antes de guardarse. ¿Deseas proceder? (Responde Sí para confirmar)."
-    if result.status == DispatchStatus.EXECUTION_ERROR:
-        return "No pude completar la acción. Revisa los datos e intenta de nuevo."
     return result.summary_for_llm
 
 
@@ -81,7 +125,7 @@ class GimiOrchestrator:
         settings: Settings | None = None,
     ) -> None:
         self.settings = settings or get_settings()
-        self.router = router or JevRouter(api_key=os.getenv("JEV_API_KEY"))
+        self.router = router or JevRouter(api_key=os.getenv("JEV_API_KEY"), settings=self.settings)
         self.dispatcher = dispatcher or GimiDispatcher()
 
     def _extract_parameters_with_llm(self, tool_name: str, text: str, today: date) -> dict[str, Any]:
@@ -135,113 +179,36 @@ class GimiOrchestrator:
                 )
                 res.raise_for_status()
                 data = res.json()
+                monitor.ai(self.settings.openrouter_chat_model, ok=True, usage=data.get("usage"))
                 content = data["choices"][0]["message"]["content"].strip()
                 content = re.sub(r"^```(?:json)?\s*", "", content, flags=re.MULTILINE)
                 content = re.sub(r"\s*```$", "", content, flags=re.MULTILINE).strip()
                 extracted = json.loads(content)
                 if isinstance(extracted, dict):
                     return {k: v for k, v in extracted.items() if v is not None}
+        except httpx.HTTPError:
+            monitor.ai(self.settings.openrouter_chat_model, ok=False)
         except Exception:
             return {}
         return {}
 
-    def _extract_parameters_deterministic(self, tool_name: str, text: str, today: date) -> dict[str, Any]:
-        """Extract structured parameters using deterministic rules and regex fallbacks."""
-        params: dict[str, Any] = {}
-        lowered = text.lower()
-
-        if tool_name == "staff_record_expense":
-            amt_match = re.search(r"\b(\d+(?:\.\d+)?)\s*(?:pesos|mxn|\$)?\b", text, re.IGNORECASE)
-            if amt_match:
-                params["amount_minor"] = int(float(amt_match.group(1)) * 100)
-
-            categories = (
-                "consumibles", "limpieza", "mantenimiento_piso", "mantenimiento_peso",
-                "mantenimiento_cardio", "mantenimiento_box", "servicios", "general"
-            )
-            found_cat = "general"
-            for cat in categories:
-                if cat in lowered:
-                    found_cat = cat
-                    break
-            params["category"] = found_cat
-            cleaned_concept = re.sub(r"\b(registra(?:r)?|gasto|de|por|\d+(?:\.\d+)?|pesos|mxn|\$)\b", "", text, flags=re.IGNORECASE).strip()
-            params["concept"] = cleaned_concept if len(cleaned_concept) >= 3 else text[:100]
-
-        elif tool_name == "staff_record_checkin":
-            match = re.search(r"\b(?:socio|numero|entrada a|para|acceso a)\s+([A-Za-z0-9\s]+)", text, re.IGNORECASE)
-            params["member_identifier"] = match.group(1).strip() if match else text.strip()
-
-        elif tool_name in ("staff_record_shrinkage", "staff_restock_product"):
-            qty_match = re.search(r"\b(\d+)\s*(?:unidades|piezas|pzas|botes)?\b", text, re.IGNORECASE)
-            params["quantity"] = int(qty_match.group(1)) if qty_match else 1
-            prod_clean = re.sub(r"\b(merma|reporta|registra|reabastece|reabastecimiento|de|\d+|piezas|unidades)\b", "", text, flags=re.IGNORECASE).strip()
-            params["product_name_or_code"] = prod_clean if len(prod_clean) >= 2 else text[:80]
-            params["reason"] = "Merma por bot" if tool_name == "staff_record_shrinkage" else "Reabastecimiento regular"
-
-        elif tool_name == "staff_inventory_stock":
-            cleaned = re.sub(
-                r"\b(inventario|stock|cuanto|cuánto|queda|quedan|hay|de|tenemos|disponible|disponibilidad|cómo|como|está|esta|ver|revisar|el|la|los|las|productos|mostrador)\b|[¿?.,!¡]",
-                "",
-                text,
-                flags=re.IGNORECASE,
-            ).strip()
-            if len(cleaned) >= 2:
-                params["product_query"] = cleaned
-            else:
-                params["product_query"] = None
-
-        elif tool_name == "staff_lookup_member":
-            cleaned = re.sub(r"\b(busca|buscar|socio|socia|cliente|datos|de|el|la)\b", "", text, flags=re.IGNORECASE).strip()
-            params["query"] = cleaned if len(cleaned) >= 1 else text.strip()
-
-        elif tool_name == "owner_financial_overview":
-            if "hoy" in lowered:
-                params["from_date"] = today
-                params["to_date"] = today
-            elif "ayer" in lowered:
-                yesterday = today - timedelta(days=1)
-                params["from_date"] = yesterday
-                params["to_date"] = yesterday
-            elif "este mes" in lowered:
-                params["from_date"] = date(today.year, today.month, 1)
-                params["to_date"] = today
-
-        elif tool_name == "owner_attendance_analytics":
-            if "semana" in lowered or "7 dias" in lowered or "7 días" in lowered:
-                params["period"] = "7d"
-            elif "mes" in lowered or "30 dias" in lowered or "30 días" in lowered:
-                params["period"] = "30d"
-            else:
-                params["period"] = "today"
-
-        elif tool_name == "gym_faq_and_rules":
-            params["query"] = text
-
-        elif tool_name == "member_request_human_support":
-            params["reason"] = text[:250]
-
-        elif tool_name == "member_generate_payment_link":
-            if any(w in lowered for w in ("adeudo", "deuda", "saldo", "debo")):
-                params["purpose"] = "debt"
-            else:
-                params["purpose"] = "renewal"
-
-        return params
-
     def _extract_parameters(self, tool_name: str, text: str, today: date) -> dict[str, Any]:
-        """Combine LLM structured parameter extraction with deterministic fallbacks."""
+        """Fixed rules first. The LLM only fills what they could not read, so most messages (and the names in them) never leave the gym."""
         tool = TOOL_REGISTRY.get(tool_name)
         if not tool or not tool.params_schema:
             return {}
-
-        # 1. Try LLM extraction when available
-        llm_params = self._extract_parameters_with_llm(tool_name, text, today)
-        if llm_params:
-            return llm_params
-
-        # 2. Fall back to deterministic regex / heuristic extraction
-        return self._extract_parameters_deterministic(tool_name, text, today)
+        params = extract(tool_name, text, today)
+        fields = tool.params_schema.model_fields
+        unread_dates = "from_date" in fields and period(text, today) is None and re.search(r"\d|semana|mes|ano", fold(text))
+        if not unread_dates and required_fields(tool_name) <= set(params):
+            return params
+        guessed = {k: v for k, v in self._extract_parameters_with_llm(tool_name, text, today).items() if k in fields}
+        merged = {**params, **guessed} if unread_dates else {**guessed, **params}
+        try:
+            validate_tool_params(tool_name, merged)
+            return merged
+        except ValidationError:
+            return params
 
     @staticmethod
     def _vault_answers(session: Session, actor: GimiActor, text: str) -> bool:
@@ -264,11 +231,37 @@ class GimiOrchestrator:
     ) -> GimiOrchestratorResponse:
         clean_text = message.strip()
 
+        def say(text: str) -> GimiOrchestratorResponse:
+            return GimiOrchestratorResponse(reply_text=text, tool_called="none", status=DispatchStatus.SUCCESS, confidence=1.0)
+
+        pending = cached_tool if cached_tool in TOOL_REGISTRY and cached_draft is not None else None
+        if pending and not confirmed and _is_cancel(clean_text):
+            return say("De acuerdo, no guardé nada.")
+        if (reply := _small_talk(clean_text, actor.role)) and not pending:
+            return say(reply)
+
         # Check for explicit confirmation of a prior draft
         is_confirming = confirmed or (cached_draft is not None and _is_affirmative(clean_text))
+        if is_confirming and pending and required_fields(pending) - set(cached_draft):
+            is_confirming = False  # nothing complete was shown yet, so there is nothing to confirm
+
+        # "Hoy" is the gym's day, not the server's.
+        branch = session.get(Branch, actor.branch_id) if actor.branch_id else None
+        today = datetime.now(ZoneInfo((branch.timezone if branch else None) or "America/Mexico_City")).date()
+        keyword = self.router.keyword_tool(clean_text, actor.role) if pending else None
 
         # 1. Jev Routing (or resume cached tool if confirming)
-        if is_confirming and cached_tool:
+        if pending and not is_confirming and (keyword is None or keyword[0] == pending):
+            # An answer to the question just asked ("300 pesos", "Carlos Martínez") completes the draft.
+            decision = JevRouteDecision(tool_name=pending, confidence=1.0, is_ambiguous=False, required_threshold=0.85)
+            missing = required_fields(pending) - set(cached_draft)
+            text_fields = missing - {"amount_minor", "quantity"}
+            found = extract(pending, clean_text, today)
+            if len(text_fields) == 1 and not found.keys() & text_fields:
+                found[text_fields.pop()] = clean_text
+            usable = missing | ({"category"} if "concept" in missing else set()) if missing else {"amount_minor", "quantity"}
+            raw_params = {**cached_draft, **{k: v for k, v in found.items() if k in usable}}
+        elif is_confirming and cached_tool:
             decision = JevRouteDecision(
                 tool_name=cached_tool,
                 confidence=1.0,
@@ -287,9 +280,6 @@ class GimiOrchestrator:
                     required_threshold=self.router.query_threshold,
                     explanation="Knowledge vault fallback.",
                 )
-            # "Hoy" is the gym's day, not the server's.
-            branch = session.get(Branch, actor.branch_id) if actor.branch_id else None
-            today = datetime.now(ZoneInfo((branch.timezone if branch else None) or "America/Mexico_City")).date()
             raw_params = self._extract_parameters(decision.tool_name, clean_text, today)
 
         # 2. Execution Dispatcher
@@ -302,7 +292,7 @@ class GimiOrchestrator:
         )
 
         # 3. Conversational Synthesis via OpenRouter
-        reply_text = self._synthesize_response(clean_text, decision, dispatch_res)
+        reply_text = self._synthesize_response(clean_text, decision, dispatch_res, actor.role)
 
         return GimiOrchestratorResponse(
             reply_text=reply_text,
@@ -319,12 +309,13 @@ class GimiOrchestrator:
         user_message: str,
         decision: JevRouteDecision,
         dispatch_res: DispatchResult,
+        role: GimiRole = GimiRole.MEMBER,
     ) -> str:
         api_key = self._resolve_openrouter_key()
 
-        # Deterministic fallback when no API key is configured or offline
-        if not api_key:
-            return _plain_reply(dispatch_res)
+        wants_prose = role == GimiRole.MEMBER or dispatch_res.tool_name == FAQ_TOOL
+        if not api_key or not wants_prose or dispatch_res.status not in (DispatchStatus.SUCCESS, DispatchStatus.AMBIGUOUS):
+            return _plain_reply(dispatch_res, role)
 
         # Call OpenRouter LLM for natural, formatted response
         messages = [
@@ -365,8 +356,9 @@ class GimiOrchestrator:
                 )
                 res.raise_for_status()
                 data = res.json()
-                content = data["choices"][0]["message"]["content"]
-                return content.strip()
+                monitor.ai(self.settings.openrouter_chat_model, ok=True, usage=data.get("usage"))
+                return data["choices"][0]["message"]["content"].strip() or _plain_reply(dispatch_res, role)
         except Exception:
             # Graceful degradation on network/API failure
-            return _plain_reply(dispatch_res)
+            monitor.ai(self.settings.openrouter_chat_model, ok=False)
+            return _plain_reply(dispatch_res, role)

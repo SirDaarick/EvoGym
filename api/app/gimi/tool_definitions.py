@@ -65,7 +65,7 @@ class RecordExpenseParams(BaseModel):
         pattern="^(consumibles|limpieza|mantenimiento_piso|mantenimiento_peso|mantenimiento_cardio|mantenimiento_box|servicios|general)$",
         description="Allowed business expense category.",
     )
-    payee_name: str = Field(default="Mostrador", min_length=2, max_length=160, description="Vendor or person paid.")
+    payee_name: str = Field(default="Sin especificar", min_length=2, max_length=160, description="Vendor or person paid.")
     payment_method: Literal["cash", "transfer", "card"] = Field(default="cash")
 
 
@@ -91,7 +91,7 @@ class OwnerFinancialOverviewParams(BaseModel):
 
 class OwnerAttendanceAnalyticsParams(BaseModel):
     """Query how many visits were registered in a period."""
-    period: Literal["today", "7d", "30d"] = Field(default="today", description="Time window for attendance aggregation.")
+    period: Literal["today", "yesterday", "7d", "30d"] = Field(default="today", description="Time window for attendance aggregation.")
 
 
 class OwnerActiveAlertsParams(BaseModel):
@@ -99,11 +99,35 @@ class OwnerActiveAlertsParams(BaseModel):
     severity: Literal["all", "high", "critical"] = Field(default="all")
 
 
-class OwnerCreateTicketParams(BaseModel):
-    """Create an operational or maintenance support ticket."""
-    title: str = Field(min_length=4, max_length=160, description="Short summary of the issue.")
-    description: str = Field(min_length=10, max_length=2000, description="Full details of the issue.")
-    priority: Literal["low", "medium", "high", "urgent"] = Field(default="medium")
+class ReportProblemParams(BaseModel):
+    """Send a problem with the system to support."""
+    description: str = Field(min_length=10, max_length=2000, description="What happened, in the person's words.")
+
+
+class ExpiringMembersParams(BaseModel):
+    """Members whose membership ends soon, or ended in the last month."""
+    when: Literal["expiring", "expired"] = Field(default="expiring")
+    days: int = Field(default=7, ge=1, le=60, description="Days ahead to look.")
+
+
+class PricesParams(BaseModel):
+    """Price of a membership plan or a product."""
+    query: str | None = Field(default=None, max_length=160, description="Plan or product name; null for every plan.")
+
+
+class HowToParams(BaseModel):
+    """How to do something in the system."""
+    query: str = Field(min_length=2, max_length=500)
+
+
+class NoParams(BaseModel):
+    """Takes no input."""
+
+
+class TopProductsParams(BaseModel):
+    """Best sellers in a period."""
+    from_date: date | None = None
+    to_date: date | None = None
 
 
 class HumanSupportRequestParams(BaseModel):
@@ -146,7 +170,7 @@ ALL_TOOLS: list[ToolDefinition] = [
         name="member_membership_status",
         description="Consultar vigencia de membresía, fecha de corte y estatus de renovación del socio.",
         kind=ToolKind.QUERY,
-        allowed_roles={GimiRole.MEMBER, GimiRole.STAFF, GimiRole.OWNER},
+        allowed_roles={GimiRole.MEMBER},
         requires_confirmation=False,
         params_schema=MemberSelfStatusParams,
     ),
@@ -154,7 +178,7 @@ ALL_TOOLS: list[ToolDefinition] = [
         name="member_pending_balance",
         description="Consultar adeudos pendientes, transferencias por validar y saldo a favor del socio.",
         kind=ToolKind.QUERY,
-        allowed_roles={GimiRole.MEMBER, GimiRole.STAFF, GimiRole.OWNER},
+        allowed_roles={GimiRole.MEMBER},
         requires_confirmation=False,
         params_schema=MemberSelfStatusParams,
     ),
@@ -162,7 +186,7 @@ ALL_TOOLS: list[ToolDefinition] = [
         name="member_locker_status",
         description="Consultar asignación de casillero propio, fecha de vigencia de renta y número de locker.",
         kind=ToolKind.QUERY,
-        allowed_roles={GimiRole.MEMBER, GimiRole.STAFF, GimiRole.OWNER},
+        allowed_roles={GimiRole.MEMBER},
         requires_confirmation=False,
         params_schema=MemberSelfStatusParams,
     ),
@@ -178,7 +202,7 @@ ALL_TOOLS: list[ToolDefinition] = [
         name="member_request_human_support",
         description="Transferir la conversación a recepción para hablar con una persona del staff ante dudas complejas o quejas.",
         kind=ToolKind.COMMAND,
-        allowed_roles={GimiRole.MEMBER, GimiRole.STAFF, GimiRole.OWNER},
+        allowed_roles={GimiRole.MEMBER},
         requires_confirmation=False,
         params_schema=HumanSupportRequestParams,
     ),
@@ -186,12 +210,45 @@ ALL_TOOLS: list[ToolDefinition] = [
         name="member_generate_payment_link",
         description="Generar un link de pago seguro y único de Mercado Pago (Checkout Pro) para renovar membresía o pagar adeudos.",
         kind=ToolKind.COMMAND,
-        allowed_roles={GimiRole.MEMBER, GimiRole.STAFF, GimiRole.OWNER},
+        allowed_roles={GimiRole.MEMBER},
         requires_confirmation=False,
         params_schema=GeneratePaymentLinkParams,
     ),
 
+    ToolDefinition(
+        name="gym_prices",
+        description="Precio vigente de una membresía, una visita o un producto.",
+        kind=ToolKind.QUERY,
+        allowed_roles={GimiRole.MEMBER, GimiRole.STAFF, GimiRole.OWNER},
+        requires_confirmation=False,
+        params_schema=PricesParams,
+    ),
+
     # --- STAFF TOOLS ---
+    ToolDefinition(
+        name="app_how_to",
+        description="Explicar paso a paso cómo hacer algo en el sistema (abrir turno, cobrar, rentar, devolver).",
+        kind=ToolKind.QUERY,
+        allowed_roles={GimiRole.STAFF, GimiRole.OWNER},
+        requires_confirmation=False,
+        params_schema=HowToParams,
+    ),
+    ToolDefinition(
+        name="staff_expiring_members",
+        description="Lista de socios cuya membresía está por vencer o venció hace poco.",
+        kind=ToolKind.QUERY,
+        allowed_roles={GimiRole.STAFF, GimiRole.OWNER},
+        requires_confirmation=False,
+        params_schema=ExpiringMembersParams,
+    ),
+    ToolDefinition(
+        name="staff_debtors",
+        description="Lista de socios que deben dinero y cuánto debe cada uno.",
+        kind=ToolKind.QUERY,
+        allowed_roles={GimiRole.STAFF, GimiRole.OWNER},
+        requires_confirmation=False,
+        params_schema=NoParams,
+    ),
     ToolDefinition(
         name="staff_lookup_member",
         description="Buscar el expediente de un socio por nombre, teléfono o número para ver su estatus, deudas y notas.",
@@ -221,7 +278,7 @@ ALL_TOOLS: list[ToolDefinition] = [
         description="Registrar la entrada / acceso de asistencia de un socio en recepción.",
         kind=ToolKind.COMMAND,
         allowed_roles={GimiRole.STAFF, GimiRole.OWNER},
-        requires_confirmation=False,  # High-frequency operational action
+        requires_confirmation=True,   # An entry cannot be undone and names repeat: Draft & Confirm
         params_schema=RecordCheckInParams,
     ),
     ToolDefinition(
@@ -250,6 +307,14 @@ ALL_TOOLS: list[ToolDefinition] = [
     ),
 
     # --- OWNER TOOLS ---
+    ToolDefinition(
+        name="owner_top_products",
+        description="Productos más vendidos en un periodo.",
+        kind=ToolKind.QUERY,
+        allowed_roles={GimiRole.OWNER},
+        requires_confirmation=False,
+        params_schema=TopProductsParams,
+    ),
     ToolDefinition(
         name="owner_members_summary",
         description="Consultar estadísticas y métricas generales de socios: total de socios registrados, activos, vencidos, inactivos y retención.",
@@ -283,12 +348,12 @@ ALL_TOOLS: list[ToolDefinition] = [
         params_schema=OwnerActiveAlertsParams,
     ),
     ToolDefinition(
-        name="owner_create_ticket",
-        description="Crear un ticket de soporte, mantenimiento o incidencia operativa para seguimiento.",
+        name="report_problem",
+        description="Enviar a soporte un reporte de algo que falla en el sistema.",
         kind=ToolKind.COMMAND,
-        allowed_roles={GimiRole.OWNER},
-        requires_confirmation=False,
-        params_schema=OwnerCreateTicketParams,
+        allowed_roles={GimiRole.OWNER, GimiRole.STAFF},
+        requires_confirmation=True,
+        params_schema=ReportProblemParams,
     ),
 ]
 

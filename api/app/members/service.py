@@ -319,7 +319,7 @@ def member_summary(factory, principal: Principal, member_id: UUID, branch_id, x_
                 "rental_id": str(gloves[0].id), "asset_id": str(gloves[1].id)} if gloves else None},
             "habits": {"weekly_visits": weekly, "attendance_tier": "risk" if at_risk else "high" if weekly >= 3 else "normal",
                 "greeting_prompt": "Reincorporación: Preguntar cómo ha estado tras varios días sin entrenar." if at_risk else
-                    "Socio habitual: Saludo ágil y desear excelente entrenamiento." if weekly >= 3 else "Saludar cordialmente al socio.",
+                    "Viene seguido: salúdalo por su nombre." if weekly >= 3 else "Salúdalo por su nombre.",
                 "favorite_product": d["favorite"]},
             "latest_note": {"id": note[0].id, "body": note[0].body, "author_name": note[1],
                             "created_at": note[0].created_at} if note else None,

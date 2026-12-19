@@ -175,8 +175,11 @@ def test_owner_overview_filters_finance_at_branch_midnight(tmp_path, monkeypatch
             headers = approved_admin_headers(client, delivery)
             response = client.get(f"/api/v1/owner/overview?branch_id={branch}", headers=headers)
             assert response.status_code == 200, response.text
-            assert response.json()["period"]["from"] == "2026-10-01"
+            assert response.json()["period"]["from"] == "2026-09-02"
+            assert response.json()["period"]["to"] == "2026-10-01"
             assert response.json()["finances"]["cash_minor"] == 500
+            assert len(response.json()["daily"]) == 30
+            assert response.json()["daily"][-1]["income_minor"] == 500
             response = client.get(f"/api/v1/owner/overview?branch_id={branch}&from=2026-10-02&to=2026-10-02", headers=headers)
             assert response.status_code == 200, response.text
             assert response.json()["finances"]["cash_minor"] == 500
@@ -774,5 +777,39 @@ def test_owner_alerts_include_sales_pending_payments_transfers_refunds_and_branc
             assert old.json()["total"] == 2
             assert windowed("from=2000-01-01&to=2100-01-01").json()["sales_count"] == 3
             assert windowed("from=2026-01-02&to=2026-01-01").status_code == 422
+    finally:
+        engine.dispose()
+
+
+def test_owner_overview_compares_with_the_previous_window_and_lists_daily_activity(tmp_path):
+    url, engine, factory = _setup_db(tmp_path)
+    try:
+        branch = _seed_branch(factory)
+        actor, _ = _seed_receptionist(factory, branch)
+        seed_admin(factory)
+        with factory.begin() as session:
+            product = create_product(session, name="Agua", created_by=actor, price_minor=500,
+                                     initial_quantity=6, initial_branch_id=branch)
+            register = create_cash_register(session, branch, "trend", "Trend")
+            open_shift(session, register_id=register.id, opened_by=actor,
+                       denomination_counts=[{"denomination_minor": 100, "quantity": 0}])
+            for day, quantity in ((9, 1), (11, 2), (12, 1)):
+                order, _ = post_cash_product_sale(session, register_id=register.id, actor_id=actor, member_id=None,
+                    items=[ProductCartLineRequest(product_id=product.id, quantity=quantity)],
+                    expected_total_minor=500 * quantity, idempotency_key=f"trend-{day}")
+                order.created_at = session.get(Payment, order.payment.id).received_at = datetime(2026, 10, day, 18, tzinfo=timezone.utc)
+        delivery = FakeRecoveryDelivery()
+        with TestClient(create_app(configured_settings(url), recovery_delivery=delivery)) as client:
+            headers = approved_admin_headers(client, delivery)
+            data = client.get(f"/api/v1/owner/overview?branch_id={branch}&from=2026-10-11&to=2026-10-13", headers=headers).json()
+            too_long = client.get(f"/api/v1/owner/overview?branch_id={branch}&from=2024-10-11&to=2026-10-13", headers=headers)
+        assert [(row["date"], row["income_minor"]) for row in data["daily"]] == [
+            ("2026-10-11", 1000), ("2026-10-12", 500), ("2026-10-13", 0)]
+        assert data["previous"] == {"from": "2026-10-08", "to": "2026-10-10", "confirmed_minor": 500, "total_check_ins": 0}
+        assert data["pulse"]["confirmed_minor"] == 1500
+        assert data["finances"]["by_family"] == [{"label": "Productos", "amount_minor": 1500}]
+        assert data["inventory"]["top_products"] == [{"name": "Agua", "units": 3, "amount_minor": 1500}]
+        assert data["inventory"]["low_stock_items"] == [{"name": "Agua", "quantity": 2}]
+        assert too_long.status_code == 422
     finally:
         engine.dispose()

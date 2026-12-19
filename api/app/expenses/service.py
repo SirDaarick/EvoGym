@@ -67,33 +67,39 @@ def _validate_evidence(storage, branch_id, key):
         raise HttpStatusError(422)
 
 
-def _create(factory, storage, register_id, principal, payload, key, model):
+def add_shift_movement(session, storage, register_id, principal, payload, key, model):
+    """Session-level write shared by the shift screen and the assistant; the caller commits."""
     _clean_key(key)
     values = payload.model_dump()
     request_hash = fingerprint(str(register_id), values)
+    register = _register(session, register_id, principal, lock=True)
+    prior = fq.prior_by_key(session, model, branch_id=register.branch_id,
+                            staff_id=principal.staff_id, key=key, lock=True)
+    if prior is not None:
+        if prior.request_fingerprint != request_hash:
+            raise HttpStatusError(409)
+        return prior
+    shift = q.open_shift(session, register_id, lock=True)
+    if shift is None:
+        raise HttpStatusError(409)
+    _validate_evidence(storage, register.branch_id, values.get("evidence_key"))
+    if model is Expense:
+        values["payment_method"] = "cash"
+    row = fq.add(session, model(
+        **values, branch_id=register.branch_id, shift_id=shift.id,
+        recorded_by_id=principal.staff_id, idempotency_key=key, request_fingerprint=request_hash,
+        created_at=datetime.now(timezone.utc)))
+    try:
+        expected_cash_for_shift(session, shift)
+    except ValueError:
+        raise HttpStatusError(422) from None
+    return row
+
+
+def _create(factory, storage, register_id, principal, payload, key, model):
     try:
         with session_factory(factory).begin() as session:
-            register = _register(session, register_id, principal, lock=True)
-            prior = fq.prior_by_key(session, model, branch_id=register.branch_id,
-                                    staff_id=principal.staff_id, key=key, lock=True)
-            if prior is not None:
-                if prior.request_fingerprint != request_hash:
-                    raise HttpStatusError(409)
-                return _dto(session, prior, storage)
-            shift = q.open_shift(session, register_id, lock=True)
-            if shift is None:
-                raise HttpStatusError(409)
-            _validate_evidence(storage, register.branch_id, values.get("evidence_key"))
-            if model is Expense:
-                values["payment_method"] = "cash"
-            row = fq.add(session, model(
-                **values, branch_id=register.branch_id, shift_id=shift.id,
-                recorded_by_id=principal.staff_id, idempotency_key=key, request_fingerprint=request_hash,
-                created_at=datetime.now(timezone.utc)))
-            try:
-                expected_cash_for_shift(session, shift)
-            except ValueError:
-                raise HttpStatusError(422) from None
+            row = add_shift_movement(session, storage, register_id, principal, payload, key, model)
             return _dto(session, row, storage)
     except IntegrityError:
         raise HttpStatusError(409) from None
@@ -124,24 +130,28 @@ def list_contributions(factory, storage, register_id, principal):
     return _list(factory, storage, register_id, principal, ShiftCashContribution)
 
 
-def create_business_expense(factory, storage, principal, payload, key):
+def add_business_expense(session, storage, principal, payload, key):
+    """Session-level write shared by the finance screen and the assistant; the caller commits."""
     _clean_key(key)
     values = payload.model_dump()
     request_hash = fingerprint(values)
+    authorized_branches(session, principal, payload.branch_id)
+    prior = fq.prior_by_key(session, Expense, branch_id=payload.branch_id,
+                            staff_id=principal.staff_id, key=key, lock=True)
+    if prior:
+        if prior.request_fingerprint != request_hash:
+            raise HttpStatusError(409)
+        return prior
+    _validate_evidence(storage, payload.branch_id, values.get("evidence_key"))
+    return fq.add(session, Expense(
+        **values, recorded_by_id=principal.staff_id, idempotency_key=key,
+        request_fingerprint=request_hash, created_at=datetime.now(timezone.utc)))
+
+
+def create_business_expense(factory, storage, principal, payload, key):
     try:
         with session_factory(factory).begin() as session:
-            authorized_branches(session, principal, payload.branch_id)
-            prior = fq.prior_by_key(session, Expense, branch_id=payload.branch_id,
-                                    staff_id=principal.staff_id, key=key, lock=True)
-            if prior:
-                if prior.request_fingerprint != request_hash:
-                    raise HttpStatusError(409)
-                return _dto(session, prior, storage)
-            _validate_evidence(storage, payload.branch_id, values.get("evidence_key"))
-            row = fq.add(session, Expense(
-                **values, recorded_by_id=principal.staff_id, idempotency_key=key,
-                request_fingerprint=request_hash, created_at=datetime.now(timezone.utc)))
-            return _dto(session, row, storage)
+            return _dto(session, add_business_expense(session, storage, principal, payload, key), storage)
     except IntegrityError:
         raise HttpStatusError(409) from None
 

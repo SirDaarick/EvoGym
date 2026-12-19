@@ -5,6 +5,7 @@ import json
 
 from app.observability.logging import log_request, request_context
 from app.observability.metrics import RequestMetrics
+from app.observability.monitor import monitor
 
 
 class RequestIdMiddleware:
@@ -56,6 +57,7 @@ class RequestIdMiddleware:
                 # server logger. Cancellation is not an Exception on supported runtimes.
                 if exc is send_failure:
                     raise
+                monitor.exception(exc, scope.get("method"), getattr(scope.get("route"), "path", "unmatched"), identifier)
                 if not response_started:
                     body = json.dumps({"error": {
                         "code": "internal_error",
@@ -82,4 +84,5 @@ class RequestIdMiddleware:
                 metrics = getattr(application.state, "request_metrics", None) if application else None
                 if isinstance(metrics, RequestMetrics):
                     metrics.observe(method, route, status_code, elapsed_ms)
+                monitor.request(method, route, status_code, elapsed_ms, identifier)
                 log_request(logging.getLogger("evogym.api"), method, route, status_code, elapsed_ms)

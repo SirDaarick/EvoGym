@@ -10,7 +10,9 @@ import re
 from typing import Any
 import httpx
 
+from app.gimi.text import fold
 from app.gimi.tool_definitions import GimiRole, TOOL_REGISTRY, ToolKind, get_jev_choices_for_role
+from app.observability.monitor import monitor
 
 DEFAULT_QUERY_THRESHOLD = 0.68
 DEFAULT_COMMAND_THRESHOLD = 0.85
@@ -20,6 +22,38 @@ DEFAULT_MIN_DELTA = 0.15
 def _mentions(text: str, words: tuple[str, ...]) -> bool:
     """Keyword must start a word: 'roto' must not fire on 'protocolo', nor 'venta' on 'eventual'."""
     return any(re.search(rf"(?<!\w){re.escape(w)}", text) for w in words)
+
+
+_QUESTION = re.compile(r"^\W*(cuant|cual|que |quien|donde|cuando|hay |hubo |como van|como va )")
+_HOW = re.compile(r"\b(como|donde|que hago para|pasos para|ayudame a)\s+(?:se\s+|le\s+|lo\s+|la\s+|puedo\s+|debo\s+|hay que\s+)*"
+                  r"(registr|cobr|abr|cierr|cerr|hag|hac|agreg|cambi|renuev|renov|rent|devuelv|devolv|cancel|sub|edit|vend|entreg|dar|doy|"
+                  r"ingres|report|busc|abon|marc|sum|cre|pon|us|confirm|veo|ver )")
+
+# Staff and owner intents, in order: the first match wins. Commands never fire on a question.
+_COMMANDS = (
+    ("report_problem", r"\b(reporta|reportar|manda un reporte|envia un reporte)\b.*|\bno (sirve|funciona)\b.*\b(sistema|pantalla|boton|pagina|app)\b"),
+    ("staff_record_shrinkage", r"\b(merma|caduc|rot[oa]|rompi|derram|tirar|danad|se echo a perder)"),
+    ("staff_restock_product", r"\b(surtir|surte|llegaron|llego mercancia|reabastec|resurt|nuevo stock|(suma|agrega|anade|anadir|mete)\b.*\binventario)"),
+    ("staff_record_expense", r"\b(gasto|gaste|compramos|compre|pague|pagamos|salida de (dinero|efectivo))\b"),
+    ("staff_record_checkin", r"\b(check ?in|(registr\w*|marca\w*|anota\w*|dale|dar|da)\b.*\b(entrada|asistencia|llegada|acceso|pase)|llego el socio|llego la socia|pase de)\b"),
+)
+_QUERIES = (
+    ("owner_top_products", r"\b(mas vendid|se vende mas|mas se vend|producto estrella)"),
+    ("staff_debtors", r"\b(quien(es)? (me |nos )?deb|deudor|adeudos|quienes tienen (adeudo|deuda)|deben|por cobrar|cartera)"),
+    ("staff_expiring_members", r"\b(por vencer|vencen|venceran|estan vencid|(quien|cuant|que socio|que membresia|lista)\w*\b.*\b(venc|renov))"),
+    ("staff_locker_overview", r"\b(casiller|locker|guante)"),
+    ("staff_lookup_member", r"\b(busca|buscame|buscar|expediente|telefono de|datos de|informacion de|quien es|numero de socio|"
+                            r"(cuando|ya) (se )?(le )?(vence|vencio)|cuanto debe|(saldo|adeudo|membresia|plan|vigencia|deuda) de(l)? |"
+                            r"debe (algo )?[a-z]+|esta (activ|vencid|al corriente)\w* |puede (entrar|pasar))"),
+    ("owner_attendance_analytics", r"\b(hora pico|aforo|ocupacion|visita|asistencia|afluencia|gente|personas|entradas|entraron|vinieron)"),
+    ("owner_members_summary", r"\b(cuant\w* (socio|client|miembro|membresia|persona)|socios (activ|nuev|vencid|total)|base de socios|retencion|"
+                              r"(como van|resumen de|metricas de)\b.*\b(socio|client|miembro|membresia))"),
+    ("gym_prices", r"\b(precio|cuest|costo|tarifa|cuanto vale|a como|en cuanto)"),
+    ("owner_financial_overview", r"\b(corte|finanz|ingres|vent|vend|cobr|factur|gananc|utilidad|dinero|gast|egres)"),
+    ("owner_active_alerts", r"\b(alerta|discrepancia|urgente|pendiente|problema|diferencia|atencion)"),
+    ("staff_inventory_stock", r"\b(inventario|stock|existencia|queda|agot|producto|suplement|bebida|cuant\w* .*\b(hay|tenemos)|hay )"),
+    ("gym_faq_and_rules", r"\b(horario|reglament|regla|toalla|clase|politica|promo|abre|cierra|permit)"),
+)
 
 
 @dataclass(frozen=True)
@@ -34,6 +68,19 @@ class JevRouteDecision:
     explanation: str | None = None
 
 
+_MEMBER_INTENTS = (
+    ("member_generate_payment_link", 0.94, ("link de pago", "link para pagar", "pagar en linea", "renovar en linea",
+        "mandame el link", "enlace de pago", "pagar membresia", "link spei", "link tarjeta")),
+    ("member_membership_status", 0.75, ("membresia", "vence", "vigencia", "mi plan", "cuando se me acaba")),
+    ("member_pending_balance", 0.78, ("debo", "saldo", "adeudo", "deuda")),
+    ("member_locker_status", 0.74, ("casillero", "locker", "mi candado")),
+    ("gym_faq_and_rules", 0.72, ("horario", "reglamento", "toalla", "clases")),
+    ("gym_prices", 0.90, ("precio", "cuanto cuesta", "costo", "tarifa", "mensualidad")),
+    ("member_request_human_support", 0.95, ("humano", "persona", "asesor", "recepcionista", "recepcion",
+        "hablar con alguien", "comunicame", "queja", "reclamo", "gerente")),
+)
+
+
 class JevRouter:
     """Client for routing user messages using Jev's System 1 Decision Model with asymmetric risk thresholds."""
 
@@ -44,8 +91,10 @@ class JevRouter:
         query_threshold: float = DEFAULT_QUERY_THRESHOLD,
         command_threshold: float = DEFAULT_COMMAND_THRESHOLD,
         min_delta: float = DEFAULT_MIN_DELTA,
+        settings=None,
     ) -> None:
         self.api_key = api_key or os.getenv("JEV_API_KEY")
+        self.settings = settings
         self.base_url = base_url.rstrip("/")
         self.query_threshold = query_threshold
         self.command_threshold = command_threshold
@@ -136,122 +185,39 @@ class JevRouter:
                 explanation="Jev API unavailable or timed out.",
             )
 
+    def keyword_tool(self, message: str, role: GimiRole) -> tuple[str, float] | None:
+        """Deterministic match. Staff words point to staff tools, member words to the member's own data."""
+        text = fold(message).strip()
+        if role == GimiRole.MEMBER:
+            return next(((name, conf) for name, conf, words in _MEMBER_INTENTS if _mentions(text, words)), None)
+        if _HOW.search(text):
+            return "app_how_to", 0.95
+        if not _QUESTION.search(text):
+            for name, pattern in _COMMANDS:
+                if re.search(pattern, text):
+                    return name, 0.95
+        for name, pattern in _QUERIES:
+            if re.search(pattern, text):
+                return name, 0.93
+        return None
+
     def _local_evaluate(
         self,
         message: str,
         role: GimiRole,
         allowed_values: list[str],
     ) -> JevRouteDecision:
-        """Deterministic semantic matcher with asymmetric thresholds for dev/test environments."""
-        text = message.lower().strip()
-
-        # Check-in action (Staff / Owner) - Command
-        if _mentions(text, ("asistencia", "pase", "llegada", "check in", "checkin", "registra entrada")):
-            choice = "staff_record_checkin"
-            conf = 0.96 if choice in allowed_values else 0.0
-            req_thresh = self.get_threshold_for_tool(choice)
-            return JevRouteDecision(choice, conf, conf < req_thresh, req_thresh)
-
-        # Expense action (Staff / Owner) - Command
-        if _mentions(text, ("gasto", "compramos", "salida de dinero", "pago limpieza", "pague")):
-            choice = "staff_record_expense"
-            conf = 0.95 if choice in allowed_values else 0.0
-            req_thresh = self.get_threshold_for_tool(choice)
-            return JevRouteDecision(choice, conf, conf < req_thresh, req_thresh)
-
-        # Shrinkage action (Staff / Owner) - Command
-        if _mentions(text, ("merma", "caducado", "roto", "producto abierto", "se derramo", "tirar")):
-            choice = "staff_record_shrinkage"
-            conf = 0.93 if choice in allowed_values else 0.0
-            req_thresh = self.get_threshold_for_tool(choice)
-            return JevRouteDecision(choice, conf, conf < req_thresh, req_thresh)
-
-        # Restock action (Staff / Owner) - Command
-        if _mentions(text, ("surtir", "llegaron", "reabastecer", "nuevo stock", "añadir inventario")):
-            choice = "staff_restock_product"
-            conf = 0.91 if choice in allowed_values else 0.0
-            req_thresh = self.get_threshold_for_tool(choice)
-            return JevRouteDecision(choice, conf, conf < req_thresh, req_thresh)
-
-        # Members Summary (Owner & Staff) - Query
-        if _mentions(text, ("socio", "socios", "miembro", "miembros", "clientes", "cuantos socios", "cuántos socios", "base de socios", "retencion", "retención", "activos y vencidos")):
-            choice = "owner_members_summary"
-            conf = 0.93 if choice in allowed_values else 0.0
-            req_thresh = self.get_threshold_for_tool(choice)
-            return JevRouteDecision(choice, conf, conf < req_thresh, req_thresh)
-
-        # Inventory Stock (Staff & Owner) - Query
-        if _mentions(text, ("inventario", "stock", "existencias", "cuanto queda", "cuántas aguas", "cuantas aguas", "bebidas", "suplementos")):
-            choice = "staff_inventory_stock"
-            conf = 0.93 if choice in allowed_values else 0.0
-            req_thresh = self.get_threshold_for_tool(choice)
-            return JevRouteDecision(choice, conf, conf < req_thresh, req_thresh)
-
-        # Financial Overview (Owner only) - Query
-        if _mentions(text, ("corte", "finanzas", "ingreso", "ingresos", "venta", "ventas", "vendio", "vendió", "vendimos", "cobro", "cobros", "facturacion", "resumen financiero", "ganancia", "cuanto dinero")):
-            choice = "owner_financial_overview"
-            conf = 0.94 if choice in allowed_values else 0.0
-            req_thresh = self.get_threshold_for_tool(choice)
-            return JevRouteDecision(choice, conf, conf < req_thresh, req_thresh)
-
-        # Attendance Analytics (Owner only) - Query
-        if _mentions(text, ("hora pico", "aforo", "ocupacion", "ocupación", "visita", "visitas", "asistencia", "afluencia", "gente", "personas en sala")):
-            choice = "owner_attendance_analytics"
-            conf = 0.92 if choice in allowed_values else 0.0
-            req_thresh = self.get_threshold_for_tool(choice)
-            return JevRouteDecision(choice, conf, conf < req_thresh, req_thresh)
-
-        # Alerts (Owner only) - Query
-        if _mentions(text, ("alerta", "alertas", "discrepancia", "discrepancias", "urgente", "pendientes criticos", "problemas")):
-            choice = "owner_active_alerts"
-            conf = 0.90 if choice in allowed_values else 0.0
-            req_thresh = self.get_threshold_for_tool(choice)
-            return JevRouteDecision(choice, conf, conf < req_thresh, req_thresh)
-
-        # Member Status (All roles) - Query (Calibrated around 0.72 - 0.95)
-        if _mentions(text, ("membresia", "vence", "vigencia", "mi plan", "cuando se me acaba")):
-            choice = "member_membership_status"
-            conf = 0.75 if choice in allowed_values else 0.0
-            req_thresh = self.get_threshold_for_tool(choice)
-            return JevRouteDecision(choice, conf, conf < req_thresh, req_thresh)
-
-        # Member Balance (All roles) - Query
-        if _mentions(text, ("debo", "saldo", "adeudo", "deuda", "cuanto debo")):
-            choice = "member_pending_balance"
-            conf = 0.78 if choice in allowed_values else 0.0
-            req_thresh = self.get_threshold_for_tool(choice)
-            return JevRouteDecision(choice, conf, conf < req_thresh, req_thresh)
-
-        # Member Locker (All roles) - Query
-        if _mentions(text, ("casillero", "locker", "mi candado")):
-            choice = "member_locker_status"
-            conf = 0.74 if choice in allowed_values else 0.0
-            req_thresh = self.get_threshold_for_tool(choice)
-            return JevRouteDecision(choice, conf, conf < req_thresh, req_thresh)
-
-        # Gym FAQ / Rules (All roles) - Query
-        if _mentions(text, ("horario", "reglamento", "toalla", "precio", "cuanto cuesta", "costo", "clases")):
-            choice = "gym_faq_and_rules"
-            conf = 0.72 if choice in allowed_values else 0.0
-            req_thresh = self.get_threshold_for_tool(choice)
-            return JevRouteDecision(choice, conf, conf < req_thresh, req_thresh)
-
-        # Human Support Escalation (All roles) - Command
-        if _mentions(text, ("humano", "persona", "asesor", "recepcionista", "recepcion", "recepción", "hablar con alguien", "comunicame", "comunícame", "queja", "reclamo", "gerente")):
-            choice = "member_request_human_support"
-            conf = 0.95 if choice in allowed_values else 0.0
-            req_thresh = self.get_threshold_for_tool(choice)
-            return JevRouteDecision(choice, conf, conf < req_thresh, req_thresh)
-
-        # Payment Link Generation (All roles) - Command
-        if _mentions(text, ("link de pago", "link para pagar", "pagar en linea", "pagar en línea", "renovar en linea", "renovar en línea", "mandame el link", "mándame el link", "enlace de pago", "pagar membresia", "pagar membresía", "link spei", "link tarjeta")):
-            choice = "member_generate_payment_link"
-            conf = 0.94 if choice in allowed_values else 0.0
+        """Keywords first (instant and free); the language model only classifies what they do not recognize."""
+        match = self.keyword_tool(message, role)
+        if match is not None:
+            choice, conf = match
+            conf = conf if choice in allowed_values else 0.0
             req_thresh = self.get_threshold_for_tool(choice)
             return JevRouteDecision(choice, conf, conf < req_thresh, req_thresh)
 
         # OpenRouter fallback classification if API key is present
-        openrouter_key = os.getenv("OPENROUTER_API_KEY")
+        configured = getattr(self.settings, "openrouter_api_key", None)
+        openrouter_key = configured.get_secret_value() if configured else os.getenv("OPENROUTER_API_KEY")
         if openrouter_key and allowed_values:
             or_choice = self._classify_with_openrouter(message, allowed_values, openrouter_key)
             if or_choice and or_choice in allowed_values and or_choice != "unrecognized_intent":
@@ -283,12 +249,15 @@ class JevRouter:
         }
         prompt = (
             f"Classify the following user message for a gym management app into EXACTLY ONE of the allowed tools:\n"
-            f"{allowed_values}\n\n"
+            + "\n".join(f"- {name}: {TOOL_REGISTRY[name].description}" for name in allowed_values if name in TOOL_REGISTRY)
+            + f"\n\n"
             f"If it doesn't match any tool, respond with 'unrecognized_intent'.\n"
             f"Respond with ONLY the exact tool name, nothing else."
         )
+        model = getattr(self.settings, "openrouter_chat_model", "google/gemini-2.5-flash")
+        base_url = getattr(self.settings, "openrouter_base_url", "https://openrouter.ai/api/v1")
         payload = {
-            "model": "google/gemini-2.5-flash",
+            "model": model,
             "messages": [
                 {"role": "system", "content": prompt},
                 {"role": "user", "content": message},
@@ -298,11 +267,13 @@ class JevRouter:
         }
         try:
             with httpx.Client(timeout=3.0) as client:
-                res = client.post("https://openrouter.ai/api/v1/chat/completions", json=payload, headers=headers)
+                res = client.post(f"{base_url}/chat/completions", json=payload, headers=headers)
                 if res.status_code == 200:
-                    tool = res.json()["choices"][0]["message"]["content"].strip().strip("\"'`")
-                    if tool in allowed_values:
-                        return tool
+                    body = res.json()
+                    monitor.ai(model, ok=True, usage=body.get("usage"))
+                    tool = body["choices"][0]["message"]["content"].strip().strip("\"'`")
+                    return tool if tool in allowed_values else None
+                monitor.ai(model, ok=False)
         except Exception:
-            return None
+            monitor.ai(model, ok=False)
         return None

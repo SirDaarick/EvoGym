@@ -10,12 +10,14 @@ from app.db.base import Base
 from app.db.models import (
     Branch,
     CashRegister,
+    Expense,
     Member,
     MembershipPeriod,
     Order,
     OrderItem,
     Plan,
     PlanVersion,
+    RoleGrant,
     Shift,
     StaffUser,
 )
@@ -138,6 +140,15 @@ def db_session():
     engine.dispose()
 
 
+def staff_actor(session) -> GimiActor:
+    """Reception writes carry the real person, so every test that writes names one with the role."""
+    staff, branch = session.query(StaffUser).filter_by(login_identifier="coach_test").one(), session.query(Branch).first()
+    if not session.query(RoleGrant).filter_by(staff_id=staff.id).count():
+        session.add(RoleGrant(staff_id=staff.id, role="receptionist", scope_kind="branch", branch_id=branch.id))
+        session.commit()
+    return GimiActor(role=GimiRole.STAFF, staff_user_id=staff.id, branch_id=branch.id)
+
+
 def test_orchestrator_member_query_deterministic_fallback(db_session):
     orchestrator = GimiOrchestrator(settings=Settings(environment="test"))
     member = db_session.query(Member).filter_by(member_number="1001").one()
@@ -160,13 +171,13 @@ def test_orchestrator_ambiguity_handles_clarification(db_session):
 
 def test_orchestrator_draft_and_confirm_flow(db_session):
     orchestrator = GimiOrchestrator(settings=Settings(environment="test", openrouter_api_key=None))
-    actor = GimiActor(role=GimiRole.STAFF)
+    actor = staff_actor(db_session)
 
     # 1. First prompt triggers draft
     res1 = orchestrator.interact(db_session, actor, "Registra un gasto de 300 pesos de articulos de limpieza")
     assert res1.status == DispatchStatus.NEEDS_CONFIRMATION
     assert res1.needs_confirmation is True
-    assert "Deseas proceder? (Responde Sí para confirmar)" in res1.reply_text
+    assert "¿Guardo este gasto de $300.00 MXN?" in res1.reply_text
 
     # 2. User confirms with "Sí"
     draft = res1.draft_action
@@ -179,7 +190,7 @@ def test_orchestrator_draft_and_confirm_flow(db_session):
     )
     assert res2.status == DispatchStatus.SUCCESS
     assert res2.needs_confirmation is False
-    assert "Gasto registrado: $300.00 MXN" in res2.reply_text
+    assert "guardé el gasto de $300.00 MXN" in res2.reply_text
 
 
 def test_orchestrator_with_openrouter_mock(db_session):
@@ -267,20 +278,21 @@ def test_failed_llm_never_shows_model_instructions_to_the_user(db_session):
     orchestrator = GimiOrchestrator(settings=Settings(environment="test", openrouter_api_key="sk-or-v1-fake-test-key"))
     with patch("httpx.Client.post", side_effect=RuntimeError("offline")):
         unclear = orchestrator.interact(db_session, GimiActor(role=GimiRole.MEMBER), "hola como estas el clima de hoy")
-        draft = orchestrator.interact(db_session, GimiActor(role=GimiRole.STAFF),
+        draft = orchestrator.interact(db_session, staff_actor(db_session),
                                       "Registra un gasto de 300 pesos de articulos de limpieza")
     assert "No logré identificar" in unclear.reply_text
-    assert "¿Deseas proceder?" in draft.reply_text
+    assert "¿Guardo este gasto" in draft.reply_text
     assert "Presenta los detalles" not in draft.reply_text
 
 
 @pytest.mark.parametrize("answer", ["así no", "no, todavía no está correcto", "necesito revisarlo", "cancelar"])
 def test_a_draft_is_not_executed_without_a_clear_yes(db_session, answer):
     orchestrator = GimiOrchestrator(settings=Settings(environment="test", openrouter_api_key=None))
-    actor = GimiActor(role=GimiRole.STAFF)
+    actor = staff_actor(db_session)
     draft = orchestrator.interact(db_session, actor, "Registra un gasto de 300 pesos de articulos de limpieza")
     result = orchestrator.interact(db_session, actor, answer, cached_draft=draft.draft_action, cached_tool=draft.tool_called)
-    assert "Gasto registrado" not in result.reply_text
+    assert draft.needs_confirmation
+    assert db_session.query(Expense).count() == 0
     assert result.status != DispatchStatus.SUCCESS or result.tool_called != draft.tool_called
 
 
@@ -318,7 +330,7 @@ def test_orchestrator_money_dates_follow_the_branch_day(db_session, monkeypatch,
 
     monkeypatch.setattr(orchestrator_module.httpx, "Client", FakeClient)
     monkeypatch.setattr(orchestrator, "_resolve_openrouter_key", lambda: "fake")
-    orchestrator.interact(db_session, actor, question)
+    orchestrator.interact(db_session, actor, "¿Cuánto vendimos del 3 al 9?")  # only dates the fixed rules cannot read
     assert "Today's reference date is: 2026-10-31 (sábado)." in prompts[0]
 
 

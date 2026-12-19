@@ -1,4 +1,5 @@
 """Database queries and operations for terminals, cash registers, and shifts."""
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from uuid import UUID
@@ -638,219 +639,144 @@ def expected_cash_for_shift(session: Session, shift: Shift) -> int:
     return shift.opening_cash_minor + inflow - refund_outflow
 
 
-def shift_financial_summary(session: Session, shift: Shift) -> dict[str, object]:
-    """Return only canonical order and membership-debt payment activity for a shift."""
-    from app.db.models.expenses import Expense, ShiftCashContribution
+def shift_payment_rows(session: Session, shift_ids: Sequence[UUID]) -> list[dict[str, object]]:
+    """Canonical money rows of the given shifts. The query count does not depend on how many shifts are asked for."""
     payment_rows = session.execute(
         select(Payment, Order)
         .join(Order, Order.id == Payment.order_id)
         .where(or_(
-            Order.financial_shift_id == shift.id,
-            and_(Order.shift_id == shift.id, Payment.method == "transfer"),
+            Order.financial_shift_id.in_(shift_ids),
+            and_(Order.shift_id.in_(shift_ids), Payment.method == "transfer"),
         ))
         .order_by(Payment.received_at.desc(), Payment.id.desc())
     ).all()
     debt_rows = session.execute(
         select(MembershipDebtPayment, Order.order_kind)
         .join(Order, Order.id == MembershipDebtPayment.order_id)
-        .where(MembershipDebtPayment.shift_id == shift.id)
+        .where(MembershipDebtPayment.shift_id.in_(shift_ids))
         .order_by(MembershipDebtPayment.created_at.desc(), MembershipDebtPayment.id.desc())
     ).all()
     rental_rows = session.execute(
         select(Payment, Rental)
         .join(RentalCharge, RentalCharge.id == Payment.rental_charge_id)
         .join(Rental, Rental.id == RentalCharge.rental_id)
-        .where(Payment.shift_id == shift.id)
+        .where(Payment.shift_id.in_(shift_ids))
         .order_by(Payment.received_at.desc(), Payment.id.desc())
     ).all()
     rental_refund_rows = session.scalars(
         select(RentalCancellation)
-        .where(RentalCancellation.shift_id == shift.id)
+        .where(RentalCancellation.shift_id.in_(shift_ids))
         .order_by(RentalCancellation.created_at.desc(), RentalCancellation.id.desc())
     ).all()
     deposit_rows = session.scalars(
-        select(RentalDepositMovement).where(RentalDepositMovement.shift_id == shift.id)
+        select(RentalDepositMovement).where(RentalDepositMovement.shift_id.in_(shift_ids))
         .order_by(RentalDepositMovement.created_at.desc(), RentalDepositMovement.id.desc())
     ).all()
     credit_rows = session.scalars(
         select(MemberCreditMovement).where(
-            MemberCreditMovement.shift_id == shift.id, MemberCreditMovement.kind == "deposit")
+            MemberCreditMovement.shift_id.in_(shift_ids), MemberCreditMovement.kind.in_(("deposit", "apply")))
         .order_by(MemberCreditMovement.created_at.desc(), MemberCreditMovement.id.desc())
     ).all()
+    # Rental credit is also a `credit` Payment row, reported with the rental payments.
+    apply_movements = [row for row in credit_rows if row.kind == "apply" and row.rental_charge_id is None]
+    debt_orders = dict(session.execute(
+        select(MembershipDebt.id, MembershipDebt.order_id)
+        .where(MembershipDebt.id.in_({row.debt_id for row in apply_movements if row.debt_id is not None}))
+    ).all())
 
-    order_descriptions: dict[UUID, str] = {}
-    if payment_rows:
-        for order_id, description in session.execute(
-            select(OrderItem.order_id, OrderItem.description_snapshot)
-            .where(OrderItem.order_id.in_({order.id for _, order in payment_rows}))
-            .order_by(OrderItem.order_id, OrderItem.line_number)
-        ):
-            order_descriptions.setdefault(order_id, description)
+    orders = {order.id: order for _, order in payment_rows}
+    missing = ({row.order_id for row in apply_movements} | set(debt_orders.values())) - orders.keys() - {None}
+    orders.update((order.id, order) for order in session.scalars(select(Order).where(Order.id.in_(missing))))
+    descriptions: dict[UUID, str] = {}
+    for order_id, description in session.execute(
+        select(OrderItem.order_id, OrderItem.description_snapshot)
+        .where(OrderItem.order_id.in_(orders.keys()))
+        .order_by(OrderItem.order_id, OrderItem.line_number)
+    ):
+        descriptions.setdefault(order_id, description)
 
-    payments: list[dict[str, object]] = []
-    confirmed_minor = 0
-    cash_minor = 0
-    pending_transfer_minor = 0
-    methods: dict[str, dict[str, int | str]] = {}
-    families: dict[str, dict[str, int | str]] = {}
-    credited_orders = set(session.scalars(select(MemberCreditMovement.order_id).where(
-        MemberCreditMovement.shift_id == shift.id, MemberCreditMovement.kind == "apply",
-        MemberCreditMovement.order_id.is_not(None))))
+    rows: list[dict[str, object]] = []
+
+    def emit(row_id, description, method, status, amount, at, family, **extra) -> None:
+        rows.append({"id": row_id, "description": description, "method": method, "status": status,
+                     "amount_minor": amount, "recorded_at": at, "family": family, **extra})
+
+    def order_family(order) -> str:
+        return "product" if order.order_kind == "product" else "membership"
+
+    credited_orders = {row.order_id for row in apply_movements if row.order_id is not None}
     for payment, order in payment_rows:
         if payment.amount_minor == 0 and order.id in credited_orders:
             continue  # paid entirely from saldo a favor: reported from its ledger row
-        description = order_descriptions.get(order.id) or "Membresía"
-        payments.append({"id": payment.id, "description": description, "method": payment.method,
-                         "status": payment.status, "amount_minor": payment.amount_minor,
-                         "recorded_at": payment.received_at, "is_overtime": bool(order.is_overtime),
-                         "family": "product" if order.order_kind == "product" else "membership"})
-        if payment.status == "confirmed":
-            confirmed_minor += payment.amount_minor
-            family = "product" if order.order_kind == "product" else "membership"
-            activity = families.setdefault(family, {"family": family, "count": 0, "amount_minor": 0})
-            activity["count"] = int(activity["count"]) + 1
-            activity["amount_minor"] = int(activity["amount_minor"]) + payment.amount_minor
-            bucket = methods.setdefault(payment.method, {"method": payment.method, "count": 0, "amount_minor": 0})
-            bucket["count"] = int(bucket["count"]) + 1
-            bucket["amount_minor"] = int(bucket["amount_minor"]) + payment.amount_minor
-            if payment.method == "cash":
-                cash_minor += payment.amount_minor
-        elif payment.method == "transfer":
-            pending_transfer_minor += payment.amount_minor
-
+        emit(payment.id, descriptions.get(order.id) or "Membresía", payment.method, payment.status,
+             payment.amount_minor, payment.received_at, order_family(order), is_overtime=bool(order.is_overtime))
     for debt, order_kind in debt_rows:
         cash_part = debt.amount_minor - debt.credit_minor  # the credit part is reported from its ledger row
-        if cash_part == 0:
-            continue
-        is_product = order_kind == "product"
-        family = "product" if is_product else "membership"
-        description = "Abono de producto" if is_product else "Abono de membresía"
-        payments.append({"id": debt.id, "description": description, "method": "cash",
-                         "status": "confirmed", "amount_minor": cash_part,
-                         "recorded_at": debt.created_at, "family": family})
-        confirmed_minor += cash_part
-        cash_minor += cash_part
-        activity = families.setdefault(family, {"family": family, "count": 0, "amount_minor": 0})
-        activity["count"] = int(activity["count"]) + 1
-        activity["amount_minor"] = int(activity["amount_minor"]) + cash_part
-        bucket = methods.setdefault("cash", {"method": "cash", "count": 0, "amount_minor": 0})
-        bucket["count"] = int(bucket["count"]) + 1
-        bucket["amount_minor"] = int(bucket["amount_minor"]) + cash_part
-
+        if cash_part:
+            is_product = order_kind == "product"
+            emit(debt.id, "Abono de producto" if is_product else "Abono de membresía", "cash", "confirmed",
+                 cash_part, debt.created_at, "product" if is_product else "membership")
     for payment, rental in rental_rows:
-        description = "Renta de guantes" if rental.kind == "glove" else "Renta de casillero"
-        payments.append({"id": payment.id, "description": description, "method": payment.method,
-                         "status": payment.status, "amount_minor": payment.amount_minor,
-                         "recorded_at": payment.received_at, "family": "glove" if rental.kind == "glove" else "locker"})
-        if payment.status == "confirmed":
-            confirmed_minor += payment.amount_minor
-            activity = families.setdefault("rental", {"family": "rental", "count": 0, "amount_minor": 0})
-            activity["count"] = int(activity["count"]) + 1
-            activity["amount_minor"] = int(activity["amount_minor"]) + payment.amount_minor
-            bucket = methods.setdefault(payment.method, {"method": payment.method, "count": 0, "amount_minor": 0})
-            bucket["count"] = int(bucket["count"]) + 1
-            bucket["amount_minor"] = int(bucket["amount_minor"]) + payment.amount_minor
-            if payment.method == "cash":
-                cash_minor += payment.amount_minor
-        elif payment.method == "transfer":
-            pending_transfer_minor += payment.amount_minor
-
+        is_glove = rental.kind == "glove"
+        emit(payment.id, "Renta de guantes" if is_glove else "Renta de casillero", payment.method, payment.status,
+             payment.amount_minor, payment.received_at, "glove" if is_glove else "locker")
     for refund in rental_refund_rows:
-        if refund.refund_amount_minor == 0:
-            continue
-        payments.append({"id": refund.id, "description": "Reembolso de renta", "method": refund.refund_method,
-                         "status": "confirmed", "amount_minor": -refund.refund_amount_minor,
-                         "recorded_at": refund.created_at, "family": "rental"})
-        confirmed_minor -= refund.refund_amount_minor
-        if refund.refund_method == "cash":
-            cash_minor -= refund.refund_amount_minor
-        activity = families.setdefault("rental", {"family": "rental", "count": 0, "amount_minor": 0})
-        activity["count"] = int(activity["count"]) + 1
-        activity["amount_minor"] = int(activity["amount_minor"]) - refund.refund_amount_minor
-        bucket = methods.setdefault(refund.refund_method, {
-            "method": refund.refund_method, "count": 0, "amount_minor": 0})
-        bucket["count"] = int(bucket["count"]) + 1
-        bucket["amount_minor"] = int(bucket["amount_minor"]) - refund.refund_amount_minor
-
+        if refund.refund_amount_minor:
+            emit(refund.id, "Reembolso de renta", refund.refund_method, "confirmed",
+                 -refund.refund_amount_minor, refund.created_at, "rental")
     for movement in deposit_rows:
         if movement.kind == "refund" and movement.amount_minor == 0:
             continue
-        signed = movement.amount_minor if movement.kind == "hold" else -movement.amount_minor
-        payments.append({"id": movement.id,
-                         "description": "Depósito de renta" if movement.kind == "hold" else "Devolución de depósito",
-                         "method": "cash", "status": "confirmed", "amount_minor": signed,
-                         "recorded_at": movement.created_at, "family": "rental"})
-        confirmed_minor += signed
-        cash_minor += signed
-        activity = families.setdefault("rental", {"family": "rental", "count": 0, "amount_minor": 0})
-        activity["count"] = int(activity["count"]) + 1
-        activity["amount_minor"] = int(activity["amount_minor"]) + signed
-        bucket = methods.setdefault("cash", {"method": "cash", "count": 0, "amount_minor": 0})
-        bucket["count"] = int(bucket["count"]) + 1
-        bucket["amount_minor"] = int(bucket["amount_minor"]) + signed
-
+        is_hold = movement.kind == "hold"
+        emit(movement.id, "Depósito de renta" if is_hold else "Devolución de depósito", "cash", "confirmed",
+             movement.amount_minor if is_hold else -movement.amount_minor, movement.created_at, "rental")
     # Credit applications are income paid from a member's saldo a favor: no cash moves, method "credit".
-    apply_movements = session.scalars(
-        select(MemberCreditMovement).where(
-            MemberCreditMovement.shift_id == shift.id, MemberCreditMovement.kind == "apply")
-        .order_by(MemberCreditMovement.created_at.desc(), MemberCreditMovement.id.desc())
-    ).all()
-    debt_order_kinds: dict[UUID, str] = {}
-    apply_debt_ids = {movement.debt_id for movement in apply_movements if movement.debt_id is not None}
-    if apply_debt_ids:
-        debt_order_kinds = dict(session.execute(
-            select(MembershipDebt.id, Order.order_kind)
-            .join(Order, Order.id == MembershipDebt.order_id)
-            .where(MembershipDebt.id.in_(apply_debt_ids))
-        ).all())
     for movement in apply_movements:
-        if movement.rental_charge_id is not None:
-            continue  # rental credit is also a `credit` Payment row, reported with the rental payments
-        movement_is_overtime = False
+        is_overtime = False
         if movement.debt_id is not None:
-            if debt_order_kinds.get(movement.debt_id) == "product":
-                family, description = "product", "Abono de producto"
-            else:
-                family, description = "membership", "Abono de membresía"
+            family = order_family(orders[debt_orders[movement.debt_id]])
+            description = "Abono de producto" if family == "product" else "Abono de membresía"
         elif movement.order_id is not None:
-            order = session.get(Order, movement.order_id)
-            movement_is_overtime = bool(order.is_overtime) if order is not None else False
-            family = "product" if order.order_kind == "product" else "membership"
-            description = session.scalar(
-                select(OrderItem.description_snapshot).where(OrderItem.order_id == order.id)
-                .order_by(OrderItem.line_number).limit(1)) or "Membresía"
+            order = orders[movement.order_id]
+            is_overtime, family = bool(order.is_overtime), order_family(order)
+            description = descriptions.get(order.id) or "Membresía"
         else:
             family, description = "rental", "Renta"
-        payments.append({"id": movement.id, "description": f"{description} (saldo a favor)", "method": "credit",
-                         "status": "confirmed", "amount_minor": movement.amount_minor,
-                         "recorded_at": movement.created_at, "is_overtime": movement_is_overtime, "family": family})
-        confirmed_minor += movement.amount_minor
-        activity = families.setdefault(family, {"family": family, "count": 0, "amount_minor": 0})
-        activity["count"] = int(activity["count"]) + 1
-        activity["amount_minor"] = int(activity["amount_minor"]) + movement.amount_minor
-        bucket = methods.setdefault("credit", {"method": "credit", "count": 0, "amount_minor": 0})
-        bucket["count"] = int(bucket["count"]) + 1
-        bucket["amount_minor"] = int(bucket["amount_minor"]) + movement.amount_minor
-
+        emit(movement.id, f"{description} (saldo a favor)", "credit", "confirmed", movement.amount_minor,
+             movement.created_at, family, is_overtime=is_overtime)
     # Credit deposits are cash held for the member (a liability, like rental deposits), not sales.
     for movement in credit_rows:
-        payments.append({"id": movement.id, "description": "Saldo a favor recibido", "method": "cash",
-                         "status": "confirmed", "amount_minor": movement.amount_minor,
-                         "recorded_at": movement.created_at, "family": "credit"})
-        confirmed_minor += movement.amount_minor
-        cash_minor += movement.amount_minor
-        activity = families.setdefault("credit", {"family": "credit", "count": 0, "amount_minor": 0})
-        activity["count"] = int(activity["count"]) + 1
-        activity["amount_minor"] = int(activity["amount_minor"]) + movement.amount_minor
-        bucket = methods.setdefault("cash", {"method": "cash", "count": 0, "amount_minor": 0})
-        bucket["count"] = int(bucket["count"]) + 1
-        bucket["amount_minor"] = int(bucket["amount_minor"]) + movement.amount_minor
+        if movement.kind == "deposit":
+            emit(movement.id, "Saldo a favor recibido", "cash", "confirmed", movement.amount_minor,
+                 movement.created_at, "credit")
+    return rows
+
+
+def shift_financial_summary(session: Session, shift: Shift) -> dict[str, object]:
+    """Return only canonical order and membership-debt payment activity for a shift."""
+    from app.db.models.expenses import Expense, ShiftCashContribution
+    from app.db.models.sync import SyncAuditFlag
+    payments = shift_payment_rows(session, [shift.id])
+    confirmed_minor = cash_minor = pending_transfer_minor = 0
+    methods: dict[str, dict[str, int | str]] = {}
+    families: dict[str, dict[str, int | str]] = {}
+    for row in payments:
+        method, amount = str(row["method"]), int(row["amount_minor"])
+        if row["status"] != "confirmed":
+            pending_transfer_minor += amount if method == "transfer" else 0
+            continue
+        confirmed_minor += amount
+        cash_minor += amount if method == "cash" else 0
+        family = "rental" if row["family"] in ("glove", "locker") else str(row["family"])
+        for groups, key, name in ((families, "family", family), (methods, "method", method)):
+            bucket = groups.setdefault(name, {key: name, "count": 0, "amount_minor": 0})
+            bucket["count"] = int(bucket["count"]) + 1
+            bucket["amount_minor"] = int(bucket["amount_minor"]) + amount
 
     payments.sort(key=lambda row: (row["recorded_at"], str(row["id"])), reverse=True)
     activities = list(families.values()) if confirmed_minor else []
     expense_amounts = list(session.scalars(select(Expense.amount_minor).where(Expense.shift_id == shift.id, Expense.voided_at.is_(None))))
     extra_amounts = list(session.scalars(select(ShiftCashContribution.amount_minor).where(ShiftCashContribution.shift_id == shift.id)))
-    from app.db.models.sync import SyncAuditFlag
     flags_count = session.scalar(
         select(func.count(SyncAuditFlag.id)).where(
             SyncAuditFlag.shift_id == shift.id,

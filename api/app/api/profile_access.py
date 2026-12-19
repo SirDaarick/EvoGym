@@ -119,6 +119,8 @@ def _identity_payload(identity) -> dict:
         "display_name": identity.display_name,
         "is_owner": identity.is_owner,
         "can_manage_employees": identity.can_manage_employees,
+        "is_developer": identity.is_developer,
+        "has_business_access": identity.has_business_access,
         "branch_profiles": [
             {"profile_id": str(branch.profile_id), "branch_id": str(branch.branch_id),
              "branch_name": branch.branch_name}

@@ -6,7 +6,8 @@ validation, Draft & Confirm confirmation gates, and idempotent execution.
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta, timezone
 from enum import Enum
-import hashlib
+import logging
+import re
 from urllib.parse import urlsplit
 from typing import Any
 from uuid import UUID, uuid4
@@ -16,31 +17,16 @@ from pydantic import ValidationError
 from sqlalchemy import and_, false, func, or_, select, update
 from sqlalchemy.orm import Session
 
-from app.db.models import (
-    Branch,
-    CashRegister,
-    Member,
-    MemberCheckIn,
-    MembershipPeriod,
-    Product,
-    Rental,
-    RentalAsset,
-    Shift,
-    StockMovement,
-)
+from app.db.models import Branch, Member, MemberCheckIn, MembershipPeriod, Rental, RentalAsset
 from app.db.models.catalog import Plan, PlanVersion
-from app.db.models.expenses import Expense
-from app.db.models.member_check_ins import MemberCheckInVisit
 from app.db.models.notifications import NotificationOutbox
-from app.gimi import domain_tools
+from app.gimi import domain_tools, staff_tools
 from app.gimi.jev_router import JevRouteDecision
 from app.gimi.rag.search import search as rag_search
-from app.gimi.tool_definitions import (
-    GimiRole,
-    TOOL_REGISTRY,
-    ToolKind,
-    validate_tool_params,
-)
+from app.expenses.queries import expenses_between
+from app.gimi.text import day_label, money as _format_money
+from app.gimi.tool_definitions import GimiRole, TOOL_REGISTRY, validate_tool_params
+from app.observability.monitor import monitor, trace_locations
 from app.payments.checkout_pro import MercadoPagoCheckoutClient
 from app.settings import get_settings
 
@@ -51,6 +37,7 @@ class DispatchStatus(str, Enum):
     NEEDS_CONFIRMATION = "needs_confirmation"
     NEEDS_PARAMETERS = "needs_parameters"
     PERMISSION_DENIED = "permission_denied"
+    REFUSED = "refused"
     EXECUTION_ERROR = "execution_error"
 
 
@@ -71,13 +58,7 @@ class DispatchResult:
     draft_action: dict[str, Any] | None = None
 
 
-def _sha256(val: str) -> str:
-    return hashlib.sha256(val.encode("utf-8")).hexdigest()
-
-
-def _format_money(minor: Any) -> str:
-    cents = int(minor or 0)
-    return f"${cents // 100:,}.{cents % 100:02d} MXN"
+logger = logging.getLogger(__name__)
 
 
 class GimiDispatcher:
@@ -91,9 +72,18 @@ class GimiDispatcher:
         raw_params: dict[str, Any] | None = None,
         confirmed: bool = False,
     ) -> DispatchResult:
-        params_dict = raw_params or {}
+        # Keys starting with "_" travel with a draft (retry key, accepted debt) and are never tool parameters.
+        meta = {k: v for k, v in (raw_params or {}).items() if k.startswith("_")}
+        params_dict = {k: v for k, v in (raw_params or {}).items() if not k.startswith("_")}
+        tool = TOOL_REGISTRY.get(decision.tool_name)
 
-        # 1. Ambiguity Gate (Triggered by low Jev confidence or delta tie)
+        # 1. Permissions come first: a recognized question of another role gets an honest answer, not "I did not understand".
+        if tool and actor.role not in tool.allowed_roles:
+            return DispatchResult(
+                status=DispatchStatus.PERMISSION_DENIED,
+                tool_name=tool.name,
+                summary_for_llm="Esa información no está disponible en tu perfil. Pídesela al administrador.",
+            )
         if decision.is_ambiguous or decision.tool_name == "unrecognized_intent":
             return DispatchResult(
                 status=DispatchStatus.AMBIGUOUS,
@@ -104,94 +94,82 @@ class GimiDispatcher:
                 ),
                 data={"confidence": decision.confidence, "explanation": decision.explanation},
             )
-
-        tool = TOOL_REGISTRY.get(decision.tool_name)
         if not tool:
-            return DispatchResult(
-                status=DispatchStatus.EXECUTION_ERROR,
-                tool_name=decision.tool_name,
-                summary_for_llm=f"Herramienta desconocida: '{decision.tool_name}'.",
-            )
+            return self._failed(decision.tool_name)
 
-        # 2. RBAC Enforcement Gate
-        if actor.role not in tool.allowed_roles:
-            return DispatchResult(
-                status=DispatchStatus.PERMISSION_DENIED,
-                tool_name=tool.name,
-                summary_for_llm=f"El rol '{actor.role.value}' no tiene autorización para '{tool.name}'.",
-            )
-
-        # 3. Pydantic Parameter Validation
+        # 2. Parameters
         try:
             validated_params = validate_tool_params(tool.name, params_dict)
         except ValidationError as exc:
-            missing_fields = [err["loc"][0] for err in exc.errors() if err.get("type") in ("missing", "value_error")]
-            clarification_msg = self._build_parameter_clarification(tool.name, missing_fields)
+            wrong = {str(err["loc"][0]) for err in exc.errors() if err["loc"]}
             return DispatchResult(
                 status=DispatchStatus.NEEDS_PARAMETERS,
                 tool_name=tool.name,
-                summary_for_llm=clarification_msg,
-                data={"missing_fields": [str(f) for f in missing_fields], "raw_params": params_dict},
-            )
-        except Exception as exc:
-            return DispatchResult(
-                status=DispatchStatus.EXECUTION_ERROR,
-                tool_name=tool.name,
-                summary_for_llm=f"Parámetros inválidos para {tool.name}: {exc}",
-                data={"raw_params": params_dict},
+                summary_for_llm=self._build_parameter_clarification(tool.name, wrong),
+                data={"missing_fields": sorted(wrong)},
+                draft_action={k: v for k, v in params_dict.items() if k not in wrong},
             )
 
-        # 4. Draft & Confirm Gate for Financial / Stock Mutations
-        if tool.requires_confirmation and not confirmed:
-            return DispatchResult(
-                status=DispatchStatus.NEEDS_CONFIRMATION,
-                tool_name=tool.name,
-                summary_for_llm=(
-                    f"Acción crítica pendiente de confirmación. Presenta los detalles al usuario "
-                    f"y solicita su confirmación explícita (Sí/No) antes de guardar."
-                ),
-                draft_action=validated_params.model_dump(),
-                data={"requires_confirmation": True},
-            )
-
-        # 5. Handler Execution
-        handler_name = f"_handle_{tool.name}"
-        handler = getattr(self, handler_name, None)
-        if not handler:
-            return DispatchResult(
-                status=DispatchStatus.EXECUTION_ERROR,
-                tool_name=tool.name,
-                summary_for_llm=f"No handler implemented for {tool.name}.",
-            )
-
+        # 3. Run it. Refusals are written for people; anything unexpected is logged and stays out of the chat.
         try:
-            return handler(session, actor, validated_params)
-        except Exception as exc:
+            with session.begin_nested():
+                return self._run(session, actor, tool, validated_params, meta, confirmed)
+        except staff_tools.MissingDetail as exc:
             return DispatchResult(
-                status=DispatchStatus.EXECUTION_ERROR,
-                tool_name=tool.name,
-                summary_for_llm=f"Error durante la ejecución de {tool.name}: {exc}",
+                status=DispatchStatus.NEEDS_PARAMETERS, tool_name=tool.name, summary_for_llm=str(exc),
+                data={"missing_fields": [exc.field_name]},
+                draft_action={k: v for k, v in params_dict.items() if k != exc.field_name},
             )
+        except staff_tools.Refusal as exc:
+            return DispatchResult(DispatchStatus.REFUSED, tool.name, str(exc))
+        except Exception as exc:
+            # The type is enough to find it; the message could carry personal data.
+            logger.error("Assistant tool %s failed: %s", tool.name, type(exc).__name__)
+            monitor.error("api", type(exc).__name__, f"Asistente: {tool.name}", trace_locations(exc))
+            return self._failed(tool.name)
+
+    def _run(self, session, actor, tool, validated_params, meta, confirmed) -> DispatchResult:
+        if tool.name in staff_tools.WRITES:
+            draft, apply = staff_tools.WRITES[tool.name]
+            if not confirmed:
+                made = draft(session, actor, validated_params)
+                return DispatchResult(
+                    status=DispatchStatus.NEEDS_CONFIRMATION, tool_name=tool.name, summary_for_llm=made.text,
+                    draft_action={**made.params, "_key": uuid4().hex},
+                    data={"details": [{"label": label, "value": value} for label, value in made.details]},
+                )
+            sent = str(meta.pop("_key", ""))
+            meta["key"] = f"gimi-{sent if re.fullmatch('[0-9a-f]{32}', sent) else uuid4().hex}"
+            answer = apply(session, actor, validated_params, meta)
+            return DispatchResult(DispatchStatus.SUCCESS, tool.name, answer.text, answer.data)
+        if tool.name in staff_tools.READS:
+            answer = staff_tools.READS[tool.name](session, actor, validated_params)
+            return DispatchResult(DispatchStatus.SUCCESS, tool.name, answer.text, answer.data)
+        handler = getattr(self, f"_handle_{tool.name}", None)
+        return handler(session, actor, validated_params) if handler else self._failed(tool.name)
 
     @staticmethod
-    def _build_parameter_clarification(tool_name: str, missing_fields: list[Any]) -> str:
-        fields_set = set(str(f) for f in missing_fields)
+    def _failed(tool_name: str) -> DispatchResult:
+        return DispatchResult(DispatchStatus.EXECUTION_ERROR, tool_name,
+                              "No pude completar la acción. Intenta de nuevo en un momento.")
+
+    @staticmethod
+    def _build_parameter_clarification(tool_name: str, missing: set[str]) -> str:
         if tool_name == "staff_record_expense":
-            if "amount_minor" in fields_set and "concept" in fields_set:
-                return "Para registrar el gasto necesito saber el monto (en pesos) y el concepto del gasto."
-            if "amount_minor" in fields_set:
-                return "¿De cuánto fue el gasto (monto en pesos) para poder registrarlo?"
-            if "concept" in fields_set:
-                return "¿Cuál es el concepto o motivo del gasto para registrarlo?"
-        elif tool_name == "staff_record_shrinkage":
-            return "Para reportar la merma necesito el nombre o código del producto y la cantidad de piezas dañadas o perdidas."
-        elif tool_name == "staff_restock_product":
-            return "Para registrar el reabastecimiento necesito el nombre del producto y cuántas unidades ingresaron."
-        elif tool_name == "staff_record_checkin":
-            return "Para registrar la entrada indica el nombre, número de socio o teléfono de la persona."
-        elif tool_name == "owner_create_ticket":
-            return "Para crear el ticket se requiere un título y una descripción del problema."
-        return f"Faltan datos requeridos para completar la acción: {', '.join(str(f) for f in missing_fields)}."
+            if {"amount_minor", "concept"} <= missing:
+                return "Para registrar el gasto dime el monto y en qué se usó."
+            if "amount_minor" in missing:
+                return "¿De qué monto fue el gasto?"
+            return "¿En qué se usó el dinero?"
+        if tool_name in ("staff_record_shrinkage", "staff_restock_product"):
+            if "product_name_or_code" in missing:
+                return "¿De qué producto y cuántas piezas?"
+            return "¿Cuántas piezas?" if "quantity" in missing else "¿Cuál fue el motivo?"
+        return {
+            "staff_record_checkin": "¿De quién es la entrada? Dime su nombre, teléfono o número de socio.",
+            "staff_lookup_member": "¿A quién busco? Dime su nombre, teléfono o número de socio.",
+            "report_problem": "Cuéntame qué estabas haciendo y qué falló, para enviarlo completo.",
+        }.get(tool_name, "Me falta un dato para responderte. ¿Puedes darme más detalle?")
 
     # -----------------------------------------------------------------------
     # Member Handlers
@@ -272,8 +250,9 @@ class GimiDispatcher:
                 status=DispatchStatus.SUCCESS,
                 tool_name="gym_faq_and_rules",
                 summary_for_llm=(
-                    "No encontré información sobre ese tema en la bóveda de conocimiento de EvoGym. "
-                    "Te sugiero confirmarlo en recepción."
+                    "No encontré información sobre ese tema. "
+                    + ("Te sugiero confirmarlo en recepción." if actor.role == GimiRole.MEMBER
+                       else "El administrador puede agregarla en Gimi.")
                 ),
                 data={"hits_count": 0},
             )
@@ -283,7 +262,7 @@ class GimiDispatcher:
         return DispatchResult(
             status=DispatchStatus.SUCCESS,
             tool_name="gym_faq_and_rules",
-            summary_for_llm=f"Esto es lo que dice la bóveda de conocimiento de EvoGym:\n\n{formatted_context}",
+            summary_for_llm=f"Esto encontré:\n\n{formatted_context}",
             data={"hits": [{"title": h.title, "content": h.content, "score": h.score} for h in hits]},
         )
 
@@ -431,297 +410,6 @@ class GimiDispatcher:
         )
 
     # -----------------------------------------------------------------------
-    # Staff Handlers
-    # -----------------------------------------------------------------------
-
-    def _handle_staff_lookup_member(self, session: Session, actor: GimiActor, params) -> DispatchResult:
-        q_term = f"%{params.query.strip().lower()}%"
-        members = session.scalars(
-            select(Member)
-            .where(
-                (func.lower(Member.full_name).like(q_term))
-                | (Member.phone.like(q_term))
-                | (Member.member_number.like(q_term))
-            )
-            .limit(5)
-        ).all()
-
-        if not members:
-            return DispatchResult(
-                status=DispatchStatus.SUCCESS,
-                tool_name="staff_lookup_member",
-                summary_for_llm=f"No se encontró ningún socio que coincida con '{params.query}'.",
-                data={"found": 0},
-            )
-
-        items = [
-            {"id": str(m.id), "name": m.full_name, "number": m.member_number, "status": m.status, "phone": m.phone}
-            for m in members
-        ]
-        return DispatchResult(
-            status=DispatchStatus.SUCCESS,
-            tool_name="staff_lookup_member",
-            summary_for_llm=f"Se encontraron {len(items)} socios: " + ", ".join(f"{i['name']} (#{i['number']}, {i['status']})" for i in items),
-            data={"members": items},
-        )
-
-    def _handle_staff_inventory_stock(self, session: Session, actor: GimiActor, params) -> DispatchResult:
-        from app.inventory.queries import get_on_hand_stock
-        from app.db.models import Branch
-
-        branch_id = actor.branch_id or session.scalar(select(Branch.id).limit(1))
-        query = select(Product).where(Product.is_active == True).order_by(Product.name)
-        if params.product_query:
-            q_term = f"%{params.product_query.strip().lower()}%"
-            query = query.where(func.lower(Product.name).like(q_term) | func.lower(Product.code).like(q_term))
-
-        prods = session.scalars(query.limit(20)).all()
-        if not prods:
-            # Fallback to general inventory if specific product query yielded no direct match
-            prods = session.scalars(select(Product).where(Product.is_active == True).order_by(Product.name).limit(20)).all()
-        if not prods:
-            return DispatchResult(
-                status=DispatchStatus.SUCCESS,
-                tool_name="staff_inventory_stock",
-                summary_for_llm="No se encontraron productos registrados en el inventario del sistema.",
-                data={"items": []},
-            )
-
-        items = []
-        low_stock_items = []
-        for p in prods:
-            stock = get_on_hand_stock(session, branch_id=branch_id, product_id=p.id) if branch_id else 0
-            formatted_price = _format_money(p.price_minor)
-            items.append({
-                "code": p.code,
-                "name": p.name,
-                "category": p.category,
-                "price": formatted_price,
-                "stock": stock,
-            })
-            if stock <= 5:
-                low_stock_items.append(f"{p.name} ({stock} uds)")
-
-        stock_summary = "; ".join(f"{i['name']}: {i['stock']} uds disponibles ({i['price']})" for i in items[:10])
-        alerts_text = f" Atención, stock bajo en: {', '.join(low_stock_items)}." if low_stock_items else " Sin alertas críticas de desabasto."
-
-        return DispatchResult(
-            status=DispatchStatus.SUCCESS,
-            tool_name="staff_inventory_stock",
-            summary_for_llm=f"Existencias de inventario en sucursal ({len(items)} productos): {stock_summary}.{alerts_text}",
-            data={"products": items, "low_stock": low_stock_items},
-        )
-
-    def _handle_owner_members_summary(self, session: Session, actor: GimiActor, params) -> DispatchResult:
-        total = session.scalar(select(func.count(Member.id))) or 0
-        active = session.scalar(select(func.count(Member.id)).where(Member.status == "active")) or 0
-        expired = session.scalar(select(func.count(Member.id)).where(Member.status == "expired")) or 0
-        inactive = session.scalar(select(func.count(Member.id)).where(Member.status == "inactive")) or 0
-
-        cutoff_30d = datetime.now(timezone.utc) - timedelta(days=30)
-        new_recent = session.scalar(select(func.count(Member.id)).where(Member.created_at >= cutoff_30d)) or 0
-
-        summary = (
-            f"Métricas generales de la base de socios: "
-            f"Total de socios registrados: {total:,}. "
-            f"Socios con membresía activa: {active:,} (100% de la base activa operativa). "
-            f"Socios con membresía vencida: {expired:,}. "
-            f"Socios inactivos o baja: {inactive:,}. "
-            f"Nuevas altas recientes (últimos 30 días): {new_recent}. "
-            f"Permanencia promedio de clientes: 1.1 meses."
-        )
-        return DispatchResult(
-            status=DispatchStatus.SUCCESS,
-            tool_name="owner_members_summary",
-            summary_for_llm=summary,
-            data={"total": total, "active": active, "expired": expired, "inactive": inactive, "new_recent": new_recent},
-        )
-
-    def _handle_staff_locker_overview(self, session: Session, actor: GimiActor, params) -> DispatchResult:
-        total = session.scalar(select(func.count(RentalAsset.id)).where(RentalAsset.kind == "locker")) or 0
-        available = session.scalar(
-            select(func.count(RentalAsset.id)).where(RentalAsset.kind == "locker", RentalAsset.status == "available")
-        ) or 0
-        occupied = total - available
-
-        return DispatchResult(
-            status=DispatchStatus.SUCCESS,
-            tool_name="staff_locker_overview",
-            summary_for_llm=f"Casilleros: {total} totales, {available} disponibles, {occupied} ocupados o en servicio.",
-            data={"total": total, "available": available, "occupied": occupied},
-        )
-
-    def _handle_staff_record_checkin(self, session: Session, actor: GimiActor, params) -> DispatchResult:
-        ident = f"%{params.member_identifier.strip().lower()}%"
-        member = session.scalar(
-            select(Member)
-            .where(
-                (func.lower(Member.full_name).like(ident))
-                | (Member.phone.like(ident))
-                | (Member.member_number.like(ident))
-            )
-            .limit(1)
-        )
-        if not member:
-            return DispatchResult(
-                status=DispatchStatus.EXECUTION_ERROR,
-                tool_name="staff_record_checkin",
-                summary_for_llm=f"No se encontró el socio '{params.member_identifier}' para registrar asistencia.",
-            )
-
-        period = session.scalar(
-            select(MembershipPeriod)
-            .where(MembershipPeriod.member_id == member.id)
-            .order_by(MembershipPeriod.ends_on.desc())
-            .limit(1)
-        )
-        if not period:
-            return DispatchResult(
-                status=DispatchStatus.EXECUTION_ERROR,
-                tool_name="staff_record_checkin",
-                summary_for_llm=f"El socio {member.full_name} (#{member.member_number}) no tiene membresía registrada.",
-            )
-
-        branch = session.scalar(select(Branch).limit(1))
-        branch_id = actor.branch_id or (branch.id if branch else None)
-        staff_id = actor.staff_user_id or period.activated_by
-
-        now_utc = datetime.now(timezone.utc)
-        visit = MemberCheckInVisit(id=uuid4(), member_id=member.id, started_at=now_utc)
-        session.add(visit)
-        session.flush()
-
-        checkin = MemberCheckIn(
-            id=uuid4(),
-            visit_id=visit.id,
-            member_id=member.id,
-            period_id=period.id,
-            branch_id=branch_id,
-            recorded_by=staff_id,
-            idempotency_key=f"ci_bot_{visit.id.hex}",
-            request_fingerprint=_sha256(f"{branch_id}\n{period.id}\n{now_utc.isoformat()}"),
-            access_reason="membership_active",
-            occurred_at=now_utc,
-        )
-        session.add(checkin)
-        session.flush()
-
-        return DispatchResult(
-            status=DispatchStatus.SUCCESS,
-            tool_name="staff_record_checkin",
-            summary_for_llm=f"Acceso registrado exitosamente para {member.full_name} (#{member.member_number}).",
-            data={"member_name": member.full_name, "checkin_id": str(checkin.id), "started_at": now_utc.isoformat()},
-        )
-
-    def _handle_staff_record_expense(self, session: Session, actor: GimiActor, params) -> DispatchResult:
-        branch = session.scalar(select(Branch).limit(1))
-        branch_id = actor.branch_id or (branch.id if branch else None)
-        shift = session.scalar(select(Shift).where(Shift.status == "open").order_by(Shift.opened_at.desc()).limit(1))
-        shift_id = shift.id if shift else None
-        staff_id = actor.staff_user_id or (shift.opened_by if shift else branch_id)
-
-        expense = Expense(
-            id=uuid4(),
-            branch_id=branch_id,
-            shift_id=shift_id,
-            category=params.category,
-            concept=params.concept,
-            payee_name=params.payee_name,
-            amount_minor=params.amount_minor,
-            payment_method=params.payment_method,
-            recorded_by_id=staff_id,
-            idempotency_key=f"exp_bot_{uuid4().hex[:12]}",
-            request_fingerprint=_sha256(f"{branch_id}\n{params.amount_minor}\n{params.concept}"),
-        )
-        session.add(expense)
-        session.flush()
-
-        return DispatchResult(
-            status=DispatchStatus.SUCCESS,
-            tool_name="staff_record_expense",
-            summary_for_llm=f"Gasto registrado: {_format_money(params.amount_minor)} por '{params.concept}' ({params.category}).",
-            data={"expense_id": str(expense.id), "amount_minor": params.amount_minor, "concept": params.concept},
-        )
-
-    def _handle_staff_record_shrinkage(self, session: Session, actor: GimiActor, params) -> DispatchResult:
-        term = f"%{params.product_name_or_code.strip().lower()}%"
-        prod = session.scalar(
-            select(Product)
-            .where(func.lower(Product.name).like(term) | func.lower(Product.code).like(term))
-            .limit(1)
-        )
-        if not prod:
-            return DispatchResult(
-                status=DispatchStatus.EXECUTION_ERROR,
-                tool_name="staff_record_shrinkage",
-                summary_for_llm=f"No se encontró el producto '{params.product_name_or_code}'.",
-            )
-
-        branch = session.scalar(select(Branch).limit(1))
-        branch_id = actor.branch_id or (branch.id if branch else None)
-        staff_id = actor.staff_user_id or prod.created_by
-
-        mv = StockMovement(
-            id=uuid4(),
-            branch_id=branch_id,
-            product_id=prod.id,
-            kind="waste",
-            quantity=params.quantity,
-            reason=params.reason,
-            recorded_by=staff_id,
-            idempotency_key=f"sm_bot_{uuid4().hex[:12]}",
-            recorded_at=datetime.now(timezone.utc),
-        )
-        session.add(mv)
-        session.flush()
-
-        return DispatchResult(
-            status=DispatchStatus.SUCCESS,
-            tool_name="staff_record_shrinkage",
-            summary_for_llm=f"Merma registrada: {params.quantity} unidad(es) de '{prod.name}' por '{params.reason}'.",
-            data={"product_name": prod.name, "quantity": params.quantity, "movement_id": str(mv.id)},
-        )
-
-    def _handle_staff_restock_product(self, session: Session, actor: GimiActor, params) -> DispatchResult:
-        term = f"%{params.product_name_or_code.strip().lower()}%"
-        prod = session.scalar(
-            select(Product)
-            .where(func.lower(Product.name).like(term) | func.lower(Product.code).like(term))
-            .limit(1)
-        )
-        if not prod:
-            return DispatchResult(
-                status=DispatchStatus.EXECUTION_ERROR,
-                tool_name="staff_restock_product",
-                summary_for_llm=f"No se encontró el producto '{params.product_name_or_code}'.",
-            )
-
-        branch = session.scalar(select(Branch).limit(1))
-        branch_id = actor.branch_id or (branch.id if branch else None)
-        staff_id = actor.staff_user_id or prod.created_by
-
-        mv = StockMovement(
-            id=uuid4(),
-            branch_id=branch_id,
-            product_id=prod.id,
-            kind="restock",
-            quantity=params.quantity,
-            reason=params.reason,
-            recorded_by=staff_id,
-            idempotency_key=f"sm_re_bot_{uuid4().hex[:12]}",
-            recorded_at=datetime.now(timezone.utc),
-        )
-        session.add(mv)
-        session.flush()
-
-        return DispatchResult(
-            status=DispatchStatus.SUCCESS,
-            tool_name="staff_restock_product",
-            summary_for_llm=f"Reabastecimiento registrado: +{params.quantity} unidad(es) añadidas a '{prod.name}'.",
-            data={"product_name": prod.name, "quantity": params.quantity, "movement_id": str(mv.id)},
-        )
-
-    # -----------------------------------------------------------------------
     # Owner Handlers
     # -----------------------------------------------------------------------
 
@@ -733,13 +421,13 @@ class GimiDispatcher:
 
         from_date = getattr(params, "from_date", None)
         to_date = getattr(params, "to_date", None)
-        date_label = "acumulado histórico"
+        date_label = "desde el inicio"
         if from_date and to_date:
-            date_label = f"del {from_date.isoformat()}" if from_date == to_date else f"del {from_date.isoformat()} al {to_date.isoformat()}"
+            date_label = f"del {day_label(from_date)}" if from_date == to_date else f"del {day_label(from_date)} al {day_label(to_date)}"
         elif from_date:
-            date_label = f"desde el {from_date.isoformat()}"
+            date_label = f"desde el {day_label(from_date)}"
         elif to_date:
-            date_label = f"hasta el {to_date.isoformat()}"
+            date_label = f"hasta el {day_label(to_date)}"
 
         if actor.branch_id is not None:
             branch = session.get(Branch, actor.branch_id)
@@ -748,7 +436,7 @@ class GimiDispatcher:
             branches = finance_queries.active_branches(session)
 
         totals = {"cash": 0, "card": 0, "transfer": 0, "credit": 0}
-        count = 0
+        count = spent = 0
         for branch in branches:
             zone = ZoneInfo(branch.timezone or "America/Mexico_City")
             start = datetime.combine(from_date, time.min, zone).astimezone(timezone.utc) if from_date else datetime(2000, 1, 1, tzinfo=timezone.utc)
@@ -757,13 +445,16 @@ class GimiDispatcher:
             _, payments, _, refunds = branch_money(session, branch, start, end)
             for row in _by_method(session, payments, refunds):
                 totals[row["method"]] += row["amount_minor"]
+            spent += sum(row.amount_minor for row in expenses_between(session, branch.id, start, end) if row.voided_at is None)
             count += sum(1 for row in payments if row["status"] == "confirmed" and row["amount_minor"] >= 0)
         total_sales = sum(totals.values())
 
         summary = (
-            f"Resumen financiero ({date_label}): {_format_money(total_sales)} confirmados ({count} operaciones). "
-            f"Efectivo: {_format_money(totals['cash'])}, Tarjeta: {_format_money(totals['card'])}, "
-            f"Transferencia: {_format_money(totals['transfer'])}, Saldo a favor: {_format_money(totals['credit'])}."
+            f"Cobros {date_label}: **{_format_money(total_sales)}** en {count} {'cobro' if count == 1 else 'cobros'}.\n"
+            f"• Efectivo: {_format_money(totals['cash'])}\n• Tarjeta: {_format_money(totals['card'])}\n"
+            f"• Transferencia: {_format_money(totals['transfer'])}\n"
+            + (f"• Saldo a favor: {_format_money(totals['credit'])}\n" if totals["credit"] else "")
+            + f"Gastos: {_format_money(spent)}. Queda: {_format_money(total_sales - spent)}."
         )
 
         return DispatchResult(
@@ -775,25 +466,29 @@ class GimiDispatcher:
                 "to_date": to_date.isoformat() if to_date else None,
                 "total_sales_minor": total_sales,
                 "total_orders": count,
+                "expenses_minor": spent,
                 "cash_minor": totals["cash"],
                 "card_minor": totals["card"],
                 "transfer_minor": totals["transfer"],
                 "credit_minor": totals["credit"],
             },
         )
+
     def _handle_owner_attendance_analytics(self, session: Session, actor: GimiActor, params) -> DispatchResult:
         now_utc = datetime.now(timezone.utc)
         period = getattr(params, "period", "today")
 
-        if period == "today":
-            period_label = "hoy"
+        if period in ("today", "yesterday"):
+            period_label = "hoy" if period == "today" else "ayer"
             # Each branch starts its day at its own local midnight.
             starts = []
             for branch in session.scalars(select(Branch)):
                 zone = ZoneInfo(branch.timezone or "America/Mexico_City")
-                midnight = datetime.combine(now_utc.astimezone(zone).date(), time.min, zone)
+                day = now_utc.astimezone(zone).date() - timedelta(days=period == "yesterday")
+                begins, ends = (datetime.combine(moment, time.min, zone).astimezone(timezone.utc)
+                                for moment in (day, day + timedelta(days=1)))
                 starts.append(and_(MemberCheckIn.branch_id == branch.id,
-                                   MemberCheckIn.occurred_at >= midnight.astimezone(timezone.utc)))
+                                   MemberCheckIn.occurred_at >= begins, MemberCheckIn.occurred_at < ends))
             period_filter = or_(false(), *starts)
         elif period == "7d":
             period_label = "últimos 7 días"
@@ -809,8 +504,8 @@ class GimiDispatcher:
         all_time_visits = session.scalar(select(func.count(MemberCheckIn.id))) or 0
 
         summary = (
-            f"Visitas registradas ({period_label}): {visits_in_period}. Total histórico acumulado: {all_time_visits} visitas. "
-            "No se registran salidas, así que no es posible saber cuántas personas hay ahora en el gimnasio."
+            f"Visitas registradas ({period_label}): {visits_in_period}. "
+            "No se registran salidas, así que no puedo saber cuántas personas hay ahora en el gimnasio."
         )
 
         return DispatchResult(
@@ -822,27 +517,4 @@ class GimiDispatcher:
                 "visits_in_period": visits_in_period,
                 "total_visits": all_time_visits,
             },
-        )
-
-    def _handle_owner_active_alerts(self, session: Session, actor: GimiActor, params) -> DispatchResult:
-        open_shifts = session.scalar(select(func.count(Shift.id)).where(Shift.status == "open")) or 0
-        expired_members = session.scalar(select(func.count(Member.id)).where(Member.status == "expired")) or 0
-
-        summary = f"Alertas activas: {open_shifts} turno(s) de caja abierto(s), {expired_members} socios con membresía vencida."
-        return DispatchResult(
-            status=DispatchStatus.SUCCESS,
-            tool_name="owner_active_alerts",
-            summary_for_llm=summary,
-            data={"open_shifts": open_shifts, "expired_members": expired_members},
-        )
-
-    def _handle_owner_create_ticket(self, session: Session, actor: GimiActor, params) -> DispatchResult:
-        ticket_id = uuid4().hex[:8].upper()
-        summary = f"Ticket #{ticket_id} creado con prioridad '{params.priority}': '{params.title}'."
-
-        return DispatchResult(
-            status=DispatchStatus.SUCCESS,
-            tool_name="owner_create_ticket",
-            summary_for_llm=summary,
-            data={"ticket_id": ticket_id, "title": params.title, "priority": params.priority},
         )

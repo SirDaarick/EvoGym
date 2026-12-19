@@ -10,6 +10,7 @@ from app.db.base import Base
 from app.db.models import (
     Branch,
     CashRegister,
+    Expense,
     Member,
     MemberCheckIn,
     MembershipPeriod,
@@ -21,6 +22,7 @@ from app.db.models import (
     Product,
     Rental,
     RentalAsset,
+    RoleGrant,
     Shift,
     StaffUser,
 )
@@ -185,6 +187,22 @@ def db_session():
     engine.dispose()
 
 
+def staff_actor(session) -> GimiActor:
+    """Reception writes carry the real person, so every test that writes names one with the role."""
+    staff, branch = session.query(StaffUser).filter_by(login_identifier="coach_test").one(), session.query(Branch).first()
+    if not session.query(RoleGrant).filter_by(staff_id=staff.id).count():
+        session.add(RoleGrant(staff_id=staff.id, role="receptionist", scope_kind="branch", branch_id=branch.id))
+        session.commit()
+    return GimiActor(role=GimiRole.STAFF, staff_user_id=staff.id, branch_id=branch.id)
+
+
+def confirm_payment(session) -> None:
+    order = session.query(Order).one()
+    session.add(Payment(order_id=order.id, register_id=order.register_id, shift_id=order.shift_id, method="cash", status="confirmed",
+                        amount_minor=65000, received_by=order.seller_id, received_at=datetime.now(timezone.utc)))
+    session.commit()
+
+
 def test_dispatcher_handles_ambiguous_decision(db_session):
     dispatcher = GimiDispatcher()
     decision = JevRouteDecision(tool_name="unrecognized_intent", confidence=0.40, is_ambiguous=True, required_threshold=0.68)
@@ -203,13 +221,13 @@ def test_dispatcher_rbac_blocking(db_session):
 
     res = dispatcher.dispatch(db_session, decision, actor)
     assert res.status == DispatchStatus.PERMISSION_DENIED
-    assert "no tiene autorización" in res.summary_for_llm
+    assert "no está disponible en tu perfil" in res.summary_for_llm
 
 
 def test_dispatcher_draft_and_confirm_lifecycle(db_session):
     dispatcher = GimiDispatcher()
     decision = JevRouteDecision(tool_name="staff_record_expense", confidence=0.95, is_ambiguous=False, required_threshold=0.85)
-    actor = GimiActor(role=GimiRole.STAFF)
+    actor = staff_actor(db_session)
     params = {
         "amount_minor": 25000,
         "concept": "Compra de desinfectante",
@@ -220,12 +238,16 @@ def test_dispatcher_draft_and_confirm_lifecycle(db_session):
     draft_res = dispatcher.dispatch(db_session, decision, actor, raw_params=params, confirmed=False)
     assert draft_res.status == DispatchStatus.NEEDS_CONFIRMATION
     assert draft_res.draft_action["amount_minor"] == 25000
-    assert "Acción crítica pendiente de confirmación" in draft_res.summary_for_llm
+    assert "¿Guardo este gasto de $250.00 MXN?" in draft_res.summary_for_llm
+    assert {"label": "Categoría", "value": "Limpieza"} in draft_res.data["details"]
+    assert db_session.query(Expense).count() == 0
 
     # Step 2: With confirmation -> commits transaction
     exec_res = dispatcher.dispatch(db_session, decision, actor, raw_params=params, confirmed=True)
     assert exec_res.status == DispatchStatus.SUCCESS
-    assert "Gasto registrado: $250.00 MXN" in exec_res.summary_for_llm
+    assert "guardé el gasto de $250.00 MXN" in exec_res.summary_for_llm
+    expense = db_session.query(Expense).one()
+    assert (expense.recorded_by_id, expense.payment_method, expense.shift_id) == (actor.staff_user_id, "cash", db_session.query(Shift).one().id)
 
 
 def test_dispatcher_member_locker_status(db_session):
@@ -243,18 +265,33 @@ def test_dispatcher_member_locker_status(db_session):
 def test_dispatcher_staff_record_checkin(db_session):
     dispatcher = GimiDispatcher()
     decision = JevRouteDecision(tool_name="staff_record_checkin", confidence=0.96, is_ambiguous=False, required_threshold=0.85)
-    actor = GimiActor(role=GimiRole.STAFF)
+    actor = staff_actor(db_session)
+    confirm_payment(db_session)
 
-    res = dispatcher.dispatch(db_session, decision, actor, raw_params={"member_identifier": "1001"})
+    draft = dispatcher.dispatch(db_session, decision, actor, raw_params={"member_identifier": "1001"})
+    assert draft.status == DispatchStatus.NEEDS_CONFIRMATION
+    assert db_session.query(MemberCheckIn).count() == 0
+    res = dispatcher.dispatch(db_session, decision, actor, raw_params=draft.draft_action, confirmed=True)
     assert res.status == DispatchStatus.SUCCESS
-    assert "Acceso registrado exitosamente para Carlos Martinez" in res.summary_for_llm
+    assert "registré la entrada de Carlos Martinez" in res.summary_for_llm
+    # A double tap on the confirm button must not add a second entry.
+    dispatcher.dispatch(db_session, decision, actor, raw_params=draft.draft_action, confirmed=True)
+    assert db_session.query(MemberCheckIn).one().recorded_by == actor.staff_user_id
 
 
 def test_dispatcher_staff_record_shrinkage(db_session):
     dispatcher = GimiDispatcher()
     decision = JevRouteDecision(tool_name="staff_record_shrinkage", confidence=0.93, is_ambiguous=False, required_threshold=0.85)
-    actor = GimiActor(role=GimiRole.STAFF)
+    actor = staff_actor(db_session)
     params = {"product_name_or_code": "Agua 1.5L", "quantity": 2, "reason": "Botella perforada"}
+
+    # Nothing in stock: refused before asking for confirmation
+    empty = dispatcher.dispatch(db_session, decision, actor, raw_params=params, confirmed=False)
+    assert empty.status == DispatchStatus.REFUSED
+    assert "Solo hay 0" in empty.summary_for_llm
+    restock = JevRouteDecision(tool_name="staff_restock_product", confidence=0.95, is_ambiguous=False, required_threshold=0.85)
+    added = dispatcher.dispatch(db_session, restock, actor, raw_params={"product_name_or_code": "agua", "quantity": 10}, confirmed=True)
+    assert "Quedan 10" in added.summary_for_llm
 
     # Must need confirmation
     draft_res = dispatcher.dispatch(db_session, decision, actor, raw_params=params, confirmed=False)
@@ -263,7 +300,7 @@ def test_dispatcher_staff_record_shrinkage(db_session):
     # Executed when confirmed
     exec_res = dispatcher.dispatch(db_session, decision, actor, raw_params=params, confirmed=True)
     assert exec_res.status == DispatchStatus.SUCCESS
-    assert "Merma registrada: 2 unidad(es)" in exec_res.summary_for_llm
+    assert "guardé la merma de 2 de Agua 1.5L. Quedan 8." in exec_res.summary_for_llm
 
 
 def test_dispatcher_owner_financial_overview(db_session):
@@ -273,7 +310,7 @@ def test_dispatcher_owner_financial_overview(db_session):
 
     res = dispatcher.dispatch(db_session, decision, actor)
     assert res.status == DispatchStatus.SUCCESS
-    assert "Resumen financiero" in res.summary_for_llm
+    assert "Cobros desde el inicio" in res.summary_for_llm
 
 
 def test_dispatcher_owner_financial_overview_date_filtering(db_session):
@@ -324,7 +361,7 @@ def test_dispatcher_owner_financial_overview_date_filtering(db_session):
     )
     assert res_past.status == DispatchStatus.SUCCESS
     assert res_past.data["total_sales_minor"] == 0
-    assert "del 2020-01-01 al 2020-01-31" in res_past.summary_for_llm
+    assert "del 1 de enero de 2020 al 31 de enero de 2020" in res_past.summary_for_llm
 
 
 def test_dispatcher_slot_filling_needs_parameters(db_session):

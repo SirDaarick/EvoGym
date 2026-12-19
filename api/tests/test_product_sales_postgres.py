@@ -303,3 +303,30 @@ def test_preparation_cannot_start_after_staff_deactivation(postgres_sales_target
     finally:
         lock_session.close()
         executor.shutdown(wait=True)
+
+
+def test_sale_access_and_authentication_lock_the_same_person_in_the_same_order(postgres_sales_target):
+    from app.db.models import RoleGrant, StaffUser
+    from app.sales.queries import lock_receptionist_grant
+
+    _, factory, (actor, _, _, _, _, branch) = postgres_sales_target
+    with factory.begin() as session:
+        session.add(RoleGrant(staff_id=actor, role='receptionist', scope_kind='branch', branch_id=branch))
+    started = Event()
+
+    def sell():
+        with factory() as session:
+            started.set()
+            grant = lock_receptionist_grant(session, staff_id=actor, branch_id=branch)
+            session.scalar(select(StaffUser).where(StaffUser.id == actor).with_for_update(key_share=True))
+            return grant
+
+    with ThreadPoolExecutor(max_workers=1) as pool, factory() as authentication:
+        authentication.scalar(select(StaffUser).where(StaffUser.id == actor).with_for_update())
+        sale = pool.submit(sell)
+        assert started.wait(2)
+        time.sleep(0.3)
+        # Taking the grant while the sale waits for the person must not deadlock.
+        authentication.scalar(select(RoleGrant).where(RoleGrant.staff_id == actor).with_for_update())
+        authentication.commit()
+        assert sale.result(timeout=5) is not None

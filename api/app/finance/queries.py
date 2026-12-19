@@ -1,5 +1,7 @@
 """Finance SQL: branch scope, pending-money projections, payroll rows and owner-overview reads."""
-from sqlalchemy import func, select
+from datetime import timedelta
+
+from sqlalchemy import func, or_, select
 
 from app.db.models import (
     Branch, CashRegister, ClassSampleCheckIn, Member, MemberCheckIn, MemberCreditMovement, MembershipDebt, MembershipDebtPayment,
@@ -152,8 +154,11 @@ def profiles_by_ids(session, profile_ids):
 
 # --- owner overview --------------------------------------------------------------------------
 
-def branch_shifts(session, branch_id):
-    return session.scalars(select(Shift).join(CashRegister).where(CashRegister.branch_id == branch_id)).all()
+def branch_shifts(session, branch_id, since):
+    """Shifts that can hold money recorded from `since` on: still open, or closed less than a day before it."""
+    return session.scalars(select(Shift).join(CashRegister).where(
+        CashRegister.branch_id == branch_id,
+        or_(Shift.closed_at.is_(None), Shift.closed_at >= since - timedelta(days=1)))).all()
 
 
 def overtime_payments(session, branch_id, start, end):
@@ -259,6 +264,15 @@ def retail_totals(session, branch_id, start, end):
         func.coalesce(func.sum(OrderItem.line_total_minor), 0)).join(Order).join(Payment, Payment.order_id == Order.id).where(
         Order.branch_id == branch_id, Payment.is_primary.is_(True), Payment.status == "confirmed",
         OrderItem.item_kind == "product", Order.created_at >= start, Order.created_at < end)).one()
+
+
+def top_products(session, branch_id, start, end, limit=5):
+    units = func.sum(OrderItem.quantity)
+    return session.execute(select(OrderItem.description_snapshot, units, func.sum(OrderItem.line_total_minor))
+        .join(Order, OrderItem.order_id == Order.id).join(Payment, Payment.order_id == Order.id).where(
+        Order.branch_id == branch_id, Payment.is_primary.is_(True), Payment.status == "confirmed",
+        OrderItem.item_kind == "product", Order.created_at >= start, Order.created_at < end)
+        .group_by(OrderItem.description_snapshot).order_by(units.desc(), OrderItem.description_snapshot).limit(limit)).all()
 
 
 def overdue_lockers(session, branch_id, today):

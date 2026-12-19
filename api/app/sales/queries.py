@@ -1413,7 +1413,12 @@ def list_register_member_open_debts(
 # --- lookups used by app.sales.service (SQL only; callers decide what a miss means) ---
 
 def lock_receptionist_grant(session: Session, *, staff_id: UUID, branch_id: UUID):
-    """Row-lock the staff's active receptionist grant for the branch; None when absent."""
+    """Row-lock the staff's active receptionist grant for the branch; None when absent.
+
+    The staff row goes first, as in `authorization._lock_authority`: two requests of the same person
+    (a sale and any authenticated read) deadlock if they lock these rows in opposite order.
+    """
+    lock_staff_key_share(session, staff_id)
     return session.scalar(select(RoleGrant.id).where(
         RoleGrant.staff_id == staff_id, RoleGrant.role == "receptionist",
         RoleGrant.is_active.is_(True), RoleGrant.scope_kind == "branch",

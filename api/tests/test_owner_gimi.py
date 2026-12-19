@@ -133,7 +133,7 @@ def test_owner_gimi_outbox_notifications_and_delivery(tmp_path):
         engine.dispose()
 
 
-def test_owner_gimi_chat_and_whatsapp_simulate_are_admin_only(tmp_path):
+def test_gimi_chat_uses_the_callers_role_and_whatsapp_simulate_is_admin_only(tmp_path):
     url, engine, factory = _setup_db(tmp_path)
     try:
         branch = _seed_branch(factory)
@@ -142,7 +142,11 @@ def test_owner_gimi_chat_and_whatsapp_simulate_are_admin_only(tmp_path):
         delivery = FakeRecoveryDelivery()
         staff = {"Authorization": f"Bearer {reception_token}"}
         with TestClient(create_app(configured_settings(url), recovery_delivery=delivery)) as client:
-            assert client.post("/api/v1/owner/gimi/chat", json={"message": "hola"}, headers=staff).status_code == 403
+            assert client.post("/api/v1/owner/gimi/chat", json={"message": "hola"}, headers=staff).status_code == 200
+            money = client.post("/api/v1/owner/gimi/chat", json={"message": "¿Cuánto vendimos hoy?"}, headers=staff).json()
+            assert money["status"] == "permission_denied"
+            assert "$" not in money["reply_text"]
+            assert client.post("/api/v1/owner/gimi/chat", json={"message": "hola"}).status_code == 401
             sim = {"phone": "+525500005606", "message": "hola"}
             assert client.post("/api/v1/owner/gimi/whatsapp/simulate", json=sim, headers=staff).status_code == 403
             headers = approved_admin_headers(client, delivery)

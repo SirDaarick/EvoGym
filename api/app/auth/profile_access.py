@@ -15,7 +15,7 @@ from app.auth.admin import ADMIN_IDLE_SECONDS
 from app.auth.authorization import AuthorizationDenied, Permission, _permits
 from app.auth.credentials import AuthenticationStatus, authenticate_pin, change_initial_pin_in_session
 from app.auth.hashing import verify_pin
-from app.auth.owner import has_organization_permission, is_owner
+from app.auth.owner import has_business_access, has_organization_permission, is_developer, is_owner
 from app.auth.sessions import EMPLOYEE_ABSOLUTE, PHONE_IDLE
 from app.db.models import (
     AdminPasswordCredential,
@@ -53,6 +53,8 @@ class ProfileIdentity:
     branches: tuple[ProfileBranch, ...]
     is_owner: bool = False
     can_manage_employees: bool = False
+    is_developer: bool = False
+    has_business_access: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -242,6 +244,8 @@ def admin_profile_choices(session_factory: sessionmaker[Session], admin_id: UUID
             staff_id=actor.id, kind="admin", display_name=actor.login_identifier,
             login_identifier=actor.login_identifier, branches=(), is_owner=is_owner(session, actor.id),
             can_manage_employees=has_organization_permission(session, actor.id, Permission.STAFF_EMPLOYEE_MANAGE),
+            is_developer=is_developer(session, actor.id),
+            has_business_access=has_business_access(session, actor.id),
         )
         staff_rows = session.scalars(select(StaffUser).where(StaffUser.is_active.is_(True))
                                      .order_by(StaffUser.login_identifier)).all()

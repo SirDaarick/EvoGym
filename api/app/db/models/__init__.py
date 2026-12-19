@@ -51,6 +51,8 @@ from app.db.models.member_access_decisions import MemberAccessDecision
 from app.db.models.member_check_ins import MemberCheckIn
 from app.db.models.sync import ContingencyEvent, SyncAuditFlag, SyncDevice
 from app.db.models.class_samples import ClassSampleCheckIn, ClassSampleEntitlement
+from app.db.models.documents import Document
+from app.db.models.monitoring import AiUsage, ErrorGroup, ProblemReport, RequestStat, SystemEvent, SystemSample
 
 # Update AdminAuthEvent check constraint for enrollment and device actions
 _old_ck = [c for c in AdminAuthEvent.__table__.constraints if c.name == "ck_admin_auth_events_action"]
@@ -144,4 +146,11 @@ __all__ = [
     "NotificationOutbox",
     "WhatsappInboxMessage",
     "GimiKnowledgeChunk",
+    "Document",
+    "AiUsage",
+    "ErrorGroup",
+    "ProblemReport",
+    "RequestStat",
+    "SystemEvent",
+    "SystemSample",
 ]

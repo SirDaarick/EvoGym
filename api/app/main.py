@@ -14,6 +14,7 @@ from app.settings import Settings, get_settings
 from app.errors import install_error_handlers
 from app.health import BoundedReadinessProbe, build_health_router
 from app.observability.metrics import RequestMetrics
+from app.observability.monitor import monitor
 from app.observability.logging import install_safe_logging
 from app.observability.request_id import RequestIdMiddleware
 from app.observability.security import OperationalSecurityLogStore
@@ -306,10 +307,14 @@ def create_app(settings: Settings | None = None, *, recovery_delivery=None) -> F
         application.state.session_factory = create_session_factory(engine) if engine is not None else None
         if application.state.session_factory is not None and security_log_store is not None:
             application.state.session_factory.configure(info={"operational_security_log_store": security_log_store})
+        # Tests share one process and own their databases: they flush the monitor explicitly.
+        if engine is not None and configuration.environment != "test":
+            monitor.start(engine)
         try:
             yield
         finally:
             readiness_probe.close()
+            monitor.stop(engine)
             if engine is not None:
                 engine.dispose()
             application.state.database_engine = None
@@ -381,6 +386,11 @@ def create_app(settings: Settings | None = None, *, recovery_delivery=None) -> F
     application.include_router(mercadopago_webhook_router)
     from app.api.owner_gimi import router as owner_gimi_router
     application.include_router(owner_gimi_router)
+    from app.api.documents import router as documents_router
+    application.include_router(documents_router)
+    from app.api.developer import reports_router as problem_reports_router, router as developer_router
+    application.include_router(problem_reports_router)
+    application.include_router(developer_router)
     install_error_handlers(application)
     application.add_middleware(RequestIdMiddleware)
     application.add_middleware(_SecurityHeadersMiddleware)
