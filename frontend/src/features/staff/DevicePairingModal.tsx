@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { buildWhatsAppShareUrl, type PairingCode } from './devicePairingStore';
+import QRCode from 'qrcode';
+import { buildPairingLink, buildWhatsAppShareUrl, type PairingCode } from './devicePairingStore';
 import { useOptionalAdminSession } from '../auth/AdminSessionProvider';
 import {
   issueAdminDevicePairingCode,
@@ -30,6 +31,7 @@ export function DevicePairingModal({
   const [pairingContext, setPairingContext] = useState('');
   const [remainingSeconds, setRemainingSeconds] = useState<number>(0);
   const [copied, setCopied] = useState(false);
+  const [qr, setQr] = useState({ code: '', url: '' });
   const [liveDevices, setLiveDevices] = useState<AdminPairedDevice[]>([]);
   const [devicesContext, setDevicesContext] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -121,6 +123,16 @@ export function DevicePairingModal({
     }
     return () => { operation.current += 1; };
   }, [isOpen, serverIdentity, targetStaffId, adminSession, contextKey, fetchLiveDevices]);
+
+  const rawCode = visiblePairingCode?.rawCode;
+  useEffect(() => {
+    if (!rawCode) return;
+    let current = true;
+    // Without the image the typed code and the WhatsApp link still work.
+    QRCode.toDataURL(buildPairingLink(rawCode), { width: 180, margin: 4, errorCorrectionLevel: 'M' })
+      .then(url => { if (current) setQr({ code: rawCode, url }); }, () => undefined);
+    return () => { current = false; };
+  }, [rawCode]);
 
   // Countdown timer
   useEffect(() => {
@@ -246,6 +258,10 @@ export function DevicePairingModal({
             )}
           </div>
 
+          {!isExpired && rawCode && qr.code === rawCode && (
+            <img className="device-pairing-qr" src={qr.url} width={180} height={180} alt={`Código QR para vincular el teléfono de ${staffName}`} />
+          )}
+
           {apiError && (
             <p className="device-pairing-error" role="alert" style={{ color: 'var(--color-danger, #DC2626)', fontSize: '0.85rem', margin: '4px 0' }}>
               {apiError}
@@ -268,7 +284,7 @@ export function DevicePairingModal({
           </div>
 
           <p className="device-pairing-instructions">
-            El empleado debe ingresar a EvoGym en su teléfono o navegador de recepción y seleccionar <strong>&ldquo;Vincular dispositivo con código&rdquo;</strong> para ingresar estos 6 dígitos.
+            El empleado escanea el QR con la cámara de su teléfono, o abre el enlace de WhatsApp, y confirma. También puede abrir EvoGym en su teléfono, tocar <strong>&ldquo;Vincular dispositivo con código&rdquo;</strong> y escribir los 6 dígitos.
           </p>
 
           {/* Action buttons */}

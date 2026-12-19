@@ -7,6 +7,7 @@ describe('devicePairingStore', () => {
     expect(url).toContain('https://wa.me/?text=');
     expect(url).toContain('849-210');
     expect(url).toContain('Sheila');
-    expect(url).toContain('https%3A%2F%2Fevogym.app%2Fpair');
+    expect(decodeURIComponent(url)).toContain('https://evogym.app/profiles#codigo=849210');
+    expect(decodeURIComponent(url)).toContain('15 minutos');
   });
 });

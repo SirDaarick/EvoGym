@@ -244,6 +244,18 @@ Este documento centraliza **todas las tareas pendientes, correcciones de segurid
   - **Detalle:** No existe pantalla ni endpoint para crear sucursales; en desarrollo las crea `seed_dev.py`. En producción la sucursal `EvoGym` (`code=evogym`) se insertó a mano con SQL. Agregar alta/edición de sucursales para el dueño y un asistente de primer uso (sucursal → caja → planes → personal) para empezar con una base vacía.
   - **Nota:** `VITE_BRANCH_ID` se incrusta al compilar el frontend; con varias sucursales la recepción debería elegirla en lugar de depender de esa variable.
 
+- [ ] **T7.8 — Pruebas manuales del acceso con equipos reales**
+  - **Detalle:** Las pruebas automáticas cubren estos flujos con datos simulados; falta confirmarlos en producción.
+  - [ ] **PC de recepción:** autorizarla en Personal → Computadoras de recepción. Debe cerrar la sesión del Admin y mostrar solo a los empleados activos de esa sucursal.
+  - [ ] **Entrada con PIN:** un empleado entra con su PIN sin que el Admin esté presente.
+  - [ ] **Botón Bloquear:** con productos en la venta, presionar Bloquear y entrar con el PIN. La venta debe seguir ahí.
+  - [ ] **Botón Atrás:** con la pantalla bloqueada, presionar Atrás en el navegador. Debe seguir pidiendo el PIN.
+  - [ ] **Bloqueo por inactividad:** dejar la recepción 15 minutos sin usar. Debe pedir el PIN. Si quien quedó dentro es el Admin, su sesión debe cerrarse a los 5 minutos.
+  - [ ] **QR:** en Personal → Vincular Dispositivo → Generar nuevo, escanear el QR con un celular y tocar "Vincular este teléfono". Solo debe aparecer ese empleado.
+  - [ ] **WhatsApp:** repetir con el enlace que se envía por WhatsApp. Al vincular otro celular, el anterior debe dejar de funcionar.
+  - [ ] **Código usado:** abrir otra vez un enlace ya usado desde un celular sin vincular. Debe rechazarlo y permitir escribir otro código.
+  - [ ] **Terminal de tarjetas:** hacer un cobro con la terminal física (`docs/deploy.md`, sección 7).
+
 ---
 
 ## 📌 Guía de Uso del Roadmap

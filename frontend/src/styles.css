@@ -624,30 +624,6 @@
   letter-spacing: -0.5px;
 }
 
-.staff-selection-title-row {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-}
-
-.staff-selection-title-row h1 {
-  margin: 0;
-}
-
-.staff-selection-title-row + p {
-  margin-top: 6px;
-}
-
-.staff-pair-icon-btn {
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  padding: 0;
-  border-radius: 12px;
-}
-
 .staff-selection-heading p {
   font-size: 14px;
   color: var(--color-muted);

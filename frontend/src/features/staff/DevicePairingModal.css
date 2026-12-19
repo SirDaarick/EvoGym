@@ -24,12 +24,14 @@
   padding: 24px 28px;
   max-width: 480px;
   width: 100%;
+  max-height: 100%;
+  overflow-y: auto;
   box-shadow: 0 20px 40px rgba(0, 0, 0, 0.25);
   display: flex;
   flex-direction: column;
   gap: 20px;
   animation: pairingCardIn 180ms ease-out;
-  color: var(--color-text, #111827);
+  color: var(--color-ink);
 }
 
 @keyframes pairingCardIn {
@@ -95,7 +97,7 @@
 }
 
 .device-pairing-close-btn:hover {
-  color: var(--color-text, #111827);
+  color: var(--color-ink);
   background: rgba(0, 0, 0, 0.05);
 }
 
@@ -131,6 +133,12 @@
   border-radius: 12px;
   border: 1px solid rgba(252, 108, 6, 0.25);
   box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.04);
+}
+
+.device-pairing-qr {
+  display: block;
+  background: #FFFFFF;
+  border-radius: 12px;
 }
 
 .device-pairing-timer-badge {
@@ -227,7 +235,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--color-text, #111827);
+  color: var(--color-ink);
   flex-shrink: 0;
 }
 

@@ -45,7 +45,7 @@ it('keeps the server session when the screen is unlocked during an internet outa
 
   const field = () => screen.queryByLabelText('Ingresa el PIN de seis dígitos para Ana Perez');
   const lockAndUnlock = async () => {
-    act(() => { vi.advanceTimersByTime(6 * 60_000); });
+    act(() => { vi.advanceTimersByTime(16 * 60_000); });
     await waitFor(() => expect(field()).not.toBeNull());
     fireEvent.change(field()!, { target: { value: '246810' } });
     await waitFor(() => expect(field()).toBeNull(), { timeout: 5000 });

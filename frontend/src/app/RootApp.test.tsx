@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { renderWithQuery as render } from '../test/renderWithQuery';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter, useNavigate } from 'react-router';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { RootApp } from './RootApp';
 
@@ -15,6 +15,11 @@ async function enterAsAdmin() {
   fireEvent.change(screen.getByLabelText('Usuario Admin'), { target: { value: 'admin@example.test' } });
   fireEvent.change(screen.getByLabelText('Contraseña'), { target: { value: 'synthetic-only' } });
   fireEvent.click(screen.getByRole('button', { name: 'Iniciar sesión Admin' }));
+}
+
+function BrowserBack() {
+  const navigate = useNavigate();
+  return <button type="button" onClick={() => navigate(-1)}>Browser back</button>;
 }
 
 describe('RootApp product access boundary', () => {
@@ -125,6 +130,45 @@ describe('RootApp product access boundary', () => {
     expect(Array.from({ length: sessionStorage.length }, (_, index) => sessionStorage.getItem(sessionStorage.key(index)!)).join(' ')).not.toContain('s'.repeat(43));
     expect(document.body).not.toHaveTextContent('s'.repeat(43));
     expect(fetchImpl.mock.calls.some(call => String(call[0]).endsWith('/admin/profile-access/sessions'))).toBe(false);
+  });
+
+  it('keeps reception locked through browser Back until the PIN is accepted', async () => {
+    let pinAccepted = true;
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const path = new URL(String(input)).pathname;
+      if (path === '/api/v1/auth/profile-access/context') return response(200, { identities: [identity], device: { kind: 'station', branch_id: id, branch_name: 'Centro' } });
+      if (path === '/api/v1/auth/profile-access/sessions' && pinAccepted) return response(201, { access_token: 's'.repeat(43), token_type: 'bearer',
+        expires_at: new Date(Date.now() + 1800000).toISOString(), identity: { id }, profile: { id, branch_id: id }, purpose: 'reception' });
+      if (path === '/api/v1/auth/profile-access/sessions/logout') return response(204);
+      return response(401);
+    }));
+    render(<MemoryRouter initialEntries={['/profiles']}><RootApp /><BrowserBack /></MemoryRouter>);
+    const pinLabel = 'Ingresa el PIN de seis dígitos para Ana Perez';
+    const typePin = async () => fireEvent.change(await screen.findByLabelText(pinLabel), { target: { value: '123456' } });
+    const employee = await screen.findByRole('button', { name: /Ana Perez/ });
+    await waitFor(() => expect(screen.queryByText('Verificando acceso…')).not.toBeInTheDocument());
+    fireEvent.click(employee);
+    await typePin();
+    for (let round = 0; round < 2; round += 1) {
+      fireEvent.click(await screen.findByRole('button', { name: 'Bloquear' }));
+      expect(await screen.findByText(/Pantalla bloqueada/)).toBeInTheDocument();
+      fireEvent.click(screen.getByText('Browser back'));
+      expect(await screen.findByText(/Pantalla bloqueada/)).toBeInTheDocument();
+      pinAccepted = false;
+      await typePin();
+      expect(await screen.findByText(/El PIN no pudo verificarse/)).toBeInTheDocument();
+      expect(screen.getByText(/Pantalla bloqueada/)).toBeInTheDocument();
+      await waitFor(() => expect(screen.getByLabelText(pinLabel)).toHaveValue(''));
+      pinAccepted = true;
+      await typePin();
+      await waitFor(() => expect(screen.queryByText(/Pantalla bloqueada/)).not.toBeInTheDocument());
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Bloquear' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Cambiar de perfil' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Ana Perez · Personal' }));
+    await typePin();
+    expect(await screen.findByRole('button', { name: 'Bloquear' })).toBeInTheDocument();
+    expect(screen.queryByText(/Pantalla bloqueada/)).not.toBeInTheDocument();
   });
 
   it('preserves paired proof when an employee profile exits and requires a PIN on re-entry', async () => {

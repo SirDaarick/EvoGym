@@ -4,7 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ReceptionLock } from './ReceptionLock';
 
 const { access } = vi.hoisted(() => ({ access: { principal: null as any, device: null as any, enter: vi.fn() } }));
-vi.mock('./ProductAccessProvider', () => ({ useProductAccess: () => access }));
+vi.mock('./ProductAccessProvider', () => ({ useProductAccess: () => {
+  const [locked, setLocked] = useState(false);
+  return { ...access, locked, lock: () => setLocked(true), enter: async (...args: unknown[]) => { const outcome = await access.enter(...args); setLocked(false); return outcome; } };
+} }));
 
 const employee = (purpose: string) => ({
   kind: 'employee', identity: { id: 'ana', display_name: 'Ana Perez' }, branch: { profile_id: 'p', branch_id: 'b', branch_name: 'Centro' },
@@ -29,13 +32,13 @@ describe('reception inactivity lock', () => {
   });
   afterEach(() => vi.useRealTimers());
 
-  it('asks for the PIN after five idle minutes and keeps the sale in progress', async () => {
+  it('asks for the PIN after fifteen idle minutes and keeps the sale in progress', async () => {
     render(<><Sale /><ReceptionLock onLeave={onLeave} /></>);
     const sale = screen.getByRole('button', { name: 'Venta: 0' });
     fireEvent.click(sale);
-    act(() => { vi.advanceTimersByTime(4 * MINUTE); });
+    act(() => { vi.advanceTimersByTime(14 * MINUTE); });
     fireEvent.pointerDown(sale);
-    act(() => { vi.advanceTimersByTime(4 * MINUTE); });
+    act(() => { vi.advanceTimersByTime(14 * MINUTE); });
     expect(pinField()).toBeNull();
     act(() => { vi.advanceTimersByTime(MINUTE + 5_000); });
     expect(pinField()).not.toBeNull();
@@ -54,7 +57,7 @@ describe('reception inactivity lock', () => {
 
   it('locks on the first touch after the computer slept instead of counting it as activity', () => {
     render(<><Sale /><ReceptionLock onLeave={onLeave} /></>);
-    vi.setSystemTime(Date.now() + 10 * MINUTE);
+    vi.setSystemTime(Date.now() + 20 * MINUTE);
     fireEvent.pointerDown(screen.getByRole('button', { name: 'Venta: 0' }));
     expect(pinField()).not.toBeNull();
   });

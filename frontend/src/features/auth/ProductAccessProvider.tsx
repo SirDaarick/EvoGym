@@ -25,6 +25,9 @@ interface ProductAccessValue {
   /** What an Admin authorized this browser to be; `null` when it was never authorized. */
   device: AuthorizedDevice | null;
   canUnlinkPairedDevice: boolean;
+  /** Reception asks for the PIN again. Kept here so that navigating cannot drop it; only an accepted PIN clears it. */
+  locked: boolean;
+  lock(): void;
   error: string;
   request(path: string, init?: RequestInit): Promise<Response>;
   reload(): Promise<void>;
@@ -56,6 +59,8 @@ function ProductAccessState({ children, apiOrigin, fetchImpl, queryClient }: { c
   const canUnlinkPairedDevice = device?.kind === 'phone' && identities.some(identity => identity.kind === 'employee');
   const [principal, setPrincipal] = useState<OperatingPrincipal | null>(null);
   const [error, setError] = useState('');
+  const [locked, setLocked] = useState(false);
+  const lock = useCallback(() => setLocked(true), []);
   const generation = useRef(0);
   const mounted = useRef(true);
   const exitInFlight = useRef<Promise<void> | null>(null);
@@ -230,6 +235,7 @@ function ProductAccessState({ children, apiOrigin, fetchImpl, queryClient }: { c
       }
       registerOfflinePin(openLocalDb(), identity.id, pin).catch(() => {});
       setPrincipal({ kind: 'employee', identity, branch, session: outcome });
+      setLocked(false);
       if (principal?.kind === 'employee') {
         // Unlocking opens a new session; drop the one it replaces (a station already did it on the server).
         const replaced = principal.session.accessToken;
@@ -254,6 +260,7 @@ function ProductAccessState({ children, apiOrigin, fetchImpl, queryClient }: { c
             };
             if (mounted.current && generation.current === current) {
               setPrincipal({ kind: 'employee', identity, branch, session: offlineSession });
+              setLocked(false);
             }
             return offlineSession;
           } else {
@@ -394,8 +401,8 @@ function ProductAccessState({ children, apiOrigin, fetchImpl, queryClient }: { c
     await exit();
   }, [admin.request, admin.status, exit]);
 
-  const value = useMemo(() => ({ loading, identities, currentIdentityId, principal, device, canUnlinkPairedDevice, error, request, reload, pair, enter, changeInitialPin, authorizeStation, leaveProfile, unlinkPairedDevice, exit }),
-    [loading, identities, currentIdentityId, principal, device, canUnlinkPairedDevice, error, request, reload, pair, enter, changeInitialPin, authorizeStation, leaveProfile, unlinkPairedDevice, exit]);
+  const value = useMemo(() => ({ loading, identities, currentIdentityId, principal, device, canUnlinkPairedDevice, locked, lock, error, request, reload, pair, enter, changeInitialPin, authorizeStation, leaveProfile, unlinkPairedDevice, exit }),
+    [loading, identities, currentIdentityId, principal, device, canUnlinkPairedDevice, locked, lock, error, request, reload, pair, enter, changeInitialPin, authorizeStation, leaveProfile, unlinkPairedDevice, exit]);
   return <ProductAccessContext.Provider value={value}>{children}</ProductAccessContext.Provider>;
 }
 

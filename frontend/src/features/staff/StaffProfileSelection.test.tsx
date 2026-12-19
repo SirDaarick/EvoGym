@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter, useLocation } from 'react-router';
 import { AdminAuthClient } from '../../api/adminAuthApi';
 import { ProductAccessProvider, useProductAccess } from '../auth/ProductAccessProvider';
 import { StaffProfileSelection } from './StaffProfileSelection';
@@ -16,9 +16,14 @@ const unlinkedIdentity = { id: profileId, kind: 'unlinked', source: 'roster_prof
 const adminIdentity = { id: employeeId, kind: 'admin', display_name: 'Admin Evo', is_owner: true, can_manage_employees: true, branch_profiles: [] };
 const response = (status: number, body?: unknown) => new Response(body === undefined ? null : JSON.stringify(body), { status, headers: body === undefined ? undefined : { 'Content-Type': 'application/json' } });
 
-function renderSelector(fetchImpl: ReturnType<typeof vi.fn>) {
+function renderSelector(fetchImpl: ReturnType<typeof vi.fn>, entry = '/') {
   const client = new AdminAuthClient({ apiOrigin: 'https://api.example.test', fetchImpl: fetchImpl as typeof fetch });
-  return render(<MemoryRouter><ProductAccessProvider client={client} apiOrigin="https://api.example.test" fetchImpl={fetchImpl as typeof fetch}><StaffProfileSelection /><ReloadChoices /></ProductAccessProvider></MemoryRouter>);
+  return render(<MemoryRouter initialEntries={[entry]}><ProductAccessProvider client={client} apiOrigin="https://api.example.test" fetchImpl={fetchImpl as typeof fetch}><StaffProfileSelection /><ReloadChoices /><CurrentUrl /></ProductAccessProvider></MemoryRouter>);
+}
+
+function CurrentUrl() {
+  const { pathname, hash } = useLocation();
+  return <span data-testid="url">{pathname}{hash}</span>;
 }
 
 function ReloadChoices() {
@@ -53,8 +58,55 @@ describe('live StaffProfileSelection', () => {
       throw new Error(`Unexpected request: ${path}`);
     });
     renderSelector(fetchImpl);
-    expect(await screen.findByRole('button', { name: 'Vincular dispositivo con código' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Vincular dispositivo con código' })).toHaveTextContent('Vincular dispositivo con código');
     expect(screen.queryByRole('button', { name: 'Desvincular este dispositivo' })).not.toBeInTheDocument();
+  });
+
+  it('pairs from a link only after the employee confirms, and removes the code from the address', async () => {
+    const pairBodies: unknown[] = [];
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = new URL(String(input)).pathname;
+      if (path === '/api/v1/auth/refresh') return response(401);
+      if (path.endsWith('/profile-access/pair')) { pairBodies.push(JSON.parse(String(init?.body))); return response(200, { status: 'paired' }); }
+      if (path.endsWith('/profile-access/context')) return pairBodies.length ? response(200, { identities: [identity] }) : response(401);
+      throw new Error(`Unexpected request: ${path}`);
+    });
+    renderSelector(fetchImpl, '/profiles#codigo=849210');
+    const confirm = await screen.findByRole('button', { name: 'Vincular este teléfono' });
+    await waitFor(() => expect(confirm).toBeEnabled());
+    expect(screen.getByText('849-210')).toBeInTheDocument();
+    expect(screen.getByTestId('url')).toHaveTextContent(/^\/profiles$/);
+    expect(pairBodies).toEqual([]);
+    fireEvent.click(confirm);
+    expect(await screen.findByRole('button', { name: /Ana Perez/ })).toBeInTheDocument();
+    expect(pairBodies).toEqual([{ pairing_code: '849210' }]);
+  });
+
+  it('asks for a typed code when the one in the link was already used', async () => {
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      const path = new URL(String(input)).pathname;
+      if (path === '/api/v1/auth/refresh' || path.startsWith('/api/v1/auth/profile-access/')) return response(401);
+      throw new Error(`Unexpected request: ${path}`);
+    });
+    renderSelector(fetchImpl, '/profiles#codigo=849210');
+    const confirm = await screen.findByRole('button', { name: 'Vincular este teléfono' });
+    await waitFor(() => expect(confirm).toBeEnabled());
+    fireEvent.click(confirm);
+    expect(await screen.findByText(/El código no pudo verificarse/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Código de vinculación de seis dígitos')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Vincular este teléfono' })).not.toBeInTheDocument();
+  });
+
+  it('ignores a pairing link on a reception computer', async () => {
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      const path = new URL(String(input)).pathname;
+      if (path === '/api/v1/auth/refresh') return response(401);
+      if (path.endsWith('/profile-access/context')) return response(200, { identities: [identity], device: { kind: 'station', branch_id: branchId, branch_name: 'Centro' } });
+      throw new Error(`Unexpected request: ${path}`);
+    });
+    renderSelector(fetchImpl, '/profiles#codigo=849210');
+    expect(await screen.findByRole('button', { name: /Ana Perez/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Vincular este teléfono' })).not.toBeInTheDocument();
   });
 
   it('does not offer unlink on an Admin-backed Reception selector', async () => {

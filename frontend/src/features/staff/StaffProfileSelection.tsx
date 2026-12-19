@@ -3,7 +3,7 @@ import { selectTheme } from '../../shared/theme';
 import { Button, Panel } from '../../shared/ui';
 import { PwaInstallPrompt } from '../../shared/PwaInstallPrompt';
 import logo from '../../assets/evogym-logo-128.webp';
-import { useNavigate } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 import CodeSlots, { type CodeSlotsStatus } from '../catalog/react-bits/CodeSlots';
 import SwipeToast from '../catalog/react-bits/SwipeToast';
 import { useAdminSession } from '../auth/AdminSessionProvider';
@@ -13,15 +13,13 @@ import type { ProfileBranchChoice, ProfileIdentityChoice } from '../../api/profi
 import { homePath } from '../../app/navigation';
 import { setSelectedStaff, useStaff, type StaffProfile } from './staffStore';
 import { ProfileEntryLayout } from './ProfileEntryLayout';
+import { pairingCodeFromHash } from './devicePairingStore';
 
 function SunIcon() {
   return <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41-1.41M19.07 4.93l-1.41-1.41" /></svg>;
 }
 function MoonIcon() {
   return <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" /></svg>;
-}
-function PhoneIcon() {
-  return <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2.5" /><path d="M11 18h2" /></svg>;
 }
 function initials(name: string) { return name.trim().split(/\s+/).slice(0, 2).map(part => part[0] ?? '').join('').toUpperCase() || '?'; }
 
@@ -34,6 +32,7 @@ function signInErrorMessage(error: Error) {
 
 export function StaffProfileSelection() {
   const navigate = useNavigate();
+  const location = useLocation();
   const admin = useAdminSession();
   const access = useProductAccess();
   const [username, setUsername] = useState('');
@@ -42,6 +41,7 @@ export function StaffProfileSelection() {
   const [totpError, setTotpError] = useState('');
   const [pairingCode, setPairingCode] = useState('');
   const [showPairing, setShowPairing] = useState(false);
+  const [linkCode, setLinkCode] = useState('');
   const [adminFormOpen, setAdminFormOpen] = useState(false);
   const [pairStatus, setPairStatus] = useState<CodeSlotsStatus>('idle');
   const [activeIdentity, setActiveIdentity] = useState<ProfileIdentityChoice | null>(null);
@@ -59,6 +59,12 @@ export function StaffProfileSelection() {
   const flowEpoch = useRef(0);
   const [toast, setToast] = useState<{ open: boolean; type: 'success' | 'error'; title: string; description: string } | null>(null);
 
+  useEffect(() => {
+    const code = pairingCodeFromHash(location.hash);
+    if (!code) return;
+    setLinkCode(code); setPairStatus('idle'); setShowPairing(true);
+    navigate(location.pathname, { replace: true });
+  }, [location.hash, location.pathname, navigate]);
   useEffect(() => { setPassword(''); setTotpCode(''); setTotpError(''); }, [admin.status]);
   const identitySnapshot = JSON.stringify(access.identities);
   useEffect(() => { flowEpoch.current += 1; setPin(''); setSetupPin(''); setConfirmSetupPin(''); setTemporaryPin(''); setSetupRequired(false); setChangedButNotEntered(false); setPinStatus('idle'); setBranch(null); setActiveIdentity(null); setActiveBranches([]); }, [identitySnapshot, access.currentIdentityId]);
@@ -112,7 +118,7 @@ export function StaffProfileSelection() {
     inFlight.current = true; setSubmitting(true); setPairStatus('idle');
     try { await access.pair(code); setPairingCode(''); setPairStatus('success'); setShowPairing(false); }
     catch { setPairStatus('error'); }
-    finally { setPairingCode(''); setSubmitting(false); inFlight.current = false; }
+    finally { setPairingCode(''); setLinkCode(''); setSubmitting(false); inFlight.current = false; }
   }
 
   async function submitPin(code: string) {
@@ -191,10 +197,7 @@ export function StaffProfileSelection() {
     <>
       <main className="staff-selection-main" id="main-content" tabIndex={-1}>
         <div className="staff-selection-heading">
-          <div className="staff-selection-title-row">
-            <h1>{access.principal ? 'Perfil activo' : pairingFlowVisible ? 'Vincula este teléfono' : showAdminSignIn || verifying ? 'Inicia sesión' : 'Elige tu perfil'}</h1>
-            {!access.principal && !verifying && !pairingFlowVisible && canPair && <Button variant="secondary" className="staff-pair-icon-btn" aria-label="Vincular dispositivo con código" title="Vincular teléfono" onClick={() => { setShowPairing(true); setPairingCode(''); setPairStatus('idle'); }}><PhoneIcon /></Button>}
-          </div>
+          <h1>{access.principal ? 'Perfil activo' : pairingFlowVisible ? 'Vincula este teléfono' : showAdminSignIn || verifying ? 'Inicia sesión' : 'Elige tu perfil'}</h1>
           <p className="muted">{access.principal ? `Sesión activa para ${currentName}.` : pairingFlowVisible ? 'Quedará vinculado solo a tu perfil.' : showAdminSignIn || verifying ? 'Accede con tu cuenta de administrador para continuar.' : station ? `Recepción de ${station.branchName}. Toca tu nombre e ingresa tu PIN.` : 'Selecciona tu cuenta de personal para comenzar el turno u operaciones'}</p>
           {access.error && pairStatus !== 'error' && <p className="staff-pin-error" role="alert">{access.error}</p>}
           {admin.status === 'restoring' || access.loading ? <p role="status">Verificando acceso…</p> : null}
@@ -218,7 +221,7 @@ export function StaffProfileSelection() {
             <a href="/admin/recovery">¿Olvidaste tu contraseña?</a>
             {canChooseProfile
               ? <Button variant="secondary" type="button" disabled={submitting} onClick={() => { setAdminFormOpen(false); setPassword(''); }}>Volver a los perfiles</Button>
-              : canPair && <p className="muted">¿Eres parte del personal? Pide a tu administrador un código para este teléfono y toca el icono de arriba.</p>}
+              : canPair && <p className="muted">¿Eres parte del personal? Pide a tu administrador un código para este teléfono.</p>}
           </form>}
           {!access.principal && !verifying && !pairingFlowVisible && access.canUnlinkPairedDevice && <div className="staff-login-link-container">
             <Button variant="secondary" className="staff-login-link" disabled={submitting || access.loading} onClick={() => {
@@ -227,7 +230,15 @@ export function StaffProfileSelection() {
               }
             }}>Desvincular este dispositivo</Button>
           </div>}
-          {pairingFlowVisible && <section className="staff-access-panel" aria-label="Vincular dispositivo">
+          {!access.principal && !verifying && !pairingFlowVisible && canPair && !access.loading && <div className="staff-login-link-container">
+            <Button variant="secondary" className="staff-login-link" onClick={() => { setShowPairing(true); setPairingCode(''); setPairStatus('idle'); }}>Vincular dispositivo con código</Button>
+          </div>}
+          {pairingFlowVisible && linkCode && <section className="staff-access-panel" aria-label="Confirmar vinculación">
+            <p>Código de tu administrador: <strong>{`${linkCode.slice(0, 3)}-${linkCode.slice(3)}`}</strong></p>
+            <Button variant="primary" disabled={submitting || access.loading} onClick={() => void completePair(linkCode)}>{submitting ? 'Vinculando…' : 'Vincular este teléfono'}</Button>
+            <Button variant="secondary" disabled={submitting} onClick={() => { setLinkCode(''); setShowPairing(false); }}>Cancelar</Button>
+          </section>}
+          {pairingFlowVisible && !linkCode && <section className="staff-access-panel" aria-label="Vincular dispositivo">
             <p>Ingresa el código de seis dígitos entregado por tu administrador.</p>
             <CodeSlots length={6} value={pairingCode} onChange={value => setPairingCode(value)} onComplete={value => void completePair(value)} status={pairStatus} mask autoFocus ariaLabel="Código de vinculación de seis dígitos" accentColor="var(--color-primary)" slotColor="var(--color-canvas)" inkColor="var(--color-ink)" digitColor="var(--color-ink)" />
             {pairStatus === 'error' && <p role="alert">El código no pudo verificarse. Compruébalo e intenta de nuevo.</p>}

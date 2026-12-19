@@ -44,7 +44,7 @@ Status values used below: **Live**, **Partial** (mixed live/demo), **Demo-only**
 - **Ideal flow:**
   1. Admin signs in on the PC and presses "Usar esta computadora como recepción" in Personal. That Admin session ends there.
   2. The PC lists only the active employees of that branch; each one picks their profile and enters the PIN.
-  3. After 5 idle minutes the screen asks for the PIN again and keeps the sale in progress.
+  3. After 15 idle minutes, or when the employee presses "Bloquear", the screen asks for the PIN again and keeps the sale in progress. An Admin left open on that PC is signed out after 5.
 - **Rules:** the authorization lasts 90 days and every correct PIN renews it; an admin can revoke it at any time. One employee session at a time per PC. 5 failed attempts lock the profile for 5 minutes and raise an admin security alert.
 - **Code:** `features/staff/StaffProfileSelection.tsx`, `features/auth/ReceptionLock.tsx`, `features/owner/staff/ReceptionStations.tsx` — `api/profile_access.py`, `auth/profile_access.py`.
 
@@ -57,7 +57,7 @@ Status values used below: **Live**, **Partial** (mixed live/demo), **Demo-only**
 - **Actor:** admin issues, employee pairs. **Status:** Live.
 - **Ideal flow:**
   1. Admin issues a 6-digit code valid for 15 minutes (server default 900 s, accepted range 60 s to 24 h; the frontend sends no TTL).
-  2. Employee enters it on their phone.
+  2. Employee scans the QR or opens the WhatsApp link and confirms, or types the code on their phone. The link carries the code in the URL fragment, so it never reaches a server log, and the page removes it from the address.
   3. One phone per receptionist; admin can revoke, the employee can unlink their own.
 - **Code:** `features/staff/DevicePairingView.tsx`, `features/auth/AdminStaffDevices.tsx` — `device_pairing.py:58-117`.
 

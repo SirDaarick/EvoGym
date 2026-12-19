@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DevicePairingModal } from './DevicePairingModal';
 
+vi.mock('qrcode', () => ({ default: { toDataURL: vi.fn(async (text: string) => `data:image/png;base64,${btoa(text)}`) } }));
 const adminSession = vi.hoisted(() => ({ current: null as null | { status: string; request: ReturnType<typeof vi.fn> } }));
 vi.mock('../auth/AdminSessionProvider', () => ({ useOptionalAdminSession: () => adminSession.current }));
 
@@ -33,6 +34,8 @@ describe('DevicePairingModal', () => {
     await user.click(await screen.findByRole('button', { name: /generar nuevo/i }));
     expect(await screen.findByTestId('pairing-code-display')).toHaveTextContent('481-926');
     expect(screen.getByText(/restantes/i)).toBeVisible();
+    const qr = await screen.findByRole('img', { name: /código QR/i });
+    expect(atob(qr.getAttribute('src')!.split(',')[1])).toBe(`${window.location.origin}/profiles#codigo=481926`);
 
     await user.click(screen.getByRole('button', { name: /copiar código/i }));
     expect(writeText).toHaveBeenCalledWith('481-926');

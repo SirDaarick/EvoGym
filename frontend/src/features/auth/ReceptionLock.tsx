@@ -5,17 +5,19 @@ import { Button } from '@/shared/ui';
 import { useProductAccess } from './ProductAccessProvider';
 import './ReceptionLock.css';
 
-const IDLE_MS = 5 * 60_000;
+// An Admin session exposes more, so it closes sooner than an employee screen locks.
+const ADMIN_IDLE_MS = 5 * 60_000;
+const EMPLOYEE_IDLE_MS = 15 * 60_000;
 const ACTIVITY = ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart'] as const;
 
-function useIdle(enabled: boolean, onIdle: () => void) {
+function useIdle(enabled: boolean, idleMs: number, onIdle: () => void) {
   const callback = useRef(onIdle);
   useEffect(() => { callback.current = onIdle; });
   useEffect(() => {
     if (!enabled) return;
     let last = Date.now();
     // Timers stop while the computer sleeps, so the elapsed time is checked before any activity counts.
-    const check = () => { if (Date.now() - last >= IDLE_MS) { last = Date.now(); callback.current(); return true; } return false; };
+    const check = () => { if (Date.now() - last >= idleMs) { last = Date.now(); callback.current(); return true; } return false; };
     const touch = () => { if (!check()) last = Date.now(); };
     const timer = window.setInterval(check, 5_000);
     ACTIVITY.forEach(name => window.addEventListener(name, touch, { capture: true, passive: true }));
@@ -23,26 +25,25 @@ function useIdle(enabled: boolean, onIdle: () => void) {
       window.clearInterval(timer);
       ACTIVITY.forEach(name => window.removeEventListener(name, touch, { capture: true }));
     };
-  }, [enabled]);
+  }, [enabled, idleMs]);
 }
 
 /**
- * Reception is a shared screen. After five idle minutes it asks for the PIN on top of the page, which stays
- * mounted so the sale in progress is kept. An Admin left open on a reception computer is signed out instead.
+ * Reception is a shared screen. After fifteen idle minutes, or on request, it asks for the PIN on top of the page,
+ * which stays mounted so the sale in progress is kept. An Admin left open on a reception computer is signed out instead.
  */
 export function ReceptionLock({ onLeave }: { onLeave: () => Promise<void> }) {
   const access = useProductAccess();
-  const principal = access.principal;
-  const [locked, setLocked] = useState(false);
+  const { principal, locked } = access;
   const [pin, setPin] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const isReception = principal?.kind === 'employee' && principal.session.purpose !== 'phone';
   const isAdminOnStation = principal?.kind === 'admin' && access.device?.kind === 'station';
 
-  useIdle((isReception && !locked) || isAdminOnStation, () => {
+  useIdle((isReception && !locked) || isAdminOnStation, isAdminOnStation ? ADMIN_IDLE_MS : EMPLOYEE_IDLE_MS, () => {
     if (isAdminOnStation) { void onLeave().catch(() => undefined); return; }
-    setPin(''); setError(''); setLocked(true);
+    access.lock();
   });
 
   if (!locked || principal?.kind !== 'employee') return null;
@@ -53,7 +54,6 @@ export function ReceptionLock({ onLeave }: { onLeave: () => Promise<void> }) {
     try {
       const outcome = await access.enter(principal.identity, principal.branch, code);
       if (outcome?.kind === 'setup_required') setError('Tu PIN cambió. Toca "Cambiar de perfil" para configurar el nuevo.');
-      else if (outcome) setLocked(false);
     } catch { setError('El PIN no pudo verificarse. Inténtalo de nuevo.'); }
     finally { setPin(''); setBusy(false); }
   }
@@ -65,7 +65,7 @@ export function ReceptionLock({ onLeave }: { onLeave: () => Promise<void> }) {
   return <ReceptionDialog labelledBy="reception-lock-title" onClose={() => undefined} dismissible={false}>
     <div className="reception-lock">
       <h2 id="reception-lock-title">{principal.identity.display_name}</h2>
-      <p className="muted">Pantalla bloqueada por inactividad. Ingresa tu PIN para seguir donde estabas.</p>
+      <p className="muted">Pantalla bloqueada. Ingresa tu PIN para seguir donde estabas.</p>
       <CodeSlots length={6} value={pin} onChange={value => { setPin(value); setError(''); }} onComplete={value => void unlock(value)}
         status={error ? 'error' : 'idle'} mask autoFocus ariaLabel={`Ingresa el PIN de seis dígitos para ${principal.identity.display_name}`}
         accentColor="var(--color-primary)" slotColor="var(--color-canvas)" inkColor="var(--color-ink)" digitColor="var(--color-ink)" />

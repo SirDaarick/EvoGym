@@ -194,11 +194,12 @@ describe('live product profile access', () => {
   });
 
   it('keeps pairing proof out of JSON and performs no employee entry until a PIN is submitted', async () => {
+    let paired = false;
     const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(String(input));
       if (url.pathname === '/api/v1/auth/refresh') return response(401);
-      if (url.pathname.endsWith('/profile-access/context')) return response(200, { identities });
-      if (url.pathname.endsWith('/profile-access/pair')) return response(200, { status: 'paired' });
+      if (url.pathname.endsWith('/profile-access/context')) return paired ? response(200, { identities }) : response(401);
+      if (url.pathname.endsWith('/profile-access/pair')) { paired = true; return response(200, { status: 'paired' }); }
       throw new Error(`Unexpected request: ${url.pathname} ${init?.method ?? 'GET'}`);
     });
     const client = new AdminAuthClient({ apiOrigin: 'https://api.example.test', fetchImpl });

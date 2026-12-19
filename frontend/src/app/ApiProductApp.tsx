@@ -198,7 +198,7 @@ export function ApiProductApp() {
     headerActionsAfterTheme={isPhoneEmployee ? <>
       <Button variant="secondary" disabled={access.loading} onClick={() => void unlinkDevice()}>Desvincular este dispositivo</Button>
       {access.error && <span role="alert">{access.error}</span>}
-    </> : undefined}
+    </> : isAdmin ? undefined : <Button variant="secondary" title="Bloquear la pantalla y pedir el PIN" onClick={access.lock}>Bloquear</Button>}
     sidebarBottomItems={appSidebarItems}
     afterMain={<><GimiChatWidget role={role} request={apiRequest} /><ReceptionLock onLeave={switchProfile} /></>}
   >{content}</ApplicationShell></AdminBranchProvider>;
