@@ -25,7 +25,7 @@ Assumptions: documents are stored in PostgreSQL because the VPS has no object st
 - [x] T4 (S5) Chatbot correctness, safety and reception access. Route: inline.
 - [x] T5 (S7) Developer console, monitoring storage and problem reports. Route: inline.
 - [x] T6 (S6) Scenario matrix through UI, API and database. Route: inline.
-- [ ] T7 (S8) Deploy and live verification. Route: inline.
+- [x] T7 (S8) Deploy and live verification. Route: inline.
 
 ## Log
 
@@ -44,3 +44,6 @@ Assumptions: documents are stored in PostgreSQL because the VPS has no object st
 - Open: T7. The VPS access to use has not been named by the user.
 - Full pytest: 1,091 passed. PostgreSQL suites pass (44 on `evogym_pytest`, the 5 that require the name `evogym_test` there).
 - Next: push, merge to main together with the VPS deploy (backup, migrate, role grants, grant_developer), because Pages publishes the frontend as soon as main changes.
+- **L3** (user, verbatim) "Sí, súbelo" authorizes the VPS access over SSH, the production deploy and the update of main.
+- 2026-12-19 deploy: backup evogym-2026-12-19-1645.dump, rollback image evogym-api:rollback-5873616, migrations 0074 and 0075, role grants, API healthy (403 without the origin secret), main pushed, Pages serves the new bundle and works offline. Overview, attendance and documents queries checked on production data without writing.
+- Pending by the user: run grant_developer for their own account; sign in once to see each screen with their session.
