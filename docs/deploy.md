@@ -90,7 +90,16 @@ Después: Custom domains → `app.tudominio.com`.
 git pull
 docker compose -f docker-compose.prod.yml --env-file .env.production build api
 docker compose -f docker-compose.prod.yml --env-file .env.production run --rm migrate
+sh deploy/create-app-role.sh   # da permisos a la API sobre las tablas nuevas
 docker compose -f docker-compose.prod.yml --env-file .env.production up -d
+```
+
+### Dar acceso al monitor del desarrollador
+
+El apartado **Desarrollador** solo aparece en las cuentas marcadas desde el servidor:
+
+```bash
+docker compose -f docker-compose.prod.yml --env-file .env.production exec api python -m app.cli.grant_developer --login <correo>
 ```
 
 Pages se redespliega solo con cada push a la rama configurada.

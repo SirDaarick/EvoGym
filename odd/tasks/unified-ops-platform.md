@@ -19,12 +19,12 @@ Assumptions: documents are stored in PostgreSQL because the VPS has no object st
 
 ## Tasks
 
-- [ ] T1 (S1, S2) Shared card style, spacing and plain copy. Route: inline.
-- [ ] T2 (S3) 360 overview and detail dashboards. Route: inline.
-- [ ] T3 (S4) Documents: migration, API, admin and reception pages. Route: inline.
-- [ ] T4 (S5) Chatbot correctness, safety and reception access. Route: inline.
-- [ ] T5 (S7) Developer console, monitoring storage and problem reports. Route: inline.
-- [ ] T6 (S6) Scenario matrix through UI, API and database. Route: inline.
+- [x] T1 (S1, S2) Shared card style, spacing and plain copy. Route: inline.
+- [x] T2 (S3) 360 overview and detail dashboards. Route: inline.
+- [x] T3 (S4) Documents: migration, API, admin and reception pages. Route: inline.
+- [x] T4 (S5) Chatbot correctness, safety and reception access. Route: inline.
+- [x] T5 (S7) Developer console, monitoring storage and problem reports. Route: inline.
+- [x] T6 (S6) Scenario matrix through UI, API and database. Route: inline.
 - [ ] T7 (S8) Deploy and live verification. Route: inline.
 
 ## Log
@@ -38,4 +38,9 @@ Assumptions: documents are stored in PostgreSQL because the VPS has no object st
 - Verified live (UI + database): open shift, cash/card/transfer/partial/credit sales, expense, extra, waste, return, new member, membership sale, check-in, glove rental and return, Gimi expense and check-in as reception, problem report, reception blocked from admin.
 - Fixed while testing: deadlock between a sale and any authenticated request of the same person (`lock_receptionist_grant`), hidden error when opening a shift, stale "Compra registrada", plan duration unit.
 - Next: locker rental, shift close, debt payment, renewals, payroll, staff attendance, documents upload/read/delete, developer inbox reply, transfer review as admin; Gimi must read "a <payee>" in expenses; screenshots of the developer page with data, mobile and light theme.
-- Then: full pytest, PostgreSQL suites, full vitest, build, push, merge, deploy (backup, migrate, role grants, grant_developer).
+- Later the same day, verified live (UI + database): glove and locker rental, locker renewal and cancellation with refund, membership renewal, second entry, cash debt payment, staff entry and exit, stock entry, shift close with a $12.50 shortage (comment required, sales blocked afterwards, shown to the owner in Alertas and Resumen), transfer partially accepted, payroll advance and payment, product create/edit/deactivate, documents upload/open/delete and fake file rejection, report reply.
+- Fixed while testing: expense payee after "a <Name>", member search with accents or another word order, date-only values shifted one day, narrow tables on phones.
+- Full vitest: 944 of 945 passed; the remaining test expected the removed internal order id and passes after its update. Build passes.
+- Open: T7. The VPS access to use has not been named by the user.
+- Full pytest: 1,091 passed. PostgreSQL suites pass (44 on `evogym_pytest`, the 5 that require the name `evogym_test` there).
+- Next: push, merge to main together with the VPS deploy (backup, migrate, role grants, grant_developer), because Pages publishes the frontend as soon as main changes.
