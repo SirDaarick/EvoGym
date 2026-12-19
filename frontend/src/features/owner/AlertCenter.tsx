@@ -33,6 +33,7 @@ import {
   type RentalCancellationDTO,
 } from '../../api/rentalsApi';
 import {
+  formatShiftWindow,
   getOwnerOverview,
   getOwnerOverviewAlerts,
   listOpenSyncFlags,
@@ -308,6 +309,7 @@ export function AlertCenter({ apiRequest: explicitRequest, branchId: explicitBra
   // Flow C purchase cost alerts and shift/inventory count discrepancies
   const [purchaseAlerts, setPurchaseAlerts] = useState<PurchaseCostAlert[]>([]);
   const [purchaseError, setPurchaseError] = useState('');
+  const [branchTimezone, setBranchTimezone] = useState('America/Mexico_City');
   const [shiftDiscrepancies, setShiftDiscrepancies] = useState<OverviewShiftDiscrepancy[]>([]);
   const [countDiscrepancies, setCountDiscrepancies] = useState<{ shift_id: string; product: string; expected_quantity: number | null; physical_quantity: number }[]>([]);
   const [pendingTransferMinor, setPendingTransferMinor] = useState(0);
@@ -332,6 +334,7 @@ export function AlertCenter({ apiRequest: explicitRequest, branchId: explicitBra
       if (active) {
         setShiftDiscrepancies(Array.isArray(overview?.finances?.shift_discrepancies) ? overview.finances.shift_discrepancies : []);
         setCountDiscrepancies(Array.isArray(overview?.finances?.count_discrepancies) ? overview.finances.count_discrepancies : []);
+        setBranchTimezone(overview?.period?.timezone ?? 'America/Mexico_City');
         setPendingTransferMinor(overview?.finances?.pending_transfer_minor ?? 0);
       }
     }).catch(() => {
@@ -1745,6 +1748,7 @@ export function AlertCenter({ apiRequest: explicitRequest, branchId: explicitBra
                         {sd.difference_minor < 0 ? 'Faltante: ' : 'Sobrante: '}
                         {formatMoney(Math.abs(sd.difference_minor))} MXN
                       </strong>
+                      <span className="muted"> {formatShiftWindow(sd.opened_at, sd.closed_at, branchTimezone)}</span>
                     </li>
                   ))}
                 </ul>
@@ -1763,14 +1767,14 @@ export function AlertCenter({ apiRequest: explicitRequest, branchId: explicitBra
               {countDiscrepancies.length > 0 ? (
                 <ul className="alert-audit-list count-discrepancies-list">
                   {countDiscrepancies.map((cd, index) => {
-                    const diff = cd.physical_quantity - (cd.expected_quantity ?? 0);
+                    const diff = cd.expected_quantity === null ? null : cd.physical_quantity - cd.expected_quantity;
                     return (
                       <li key={`${cd.shift_id}:${cd.product}:${index}`} className="alert-audit-item count-discrepancy-item">
                         <span>
                           {cd.product}: Esperado {cd.expected_quantity ?? '—'}, contado {cd.physical_quantity}
                         </span>
-                        <strong className={diff < 0 ? 'alert-amount-negative' : 'alert-amount-positive'}>
-                          ({diff > 0 ? `+${diff}` : diff})
+                        <strong className={diff === null ? undefined : diff < 0 ? 'alert-amount-negative' : 'alert-amount-positive'}>
+                          ({diff === null ? 'n/d' : diff > 0 ? `+${diff}` : diff})
                         </strong>
                       </li>
                     );

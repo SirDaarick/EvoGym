@@ -1,7 +1,6 @@
 """Owner overview use case: a read-only, branch-scoped operations summary (no writes, no commits)."""
 from collections import Counter
 from datetime import datetime, time, timedelta, timezone
-from statistics import median
 from zoneinfo import ZoneInfo
 
 from app.errors import HttpStatusError
@@ -132,7 +131,6 @@ def owner_overview(factory, principal, from_date, to_date, branch_id):
         members = q.members_by_ids(session, by_member) if by_member else []
         active = [member for member in members if any(p.starts_on <= today < p.ends_on for p in by_member[member.id])]
         latest_end = {member.id: max(p.ends_on for p in by_member[member.id]) for member in members}
-        tenures = [max(0, (today - min(p.starts_on for p in by_member[m.id])).days / 30.4375) for m in members]
         sold = renewed = 0
         for member_periods in by_member.values():
             ordered = sorted(member_periods, key=lambda p: (_utc(p.created_at), str(p.id)))
@@ -146,10 +144,6 @@ def owner_overview(factory, principal, from_date, to_date, branch_id):
         checkins = q.member_check_ins(session, branch.id, start, end)
         samples = q.class_sample_check_ins(session, branch.id, start, end)
         hours = Counter(_utc(row.occurred_at).astimezone(zone).hour for row in [*checkins, *samples])
-        current_start = datetime.combine(today, time.min, zone).astimezone(timezone.utc)
-        recent_start = max(current_start, now - timedelta(minutes=90))
-        recent_members = q.recent_member_ids(session, branch.id, recent_start, now)
-        recent_samples = q.recent_sample_member_ids(session, branch.id, recent_start, now)
 
         products = q.active_products(session)
         initial = q.initial_stock(session, branch.id)
@@ -194,14 +188,11 @@ def owner_overview(factory, principal, from_date, to_date, branch_id):
             "cancellations": cancellation_summary,
             "members": {"total_members": len(members), "active_members": len(active),
                 "active_percent": round(100 * len(active) / len(members), 1) if members else 0,
-                "median_tenure_months": round(median(tenures), 1) if tenures else 0,
                 "expiring_soon_count": sum(today < end_date <= today + timedelta(days=7) for end_date in latest_end.values()),
                 "expired_count": sum(end_date <= today for end_date in latest_end.values())},
-            "attendance": {"live_occupancy_count": len(set(recent_members) | set(recent_samples)), "gym_capacity": branch.gym_capacity,
-                "peak_hour": max(hours, key=hours.get) if hours else None,
-                "valley_hour": min(hours, key=hours.get) if hours else None, "total_check_ins": len(checkins) + len(samples),
+            "attendance": {"peak_hour": max(hours, key=hours.get) if hours else None, "total_check_ins": len(checkins) + len(samples),
                 "memberships_sold_count": sold, "memberships_renewed_count": renewed},
-            "inventory": {"active_products_count": len(products), "low_stock_count": low,
+            "inventory": {"low_stock_count": low,
                 "retail_units_sold": retail[0], "retail_revenue_minor": retail[1]},
             "staff": {"next_payday": payday, "days_until_payday": (payday - today).days,
                 "estimated_payroll_minor": sum(weekly_base(p.monthly_salary_minor) for p in profiles),

@@ -67,7 +67,7 @@ const pageTitles: Record<string, string> = {
   '/reception/staff': 'Personal',
   '/owner/overview': 'Resumen del negocio',
   '/owner/alerts': 'Centro de alertas operativas',
-  '/owner/attendance': 'Afluencia y capacidad del gimnasio',
+  '/owner/attendance': 'Afluencia del gimnasio',
   '/owner/expenses': 'Finanzas del negocio',
   '/owner/members': 'Socios y membresías',
   '/reception/members': 'Socios y membresías',

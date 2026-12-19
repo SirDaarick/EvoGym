@@ -1,36 +1,17 @@
 import type { AttendancePeriod } from '@/domain/attendance';
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { barY, defineChart } from '@tanstack/charts';
 import { Chart } from '@tanstack/charts/react';
 import { scaleBand } from '@tanstack/charts/scales/band';
 import { scaleLinear } from '@tanstack/charts/scales/linear';
 import { tooltip } from '@tanstack/charts/tooltip';
-import {
-  flexRender,
-  getCoreRowModel,
-  getSortedRowModel,
-  useReactTable,
-} from '@tanstack/react-table';
-import type { ColumnDef, SortingState } from '@tanstack/react-table';
 import { HugeiconsIcon } from '@hugeicons/react';
-import {
-  AlarmClockIcon,
-  ArrowDown01Icon,
-  ArrowUp01Icon,
-  BarChartIcon,
-  BulbIcon,
-  Calendar01Icon,
-  Clock01Icon,
-  InformationCircleIcon,
-  Search01Icon,
-  SparklesIcon,
-  UserGroupIcon,
-} from '@hugeicons/core-free-icons';
+import { Calendar01Icon } from '@hugeicons/core-free-icons';
 
-import type { AttendanceAnalyticsSummary, DayOfWeekTrafficBin, HourlyTrafficBin, LiveOccupant } from '@/domain/attendance';
+import type { AttendanceAnalyticsSummary, DayOfWeekTrafficBin, HourlyTrafficBin } from '@/domain/attendance';
 import type { AuthenticatedRequest } from '../../api/membershipCheckoutApi';
 import { LiveAttendance } from './LiveAttendance';
-import { Badge, EmptyState, PageHeader, Panel, TableRegion } from '../../shared/ui';
+import { EmptyState, PageHeader, Panel } from '../../shared/ui';
 import { StatTile } from '../../shared/StatTile';
 import './AttendanceAnalytics.css';
 
@@ -44,21 +25,14 @@ export function AttendanceAnalytics({ apiRequest }: { apiRequest: AuthenticatedR
   return <LiveAttendance apiRequest={apiRequest} />;
 }
 
-export function AttendanceAnalyticsView({ analytics, period, setPeriod, rangeLabel, live = false }: {
+export function AttendanceAnalyticsView({ analytics, period, setPeriod, rangeLabel }: {
   analytics: AttendanceAnalyticsSummary;
   period: AttendancePeriod;
   setPeriod: (period: AttendancePeriod) => void;
   rangeLabel?: string;
-  /** Live mode hides sections the API cannot supply (slots, occupants, duration, recommendations). */
-  live?: boolean;
 }) {
-  const [searchOccupant, setSearchOccupant] = useState('');
-  const [sorting, setSorting] = useState<SortingState>([
-    { id: 'elapsedMinutes', desc: true },
-  ]);
-
   // Chart 1: Hourly Traffic (06:00 - 22:00, 16 operating hours)
-  // Highlights peak hour in brand orange (#FC6C06) and valley in sky blue (#0284C7)
+  // Highlights peak hour in brand orange (#FC6C06)
   const hourlyChart = useMemo(() => {
     if (!analytics.hourlyBins.length) return null;
     return defineChart({
@@ -66,8 +40,7 @@ export function AttendanceAnalyticsView({ analytics, period, setPeriod, rangeLab
         barY(analytics.hourlyBins, {
           x: 'hourLabel',
           y: 'visits',
-          fill: (d: HourlyTrafficBin) =>
-            d.isPeak ? '#FC6C06' : d.isValley ? '#0284C7' : '#2455A4',
+          fill: (d: HourlyTrafficBin) => (d.isPeak ? '#FC6C06' : '#2455A4'),
           radius: 4,
         }),
       ],
@@ -122,128 +95,12 @@ export function AttendanceAnalyticsView({ analytics, period, setPeriod, rangeLab
     });
   }, [analytics.dayOfWeekBins]);
 
-  // Filter live occupants table by search query
-  const filteredOccupants = useMemo(() => {
-    const q = searchOccupant.trim().toLowerCase();
-    if (!q) return analytics.liveOccupants;
-    return analytics.liveOccupants.filter(
-      item =>
-        item.memberName.toLowerCase().includes(q) ||
-        item.planName.toLowerCase().includes(q)
-    );
-  }, [analytics.liveOccupants, searchOccupant]);
-
-  // TanStack Table columns for Live Occupants
-  const columns = useMemo<ColumnDef<LiveOccupant>[]>(
-    () => [
-      {
-        accessorKey: 'memberName',
-        header: ({ column }) => (
-          <button
-            type="button"
-            className="att-sort-btn"
-            onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
-          >
-            Socio en sala {column.getIsSorted() === 'asc' ? '▲' : column.getIsSorted() === 'desc' ? '▼' : '↕'}
-          </button>
-        ),
-        cell: ({ row }) => (
-          <div className="att-occupant-name-cell">
-            <span className="att-avatar-badge" aria-hidden="true">
-              {row.original.memberName.slice(0, 2).toUpperCase()}
-            </span>
-            <div className="att-occupant-meta">
-              <span className="att-occupant-name">{row.original.memberName}</span>
-              <span className="att-occupant-id">'Socio activo'</span>
-            </div>
-          </div>
-        ),
-      },
-      {
-        accessorKey: 'planName',
-        header: ({ column }) => (
-          <button
-            type="button"
-            className="att-sort-btn"
-            onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
-          >
-            Membresía {column.getIsSorted() === 'asc' ? '▲' : column.getIsSorted() === 'desc' ? '▼' : '↕'}
-          </button>
-        ),
-        cell: ({ row }) => (
-          <Badge tone="neutral">
-            {row.original.planName}
-          </Badge>
-        ),
-      },
-      {
-        accessorKey: 'checkInTime',
-        header: ({ column }) => (
-          <button
-            type="button"
-            className="att-sort-btn"
-            onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
-          >
-            Hora de entrada {column.getIsSorted() === 'asc' ? '▲' : column.getIsSorted() === 'desc' ? '▼' : '↕'}
-          </button>
-        ),
-        cell: ({ row }) => (
-          <span className="att-checkin-time">{row.original.checkInFormatted}</span>
-        ),
-      },
-      {
-        accessorKey: 'elapsedMinutes',
-        header: ({ column }) => (
-          <button
-            type="button"
-            className="att-sort-btn"
-            onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
-          >
-            Tiempo en sala {column.getIsSorted() === 'asc' ? '▲' : column.getIsSorted() === 'desc' ? '▼' : '↕'}
-          </button>
-        ),
-        cell: ({ row }) => {
-          const mins = row.original.elapsedMinutes;
-          const isLongWorkout = mins >= 90;
-          return (
-            <div className="att-elapsed-cell">
-              <span className={`att-elapsed-mins ${isLongWorkout ? 'long-workout' : ''}`}>
-                {mins < 60 ? `${mins} min` : `${Math.floor(mins / 60)}h ${mins % 60}m`}
-              </span>
-              {isLongWorkout && <span className="att-long-badge" title="Más de 90 min en sala">+90 min</span>}
-            </div>
-          );
-        },
-      },
-      {
-        id: 'status',
-        header: 'Estado',
-        cell: () => (
-          <span className="att-live-status-pill">
-            <span className="att-live-dot" aria-hidden="true" />
-            En entrenamiento
-          </span>
-        ),
-      },
-    ],
-    []
-  );
-
-  const table = useReactTable({
-    data: filteredOccupants,
-    columns,
-    state: { sorting },
-    onSortingChange: setSorting,
-    getCoreRowModel: getCoreRowModel(),
-    getSortedRowModel: getSortedRowModel(),
-  });
-
   return (
     <div className="attendance-analytics-page">
       <PageHeader
-        eyebrow="PROPIETARIO · AFLUENCIA Y AFORO"
-        title="Afluencia y capacidad del gimnasio"
-        description="Monitoreo de ocupación en tiempo real, horas pico y patrones semanales de tráfico."
+        eyebrow="PROPIETARIO · AFLUENCIA"
+        title="Afluencia del gimnasio"
+        description="Entradas registradas por hora y día de la semana."
       />
 
       {/* Period Filter Bar */}
@@ -269,55 +126,13 @@ export function AttendanceAnalyticsView({ analytics, period, setPeriod, rangeLab
       </div>
 
       <section className="stat-grid" aria-label="Indicadores clave de afluencia">
-        <StatTile label="Ocupación en vivo" value={<>
-          <span>{analytics.liveOccupancyCount}</span>{' '}
-          <span className="att-kpi-denominator">/ {analytics.gymCapacity} socios</span>
-        </>} detail={<><HugeiconsIcon icon={UserGroupIcon} size={16} aria-hidden="true" />{' '}
-          Capacidad máxima: {analytics.gymCapacity} personas</>}>
-          <span className="att-pulse-wrapper">
-            <span className="att-pulse-dot" aria-hidden="true" />
-            <Badge tone={analytics.liveOccupancyPercent >= 75 ? 'warning' : 'success'}>{analytics.liveOccupancyPercent}% aforo</Badge>
-          </span>
-          <div className="att-capacity-bar-track" aria-hidden="true">
-            <div className="att-capacity-bar-fill" style={{ width: `${Math.min(100, analytics.liveOccupancyPercent)}%` }} />
-          </div>
-        </StatTile>
-        <StatTile label="Hora pico" value={<span className="text-accent">{analytics.peakHour.label}</span>}
-          detail={<><p className="att-kpi-subtext">{analytics.peakHour.visits > 0
-            ? `${analytics.peakHour.visits} visitas registradas${live ? '' : ` (${analytics.peakHour.occupancyPercent}% aforo)`}`
-            : 'Sin visitas registradas'}</p>
-            <div className="att-kpi-footer"><HugeiconsIcon icon={Clock01Icon} size={16} aria-hidden="true" />
-              <span>{analytics.peakHour.visits > 0 ? 'Turno habitual' : 'Sin datos en el período'}</span></div></>}>
-          <span className="att-stat-badge peak"><HugeiconsIcon icon={ArrowUp01Icon} size={14} aria-hidden="true" />Pico</span>
-        </StatTile>
-        <StatTile label="Hora valle" value={<span className="text-sky">{analytics.valleyHour.label}</span>}
-          detail={<><p className="att-kpi-subtext">{analytics.valleyHour.visits > 0
-            ? `${analytics.valleyHour.visits} visitas${live ? '' : ` (${analytics.valleyHour.occupancyPercent}% aforo)`}`
-            : 'Sin visitas registradas'}</p>
-            <div className="att-kpi-footer"><HugeiconsIcon icon={SparklesIcon} size={16} aria-hidden="true" />
-              <span>{analytics.valleyHour.visits > 0 ? 'Oportunidad off-peak' : 'Sin datos en el período'}</span></div></>}>
-          <span className="att-stat-badge valley"><HugeiconsIcon icon={ArrowDown01Icon} size={14} aria-hidden="true" />Valle</span>
-        </StatTile>
+        <StatTile label="Total de visitas" value={analytics.totalVisits}
+          detail={rangeLabel ?? (period === 'today' ? 'Hoy' : period === 'week' ? 'Últimos 7 días' : 'Últimos 30 días')} />
+        <StatTile label="Hora pico" value={analytics.peakHour.label}
+          detail={analytics.peakHour.visits > 0 ? `${analytics.peakHour.visits} visitas registradas` : 'Sin visitas registradas'} />
         <StatTile label="Día más concurrido" value={analytics.busiestDay.dayName}
-          detail={<><p className="att-kpi-subtext">{analytics.busiestDay.percent > 0
-            ? `${analytics.busiestDay.percent}% del volumen total del período` : 'Sin visitas registradas'}</p>
-            <div className="att-kpi-footer"><HugeiconsIcon icon={Calendar01Icon} size={16} aria-hidden="true" />
-              <span>{analytics.busiestDay.percent > 0 ? 'Mayor disciplina de inicio' : 'Sin datos en el período'}</span></div></>}>
-          <Badge tone="neutral">{analytics.busiestDay.percent > 0 ? `${analytics.busiestDay.percent}% tráfico` : '0%'}</Badge>
-        </StatTile>
-        {!live && <StatTile label="Duración promedio" value={`${analytics.averageDurationMinutes} min`}
-          detail={<><p className="att-kpi-subtext">Tiempo de sesión por socio</p>
-            <div className="att-kpi-footer"><HugeiconsIcon icon={AlarmClockIcon} size={16} aria-hidden="true" />
-              <span>Estándar fitness 60–75 min</span></div></>}>
-          <Badge tone="success">Óptimo</Badge>
-        </StatTile>}
-        <StatTile label="Total visitas" value={analytics.totalVisits}
-          detail={<><p className="att-kpi-subtext">{analytics.rawVisitsCount > 0
-            ? `${analytics.rawVisitsCount} registradas` : live ? 'Sin visitas registradas' : 'Distribución proyectada'}</p>
-            <div className="att-kpi-footer"><HugeiconsIcon icon={BarChartIcon} size={16} aria-hidden="true" />
-              <span>Volumen de accesos</span></div></>}>
-          <Badge tone="neutral">{rangeLabel ?? (period === 'today' ? 'Hoy' : period === 'week' ? 'Semana' : 'Mes')}</Badge>
-        </StatTile>
+          detail={analytics.busiestDay.visits > 0
+            ? `${analytics.busiestDay.visits} visitas · ${analytics.busiestDay.percent}% del período` : 'Sin visitas registradas'} />
       </section>
 
       {/* Charts Grid (Hourly Traffic & Day of Week Traffic) */}
@@ -328,7 +143,7 @@ export function AttendanceAnalyticsView({ analytics, period, setPeriod, rangeLab
             <div>
               <h2 className="att-panel-title">Afluencia por hora operativa (06:00 a 22:00)</h2>
               <p className="att-panel-desc">
-                Distribución horaria en 16 franjas de operación con pico resaltado en color naranja de marca
+                Entradas registradas en cada hora del período
               </p>
             </div>
             <div className="att-chart-legend" aria-hidden="true">
@@ -336,10 +151,7 @@ export function AttendanceAnalyticsView({ analytics, period, setPeriod, rangeLab
                 <span className="legend-swatch peak" /> Hora pico ({analytics.peakHour.label})
               </span>
               <span className="legend-item">
-                <span className="legend-swatch valley" /> Hora valle ({analytics.valleyHour.label})
-              </span>
-              <span className="legend-item">
-                <span className="legend-swatch normal" /> Flujo regular
+                <span className="legend-swatch normal" /> Otras horas
               </span>
             </div>
           </div>
@@ -364,15 +176,15 @@ export function AttendanceAnalyticsView({ analytics, period, setPeriod, rangeLab
             <div>
               <h2 className="att-panel-title">Distribución semanal por día</h2>
               <p className="att-panel-desc">
-                Volumen acumulado de visitas de Lunes a Domingo; día más concurrido destacado
+                Entradas registradas de lunes a domingo
               </p>
             </div>
             <div className="att-chart-legend" aria-hidden="true">
               <span className="legend-item">
-                <span className="legend-swatch peak" /> Día estelar ({analytics.busiestDay.dayName})
+                <span className="legend-swatch peak" /> Día más concurrido ({analytics.busiestDay.dayName})
               </span>
               <span className="legend-item">
-                <span className="legend-swatch normal" /> Días de semana
+                <span className="legend-swatch normal" /> Otros días
               </span>
             </div>
           </div>
@@ -392,160 +204,6 @@ export function AttendanceAnalyticsView({ analytics, period, setPeriod, rangeLab
         </Panel>
       </div>
 
-      {/* Operational Time Slots + live occupants */}
-      {!live && (<>
-      <section className="att-slots-section" aria-label="Franjas horarias operativas">
-        <h2 className="att-section-title">Franjas operativas y balance de carga</h2>
-        <div className="att-slots-grid">
-          {analytics.timeSlots.map(slot => (
-            <article key={slot.slot} className={`att-slot-card clay-card status-${slot.status}`}>
-              <div className="att-slot-header">
-                <div>
-                  <h3 className="att-slot-name">{slot.name}</h3>
-                  <span className="att-slot-hours">{slot.hoursRange}</span>
-                </div>
-                <Badge
-                  tone={
-                    slot.status === 'crowded'
-                      ? 'warning'
-                      : slot.status === 'opportunity'
-                      ? 'neutral'
-                      : 'success'
-                  }
-                >
-                  {slot.percent}% del tráfico
-                </Badge>
-              </div>
-              <div className="att-slot-figures">
-                <span className="att-slot-visits">{slot.visits} visitas</span>
-                <div className="att-slot-progress-track" aria-hidden="true">
-                  <div
-                    className="att-slot-progress-fill"
-                    style={{ width: `${Math.min(100, slot.percent)}%` }}
-                  />
-                </div>
-              </div>
-              <p className="att-slot-desc">{slot.description}</p>
-            </article>
-          ))}
-        </div>
-      </section>
-
-      {/* Live Occupants TanStack Table */}
-      <Panel className="att-table-panel clay-card">
-        <div className="att-table-head">
-          <div>
-            <div className="att-live-header-badge">
-              <span className="att-pulse-dot" aria-hidden="true" />
-              <h2 className="att-panel-title">Socios actualmente en el gimnasio</h2>
-            </div>
-            <p className="att-panel-desc">
-              Listado en tiempo real de socios que ingresaron y no han registrado salida
-            </p>
-          </div>
-          <div className="att-search-wrapper">
-            <HugeiconsIcon icon={Search01Icon} size={16} className="att-search-icon" aria-hidden="true" />
-            <input
-              type="search"
-              className="att-search-input"
-              placeholder="Buscar por socio o plan..."
-              aria-label="Buscar socio en sala"
-              value={searchOccupant}
-              onChange={e => setSearchOccupant(e.target.value)}
-            />
-          </div>
-        </div>
-
-        {filteredOccupants.length > 0 ? (
-          <TableRegion label="Tabla de socios activos en el gimnasio">
-            <table className="att-occupants-table">
-              <thead>
-                {table.getHeaderGroups().map(headerGroup => (
-                  <tr key={headerGroup.id}>
-                    {headerGroup.headers.map(header => (
-                      <th key={header.id} scope="col" aria-sort={header.column.getCanSort()
-                        ? header.column.getIsSorted() === 'asc' ? 'ascending' : header.column.getIsSorted() === 'desc' ? 'descending' : 'none'
-                        : undefined}>
-                        {header.isPlaceholder
-                          ? null
-                          : flexRender(header.column.columnDef.header, header.getContext())}
-                      </th>
-                    ))}
-                  </tr>
-                ))}
-              </thead>
-              <tbody>
-                {table.getRowModel().rows.map(row => (
-                  <tr key={row.id}>
-                    {row.getVisibleCells().map(cell => (
-                      <td key={cell.id}>
-                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </TableRegion>
-        ) : (
-          <EmptyState title="Sin socios en sala">
-            {searchOccupant
-              ? 'No se encontraron socios que coincidan con la búsqueda.'
-              : 'Actualmente no hay socios registrados dentro de las instalaciones del gimnasio.'}
-          </EmptyState>
-        )}
-      </Panel>
-
-      </>)}
-
-      {/* Strategic Operational Insights Panel */}
-      {!live && (
-      <section className="att-insights-section" aria-label="Recomendaciones operativas">
-        <div className="att-insights-head">
-          <div className="att-insights-title-row">
-            <HugeiconsIcon icon={BulbIcon} size={22} className="att-insights-icon" aria-hidden="true" />
-            <h2 className="att-section-title">Recomendaciones estratégicas para el propietario</h2>
-          </div>
-          <p className="att-panel-desc">
-            Decisiones operativas sugeridas con base en el flujo horario, aforo y capacidad instalada
-          </p>
-        </div>
-
-        <div className="att-insights-grid">
-          {analytics.recommendations.map(insight => (
-            <article key={insight.id} className="att-insight-card clay-card">
-              <div className="att-insight-header">
-                <span className="att-insight-title">{insight.title}</span>
-                <Badge
-                  tone={
-                    insight.urgency === 'high'
-                      ? 'warning'
-                      : insight.urgency === 'medium'
-                      ? 'neutral'
-                      : 'success'
-                  }
-                >
-                  {insight.urgency === 'high'
-                    ? 'Alta prioridad'
-                    : insight.urgency === 'medium'
-                    ? 'Oportunidad'
-                    : 'Informativa'}
-                </Badge>
-              </div>
-              <p className="att-insight-desc">{insight.description}</p>
-              <div className="att-insight-action-box">
-                <strong className="att-action-label">Acción recomendada:</strong>
-                <p className="att-action-text">{insight.recommendation}</p>
-              </div>
-              <div className="att-insight-impact">
-                <HugeiconsIcon icon={InformationCircleIcon} size={14} aria-hidden="true" />
-                <span>{insight.impact}</span>
-              </div>
-            </article>
-          ))}
-        </div>
-      </section>
-      )}
     </div>
   );
 }

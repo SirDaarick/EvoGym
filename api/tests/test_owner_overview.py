@@ -293,7 +293,6 @@ def test_owner_overview_members_attendance_and_pending_transfer(tmp_path):
             assert result["members"]["total_members"] == 1
             assert result["members"]["active_members"] == 1
             assert result["attendance"]["total_check_ins"] == 1
-            assert result["attendance"]["live_occupancy_count"] == 1
             assert result["attendance"]["memberships_sold_count"] == 1
             assert result["attendance"]["memberships_renewed_count"] == 1
     finally:

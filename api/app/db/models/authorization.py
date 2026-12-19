@@ -23,7 +23,7 @@ class Branch(Base):
     timezone: Mapped[str] = mapped_column(
         String(64), nullable=False, default="America/Mexico_City", server_default="America/Mexico_City"
     )
-    # People the branch holds at once; only used to report occupancy, it never blocks a check-in.
+    # People the branch holds at once. Unused while exits are not recorded; kept so configured values survive.
     gym_capacity: Mapped[int] = mapped_column(Integer, nullable=False, server_default="50")
 
     @validates("timezone")

@@ -500,16 +500,18 @@ describe('AlertCenter live alerts integration', () => {
             pending_transfer_minor: 0,
             pending_transfer_count: 0,
             shift_discrepancies: [
-              { shift_id: 'shift-101', difference_minor: -5000, register_name: 'Caja Principal' },
+              { shift_id: 'shift-101', difference_minor: -5000, register_name: 'Caja Principal',
+                opened_at: '2026-10-01T15:00:00Z', closed_at: '2026-10-02T00:30:00Z' },
               { shift_id: 'shift-102', difference_minor: 2000, register_name: 'Caja Tarde' },
             ],
             count_discrepancies: [
               { shift_id: 'shift-101', product: 'Proteína Barra', expected_quantity: 10, physical_quantity: 8 },
+              { shift_id: 'shift-101', product: 'Agua', expected_quantity: null, physical_quantity: 4 },
             ],
           },
-          members: { total_members: 0, active_members: 0, active_percent: 0, median_tenure_months: 0, expiring_soon_count: 0, expired_count: 0 },
-          attendance: { live_occupancy_count: 0, gym_capacity: 0, peak_hour: null, valley_hour: null, total_check_ins: 0, memberships_sold_count: 0, memberships_renewed_count: 0 },
-          inventory: { active_products_count: 0, low_stock_count: 0, retail_units_sold: 0, retail_revenue_minor: 0 },
+          members: { total_members: 0, active_members: 0, active_percent: 0, expiring_soon_count: 0, expired_count: 0 },
+          attendance: { peak_hour: null, total_check_ins: 0, memberships_sold_count: 0, memberships_renewed_count: 0 },
+          inventory: { low_stock_count: 0, retail_units_sold: 0, retail_revenue_minor: 0 },
           staff: { next_payday: '', days_until_payday: 0, estimated_payroll_minor: 0, staff_on_duty_count: 0, staff_absent_count: 0 },
           alerts: { total_count: 0, category_counts: [] },
         }));
@@ -533,6 +535,8 @@ describe('AlertCenter live alerts integration', () => {
     expect(screen.getByText(/Proteína Barra:/)).toBeInTheDocument();
     expect(screen.getByText(/Esperado 10, contado 8/)).toBeInTheDocument();
     expect(screen.getByText('(-2)')).toBeInTheDocument();
+    expect(screen.getByText('(n/d)')).toBeInTheDocument();
+    expect(screen.getByText('01 oct, 09:00 – 18:30')).toBeInTheDocument();
   });
 
   it('displays inventory waste alerts in the live panel, KPI card, and category table', async () => {
@@ -595,9 +599,9 @@ describe('AlertCenter live alerts integration', () => {
             shift_discrepancies: [],
             count_discrepancies: [],
           },
-          members: { total_members: 0, active_members: 0, active_percent: 0, median_tenure_months: 0, expiring_soon_count: 0, expired_count: 0 },
-          attendance: { live_occupancy_count: 0, gym_capacity: 0, peak_hour: null, valley_hour: null, total_check_ins: 0, memberships_sold_count: 0, memberships_renewed_count: 0 },
-          inventory: { active_products_count: 0, low_stock_count: 0, retail_units_sold: 0, retail_revenue_minor: 0 },
+          members: { total_members: 0, active_members: 0, active_percent: 0, expiring_soon_count: 0, expired_count: 0 },
+          attendance: { peak_hour: null, total_check_ins: 0, memberships_sold_count: 0, memberships_renewed_count: 0 },
+          inventory: { low_stock_count: 0, retail_units_sold: 0, retail_revenue_minor: 0 },
           staff: { next_payday: '', days_until_payday: 0, estimated_payroll_minor: 0, staff_on_duty_count: 0, staff_absent_count: 0 },
           alerts: { total_count: 2, category_counts: [['Mermas de inventario', 2]] },
         }));

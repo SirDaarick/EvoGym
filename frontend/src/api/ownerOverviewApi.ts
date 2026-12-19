@@ -18,11 +18,11 @@ export interface OwnerOverviewResponse {
     count_discrepancies: { shift_id: string; product: string; expected_quantity: number | null; physical_quantity: number }[];
     by_method?: OverviewMethodRow[]; deposits?: OverviewDeposits };
   cancellations?: OverviewCancellations;
-  members: { total_members: number; active_members: number; active_percent: number; median_tenure_months: number;
+  members: { total_members: number; active_members: number; active_percent: number;
     expiring_soon_count: number; expired_count: number };
-  attendance: { live_occupancy_count: number; gym_capacity: number; peak_hour: number | null; valley_hour: number | null;
+  attendance: { peak_hour: number | null;
     total_check_ins: number; memberships_sold_count: number; memberships_renewed_count: number };
-  inventory: { active_products_count: number; low_stock_count: number; retail_units_sold: number; retail_revenue_minor: number };
+  inventory: { low_stock_count: number; retail_units_sold: number; retail_revenue_minor: number };
   staff: { next_payday: string; days_until_payday: number; estimated_payroll_minor: number; staff_on_duty_count: number; staff_absent_count: number };
   alerts: { total_count: number; category_counts: { category: string; count: number }[] };
   operations?: { registers_count: number; open_shifts_count: number; open_sync_flags_count: number };

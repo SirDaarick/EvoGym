@@ -240,16 +240,6 @@ def class_sample_check_ins(session, branch_id, start, end):
         ClassSampleCheckIn.occurred_at >= start, ClassSampleCheckIn.occurred_at < end)).all()
 
 
-def recent_member_ids(session, branch_id, start, now):
-    return session.scalars(select(MemberCheckIn.member_id).where(MemberCheckIn.branch_id == branch_id,
-        MemberCheckIn.occurred_at >= start, MemberCheckIn.occurred_at <= now)).all()
-
-
-def recent_sample_member_ids(session, branch_id, start, now):
-    return session.scalars(select(ClassSampleCheckIn.member_id).where(ClassSampleCheckIn.branch_id == branch_id,
-        ClassSampleCheckIn.occurred_at >= start, ClassSampleCheckIn.occurred_at <= now)).all()
-
-
 def active_products(session):
     return session.scalars(select(Product).where(Product.is_active.is_(True))).all()
 

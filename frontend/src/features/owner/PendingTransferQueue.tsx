@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router';
 import { createTransferReviewIdempotencyKey, getPendingMoney, reviewRentalTransferPayment, reviewTransferPayment,
   type PendingMoneyItem } from '../../api/pendingMoneyApi';
 import type { AuthenticatedRequest } from '../../api/membershipCheckoutApi';
@@ -73,11 +72,7 @@ function TransferDecision({ item, reject, apiRequest, onClose, onSettled }: {
   </Dialog>;
 }
 
-export function PendingTransferQueue({ apiRequest, summary = false, refresh = 0 }: {
-  apiRequest: AuthenticatedRequest;
-  summary?: boolean;
-  refresh?: number;
-}) {
+export function PendingTransferQueue({ apiRequest }: { apiRequest: AuthenticatedRequest }) {
   const branch = useAdminBranch();
   const urlBranch = useBranchFilter();
   const branchId = branch ? branch.branchId : urlBranch;
@@ -96,20 +91,17 @@ export function PendingTransferQueue({ apiRequest, summary = false, refresh = 0 
       if (active) setSnapshot({ branchId, request: apiRequest, items: null });
     });
     return () => { active = false; };
-  }, [apiRequest, branchId, refresh, refreshAfterDecision]);
+  }, [apiRequest, branchId, refreshAfterDecision]);
 
   const amount = current?.reduce((total, item) => total + item.amount_minor, 0) ?? 0;
-  const query = new URLSearchParams({ view: PENDING_TRANSFER_VIEW });
-  if (!branch && branchId && branchId !== 'ALL') query.set('branch_id', branchId);
 
-  return <Panel className={summary ? 'clay-card' : undefined}>
+  return <Panel>
     <h2>Transferencias pendientes</h2>
     {current === undefined ? <p role="status">Cargando transferencias pendientes…</p>
       : current === null ? <p>No se pudieron cargar las transferencias pendientes.</p>
       : <p>{current.length} {current.length === 1 ? 'pendiente' : 'pendientes'} · {formatMoney(amount)} MXN</p>}
     <p className="muted">Incluye todos los turnos. No cuenta como dinero confirmado.</p>
-    {summary ? <Link to={`/owner/history?${query}`}>Ver pendientes en Historial</Link>
-      : Boolean(current?.length) && <TableRegion label="Transferencias pendientes">
+    {Boolean(current?.length) && <TableRegion label="Transferencias pendientes">
         <table>
           <thead><tr><th scope="col">Registro en caja</th><th scope="col">Socio</th><th scope="col">Sucursal</th>
             <th scope="col">Folio</th><th scope="col">Importe</th><th scope="col">Estado</th><th scope="col">Acciones</th></tr></thead>

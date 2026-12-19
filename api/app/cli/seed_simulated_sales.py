@@ -1,6 +1,6 @@
 """Expanded seeder: Generates full October + November sales and realistic member check-in visits.
 
-Provides full attendance curves (peak/valley hours, live occupancy) and complete
+Provides full attendance curves (peak hours and weekdays) and complete
 daily cash register shifts, inventory movements, and retail sales from Oct 1 to Nov 5.
 """
 import argparse
