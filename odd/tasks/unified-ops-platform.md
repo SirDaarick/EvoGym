@@ -49,3 +49,5 @@ Assumptions: documents are stored in PostgreSQL because the VPS has no object st
 - Pending by the user: run grant_developer for their own account; sign in once to see each screen with their session.
 - 2026-12-19 signed-in check on the VPS: the deployed image against a disposable copy of that day's backup (removed afterwards). All 26 requests passed as owner: overview, alerts, inventory, members, plans, attendance, finance ledger, Gimi overview, documents (upload, same bytes back, delete, fake file 415), report to developer inbox and reply. A non-owner administrator gets 403 on the overview. Production stayed untouched and has no logged errors.
 - Not checked in production: browser screens with the user's session, card terminal, WhatsApp, mail.
+- 2026-12-19 fix 885069a deployed: the assistant names the busiest hour and weekday.
+- **L4** (user, verbatim) "vale,dejalo en una guia y deten el goal, pero mergea todo a main para que ahi este todo actualizado". Remaining user steps moved to docs/puesta-en-marcha.md; feature closed.

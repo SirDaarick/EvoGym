@@ -1,5 +1,7 @@
 # Despliegue a producción (VPS + Cloudflare Pages)
 
+Pasos pendientes después de la última versión: [puesta-en-marcha.md](puesta-en-marcha.md).
+
 ```text
 Navegador ──► app.tudominio.com (Cloudflare Pages: frontend + función /api/*)
                     │  agrega X-Origin-Auth (secreto) y X-Client-IP
