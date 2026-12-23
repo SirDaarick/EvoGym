@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
@@ -55,6 +55,7 @@ def test_cash_membership_sale_activates_once_on_an_authorized_open_shift(tmp_pat
             )
 
         app = create_app(configured_settings(url))
+        day_before_sale = datetime.now(timezone.utc).astimezone(ZoneInfo("America/Tijuana")).date()
         with TestClient(app) as client:
             response = client.post(
                 f"/api/v1/registers/{register_id}/membership-sales",
@@ -99,9 +100,11 @@ def test_cash_membership_sale_activates_once_on_an_authorized_open_shift(tmp_pat
             assert second.status_code == 201, second.text
             assert second.json()["membership"]["starts_on"] == first["membership"]["ends_on"]
 
-            local_today = datetime.now(timezone.utc).astimezone(ZoneInfo("America/Tijuana")).date()
-            assert first["membership"]["starts_on"] == local_today.isoformat()
-            assert first["membership"]["ends_on"] == _add_duration(local_today, 1, "month").isoformat()
+            # The branch's midnight may pass while the test runs.
+            day_after_sale = datetime.now(timezone.utc).astimezone(ZoneInfo("America/Tijuana")).date()
+            starts_on = date.fromisoformat(first["membership"]["starts_on"])
+            assert day_before_sale <= starts_on <= day_after_sale
+            assert first["membership"]["ends_on"] == _add_duration(starts_on, 1, "month").isoformat()
 
         with factory() as session:
             periods = session.scalars(select(MembershipPeriod).order_by(MembershipPeriod.starts_on)).all()
