@@ -474,6 +474,42 @@ def test_f14_summary_and_paginated_purchases(tmp_path):
         engine.dispose()
 
 
+@pytest.mark.parametrize(("utc_now", "expected"), [
+    (datetime(2026, 12, 31, 18, 0, tzinfo=timezone.utc), "active"),  # noon on the last day
+    (datetime(2027, 1, 1, 5, 30, tzinfo=timezone.utc), "active"),  # 23:30 on the last day in Mexico City
+    (datetime(2027, 1, 1, 6, 30, tzinfo=timezone.utc), "expired"),  # 00:30 on the following day
+])
+def test_summary_locker_expires_after_its_last_branch_local_day(tmp_path, monkeypatch, utc_now, expected):
+    class FrozenDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return utc_now.astimezone(tz)
+
+    engine, factory = _setup_db(tmp_path)
+    try:
+        branch = _seed_branch(factory)
+        staff, token = _seed_receptionist(factory, branch)
+        member = _seed_member(factory)
+        with factory.begin() as session:
+            asset = RentalAsset(branch_id=branch, kind="locker", code="14", locker_number=14,
+                                price_minor=3000, status="available", created_by=staff)
+            session.add(asset)
+            session.flush()
+            session.add(Rental(branch_id=branch, asset_id=asset.id, member_id=member.id, kind="locker",
+                               status="active", starts_on=date(2026, 12, 1), ends_on=date(2026, 12, 31),
+                               actor_id=staff, idempotency_key="expiry", request_fingerprint="b" * 64))
+        monkeypatch.setattr("app.members.service.datetime", FrozenDatetime)
+        with TestClient(_create_test_app(factory)) as client:
+            response = client.get(f"/api/v1/members/{member.id}/summary", headers={"Authorization": f"Bearer {token}"})
+        assert response.status_code == 200, response.text
+        locker = response.json()["rentals"]["active_locker"]
+        assert {key: locker[key] for key in ("code", "expires_at", "status")} == {
+            "code": "14", "expires_at": "2026-12-31", "status": expected,
+        }
+    finally:
+        engine.dispose()
+
+
 def test_f14_financial_history_is_branch_scoped_and_paginated(tmp_path):
     engine, factory = _setup_db(tmp_path)
     try:

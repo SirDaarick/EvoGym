@@ -290,9 +290,9 @@ def member_purchases(factory, principal: Principal, member_id: UUID, *, page, pa
 
 def member_summary(factory, principal: Principal, member_id: UUID, branch_id, x_branch_id) -> dict:
     now = datetime.now(timezone.utc)
-    today = now.date()
     with factory() as session:
         branch = resolve_caller_branch(session, principal, branch_id, x_branch_id)
+        today = rq.branch_today(session, branch, now)
         member = rq.get_member(session, member_id)
         if member is None:
             raise _not_found()
@@ -313,7 +313,7 @@ def member_summary(factory, principal: Principal, member_id: UUID, branch_id, x_
             "financial": {"has_pending_balance": bool(debts) or rental_debt > 0, "pending_balance_minor": sum(x.remaining for x in debts) + rental_debt,
                           "unpaid_order_id": debts[0].order_id if debts else None},
             "rentals": {"active_locker": {"code": locker[1].code, "expires_at": locker[0].ends_on,
-                "status": "expired" if locker[0].ends_on and locker[0].ends_on <= today else "active",
+                "status": "expired" if locker[0].ends_on and locker[0].ends_on < today else "active",
                 "rental_id": str(locker[0].id), "asset_id": str(locker[1].id)} if locker else None,
                 "active_gloves": {"code": gloves[1].code, "returned": False,
                 "rental_id": str(gloves[0].id), "asset_id": str(gloves[1].id)} if gloves else None},
