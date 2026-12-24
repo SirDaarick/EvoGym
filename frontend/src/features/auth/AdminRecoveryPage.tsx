@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { AdminAuthClient, AdminAuthHttpError } from '../../api/adminAuthApi';
 
+const MIN_PASSWORD_LENGTH = 14;
+
 export function AdminRecoveryPage({ client, token, onCancel, embedded = false }: {
   client: AdminAuthClient;
   token?: string;
@@ -47,6 +49,10 @@ export function AdminRecoveryPage({ client, token, onCancel, embedded = false }:
       setError('Las contraseñas no coinciden.');
       return;
     }
+    if (password.length < MIN_PASSWORD_LENGTH) {
+      setError(`La contraseña debe tener al menos ${MIN_PASSWORD_LENGTH} caracteres.`);
+      return;
+    }
     if (!token) return;
     inFlight.current = true;
     setSubmitting(true);
@@ -77,7 +83,7 @@ export function AdminRecoveryPage({ client, token, onCancel, embedded = false }:
     <h1 id="admin-recovery-title">Recuperar acceso</h1>
     {message && <p role="status">{message}</p>}
     {token ? <>
-      <p>Elige una contraseña nueva. Se cerrarán tus otras sesiones.</p>
+      <p>Elige una contraseña nueva de al menos {MIN_PASSWORD_LENGTH} caracteres. Se cerrarán tus otras sesiones.</p>
       <label>Contraseña nueva<input type="password" autoComplete="new-password" value={password} onChange={event => setPassword(event.target.value)} disabled={submitting} /></label>
       <label>Repite la contraseña nueva<input type="password" autoComplete="new-password" value={confirmation} onChange={event => setConfirmation(event.target.value)} disabled={submitting} /></label>
       {!message && <button type="button" onClick={() => void complete()} disabled={submitting || !password || !confirmation}>

@@ -3,14 +3,19 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from uuid import uuid4
 
+import hashlib
+
 import pytest
 from pydantic import ValidationError
 from fastapi.testclient import TestClient
 
 from app.auth.authorization import AuthorizationDenied, Permission
+from app.cli.grant_developer import create_developer, set_developer
+from app.auth.sessions import issue_reception_session
 from app.auth.owner import admin_scope, can_operate_reception, outranks
 from app.db.models import (
-    AdminLoginApproval, AdminTrustedDevice, Expense, Member, OrganizationOwner, RoleBundle, RoleBundleAssignment, RoleBundlePermission, RoleGrant,
+    AdminLoginApproval, AdminTrustedDevice, CashRegister, Expense, Member, OrganizationOwner, Product, ReceptionStation,
+    StaffCredential, StockInitialization, StockMovement, RoleBundle, RoleBundleAssignment, RoleBundlePermission, RoleGrant,
     StaffRosterProfile, StaffUser,
 )
 from app.db.models.staff_attendance import StaffAttendanceRecord
@@ -18,6 +23,7 @@ from app.errors import HttpStatusError, PublicDomainError
 from app.finance import owner_alerts
 from app.finance.service import _authorize
 from app.main import create_app
+from app.inventory.queries import capture_register_inventory_snapshot
 from app.observability.monitor import Monitor
 from app.sales.schemas import CardProductSaleRequest
 from app.staff.attendance import record_staff_attendance_correction
@@ -130,7 +136,7 @@ def test_owner_alerts_and_debt_alerts_need_finance_in_that_branch(gym):
 def test_second_factor_setup_asks_for_the_password(gym):
     headers = gym.login("owner@example.invalid")
     url = "/api/v1/admin/totp/setup"
-    assert gym.client.post(url, headers=headers).status_code == 422
+    assert gym.client.post(url, headers=headers, json={}).status_code == 422
     assert gym.client.post(url, headers=headers, json={"password": "wrong-password"}).status_code == 403
     assert gym.client.post(url, headers=headers, json={"password": PASSWORD}).status_code == 200
 
@@ -319,3 +325,76 @@ def test_a_number_stored_twice_in_different_formats_identifies_nobody(gym):
                            status="active"))
         session.flush()
         assert match_member(session, "+525512345678") is None
+
+
+def test_admin_approval_routes_refuse_a_cross_site_form(gym):
+    for path in (f"/api/v1/auth/devices/approval/{uuid4()}/totp",
+                 f"/api/v1/auth/devices/approval/{uuid4()}/poll"):
+        assert gym.client.post(path, content=b"{}", headers={"Content-Type": "text/plain"}).status_code == 415, path
+
+
+def test_a_station_does_not_count_pin_failures_of_an_employee_without_access(gym):
+    raw = "s" * 43
+    now = datetime.now(timezone.utc)
+    with gym.factory.begin() as session:
+        profile = StaffRosterProfile(branch_id=gym.branch, staff_user_id=gym.desk, full_name="Ana", position="Desk")
+        session.add_all([profile, ReceptionStation(
+            branch_id=gym.branch, created_by=gym.owner, credential_digest=hashlib.sha256(raw.encode()).hexdigest(),
+            created_at=now, expires_at=now + timedelta(days=1))])
+        session.query(RoleGrant).filter_by(staff_id=gym.desk).update({"is_active": False})
+        session.flush()
+        profile_id = profile.id
+    with pytest.raises(AuthorizationDenied):
+        issue_reception_session(gym.factory, raw, profile_id, "9999")
+    with gym.factory() as session:
+        assert session.query(StaffCredential).filter_by(staff_id=gym.desk).one().failed_attempts == 0
+
+
+def test_an_offline_oversell_does_not_stop_the_next_opening(gym):
+    with gym.factory.begin() as session:
+        register = CashRegister(branch_id=gym.branch, name="Caja", code="caja", status="active")
+        product = Product(code="agua", name="Agua", unit="piece", price_minor=1500, is_active=True, created_by=gym.owner)
+        session.add_all([register, product])
+        session.flush()
+        session.add(StockInitialization(branch_id=gym.branch, product_id=product.id, quantity=1, initialized_by=gym.owner))
+        session.add(StockMovement(branch_id=gym.branch, product_id=product.id, kind="waste", quantity=3, reason="Test",
+                                  recorded_by=gym.desk, idempotency_key="oversell"))
+        session.flush()
+        snapshot = capture_register_inventory_snapshot(session, register_id=register.id, actor_id=gym.desk)
+        assert [item.expected_quantity for item in snapshot.items] == [0]
+
+
+def test_consulting_members_does_not_allow_deposits_entries_or_cash_figures(gym):
+    with gym.factory.begin() as session:
+        register = CashRegister(branch_id=gym.branch, name="Caja", code="caja", status="active")
+        session.add(register)
+        session.flush()
+        register_id = register.id
+        session.query(RoleGrant).filter_by(staff_id=gym.desk).update({"is_active": False})
+        _assign(session, gym.desk, [Permission.MEMBER_OPERATIONAL_READ], gym.branch)
+    keyed = {**gym.desk_headers, "Idempotency-Key": "consult-1"}
+    deposit = gym.client.post(f"/api/v1/registers/{register_id}/member-credit-deposits", headers=keyed,
+                              json={"member_id": str(uuid4()), "amount_minor": 100})
+    entry = gym.client.post(f"/api/v1/member-check-ins/branches/{gym.branch}/periods/{uuid4()}", headers=keyed)
+    history = f"/api/v1/shifts?register_id={register_id}"
+    assert (deposit.status_code, entry.status_code) == (403, 403), (deposit.text, entry.text)
+    assert gym.client.get(history, headers=gym.desk_headers).status_code == 403
+    with gym.factory.begin() as session:
+        _assign(session, gym.desk, [Permission.FINANCE_READ], gym.branch)
+    assert gym.client.get(history, headers=gym.desk_headers).status_code == 200
+
+
+def test_removing_the_developer_profile_closes_a_login_without_other_use(gym):
+    create_developer(gym.factory, "dev@example.invalid", "Synthetic-Pass-2026")
+    assert set_developer(gym.factory, "dev@example.invalid", False) is True
+    with gym.factory.begin() as session:
+        staff = session.query(StaffUser).filter_by(login_identifier="dev@example.invalid").one()
+        assert not session.query(RoleGrant).filter_by(staff_id=staff.id, is_active=True).count()
+        _assign(session, gym.admin, [Permission.FINANCE_READ])
+    assert set_developer(gym.factory, "manager@example.invalid", False) is False
+    assert set_developer(gym.factory, "owner@example.invalid", False) is False
+
+
+def test_recovery_refuses_a_short_password(gym):
+    body = {"token": "a" * 43, "new_password": "short"}
+    assert gym.client.post("/api/v1/auth/recovery/complete", json=body).status_code == 422

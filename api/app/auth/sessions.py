@@ -257,7 +257,11 @@ def issue_reception_session(session_factory: sessionmaker[Session], station_cred
             StaffRosterProfile.is_active.is_(True), StaffRosterProfile.staff_user_id.is_not(None),
         ))
         staff = session.get(StaffUser, profile.staff_user_id) if profile is not None else None
-        if staff is None or not staff.is_active:
+        # A station may only count PIN failures against employees it could let in.
+        if staff is None or not _permits(
+                staff, session.get(Branch, station.branch_id),
+                session.scalars(select(RoleGrant).where(RoleGrant.staff_id == staff.id)).all(),
+                Permission.MEMBER_OPERATIONAL_READ, station.branch_id):
             raise AuthorizationDenied("Authorization denied")
         login_identifier = staff.login_identifier
         branch_id = station.branch_id

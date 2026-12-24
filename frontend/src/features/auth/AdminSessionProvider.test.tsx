@@ -3,6 +3,7 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AdminAuthClient } from '../../api/adminAuthApi';
 import { AdminSessionProvider, useAdminSession } from './AdminSessionProvider';
+import { adminEntry } from './adminEntry';
 
 const expiry = new Date(Date.now() + 15 * 60_000).toISOString();
 function session(token = 'access-one', status = 201) { return new Response(JSON.stringify({ access_token: token, token_type: 'bearer', expires_at: expiry }), { status }); }
@@ -103,6 +104,22 @@ describe('AdminSessionProvider', () => {
     expect(screen.getByTestId('auth-state')).toHaveTextContent('unauthenticated');
   });
 
+  it('asks for the password again after a failed renewal', async () => {
+    vi.useFakeTimers({ now: new Date() });
+    adminEntry.mark();
+    const expiresAt = new Date(Date.now() + 60_000).toISOString();
+    const fetchImpl = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ access_token: 'access-one', token_type: 'bearer', expires_at: expiresAt }), { status: 200 }))
+      .mockResolvedValue(new Response('', { status: 503 }));
+    const client = new AdminAuthClient({ apiOrigin: 'https://gym.example', fetchImpl });
+    render(<AdminSessionProvider client={client}><Consumer /></AdminSessionProvider>);
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(screen.getByTestId('auth-state')).toHaveTextContent('authenticated');
+    expect(adminEntry.isMarked()).toBe(true);
+    await act(async () => { await vi.advanceTimersByTimeAsync(31_000); });
+    expect(screen.getByTestId('auth-state')).toHaveTextContent('error');
+    expect(adminEntry.isMarked()).toBe(false);
+  });
   it('renews before server expiry and clears the session when renewal is rejected', async () => {
     vi.useFakeTimers({ now: new Date() });
     const expiresAt = new Date(Date.now() + 60_000).toISOString();

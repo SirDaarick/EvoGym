@@ -3,6 +3,7 @@
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.concurrency import run_in_threadpool
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -61,13 +62,14 @@ async def totp_setup(
 ):
     settings, factory = configured
     body = await _bounded_body(request, TotpSetupBody)
-    admin_id, _ = _admin_principal(request, credentials)
+    admin_id, _ = await run_in_threadpool(_admin_principal, request, credentials)
     signing_secret = _require_signing_secret(request)
     semaphore = request.app.state.password_hash_capacity
     _acquire(semaphore)
     try:
         response.headers["Cache-Control"] = "no-store"
-        return service.start_totp_setup(
+        return await run_in_threadpool(
+            service.start_totp_setup,
             factory,
             admin_id,
             body.password,
@@ -88,10 +90,11 @@ async def totp_confirm(
 ):
     settings, factory = configured
     body = await _bounded_body(request, TotpConfirmBody)
-    admin_id, _ = _admin_principal(request, credentials)
+    admin_id, _ = await run_in_threadpool(_admin_principal, request, credentials)
     signing_secret = _require_signing_secret(request)
     response.headers["Cache-Control"] = "no-store"
-    return service.confirm_totp_setup(
+    return await run_in_threadpool(
+        service.confirm_totp_setup,
         factory,
         admin_id,
         body.code,
@@ -111,13 +114,14 @@ async def totp_disable(
 ):
     settings, factory = configured
     body = await _bounded_body(request, TotpDisableBody)
-    admin_id, _ = _admin_principal(request, credentials)
+    admin_id, _ = await run_in_threadpool(_admin_principal, request, credentials)
     signing_secret = _require_signing_secret(request)
     semaphore = request.app.state.password_hash_capacity
     _acquire(semaphore)
     try:
         response.headers["Cache-Control"] = "no-store"
-        return service.disable_totp(
+        return await run_in_threadpool(
+            service.disable_totp,
             factory,
             admin_id,
             body.password,

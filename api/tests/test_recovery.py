@@ -151,7 +151,7 @@ def test_expired_and_unverified_email_recovery_tokens_fail_closed(tmp_path):
                 token_row.created_at = datetime(1999, 1, 1, tzinfo=timezone.utc)
                 token_row.expires_at = datetime(2000, 1, 1, tzinfo=timezone.utc)
                 session.scalar(select(AdminPasswordCredential).where(AdminPasswordCredential.staff_id == staff_id)).recovery_email_verified_at = None
-            response = client.post("/api/v1/auth/recovery/complete", json={"token": token, "new_password": "replacement"})
+            response = client.post("/api/v1/auth/recovery/complete", json={"token": token, "new_password": "replacement-value"})
             assert response.status_code == 400
             assert "replacement" not in response.text
     finally:

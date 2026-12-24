@@ -2,6 +2,7 @@ from datetime import timezone
 import hashlib
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic import ValidationError
 from uuid import UUID
@@ -48,7 +49,7 @@ class RecoveryStartBody(BaseModel):
 class RecoveryCompleteBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     token: str = Field(min_length=43, max_length=43)
-    new_password: str = Field(min_length=1, max_length=4096)
+    new_password: str = Field(min_length=14, max_length=4096)
 
 
 def _configured(request: Request):
@@ -67,6 +68,9 @@ def _rate_limit(request: Request):
 
 
 async def _bounded_body(request: Request, model: type[BaseModel]) -> BaseModel:
+    # Another site can post a form here but not JSON, so it cannot sign this browser in to its own account.
+    if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
+        raise HTTPException(415, "Unsupported media type.")
     raw = await request.body()
     if len(raw) > request.app.state.settings.auth_request_max_bytes:
         raise HTTPException(413, "The request is too large.")
@@ -144,7 +148,7 @@ def recovery_complete(body: RecoveryCompleteBody, request: Request, configured=D
 async def device_approval(request: Request, configured=Depends(_rate_limit)):
     body = await _bounded_body(request, DeviceApprovalBody)
     _settings, factory = configured
-    service.approve_device(factory, body.token)
+    await run_in_threadpool(service.approve_device, factory, body.token)
     return None
 
 
@@ -153,7 +157,7 @@ async def device_approval_poll(approval_id: UUID, request: Request, response: Re
                               configured=Depends(_rate_limit)):
     body = await _bounded_body(request, ApprovalPollBody)
     settings, factory = configured
-    result = service.poll_approval(factory, settings, request.app.state.recovery_delivery, approval_id, body.poll_token)
+    result = await run_in_threadpool(service.poll_approval, factory, settings, request.app.state.recovery_delivery, approval_id, body.poll_token)
     if isinstance(result, AdminLoginPending):
         response.status_code = 202
         response.headers["Cache-Control"] = "no-store"
@@ -166,7 +170,8 @@ async def device_approval_totp(approval_id: UUID, request: Request, response: Re
                                configured=Depends(_rate_limit)):
     body = await _bounded_body(request, ApprovalTotpBody)
     settings, factory = configured
-    result = service.verify_totp_approval(
+    result = await run_in_threadpool(
+        service.verify_totp_approval,
         factory, settings, request.app.state.recovery_delivery, approval_id, body.poll_token, body.code
     )
     return _session_response(response, settings, result)
@@ -177,7 +182,7 @@ async def refresh(request: Request, response: Response, configured=Depends(_rate
     body = await _bounded_body(request, RefreshBody)
     settings, factory = configured
     cookie_name = f"admin_refresh_{body.category}"
-    result = service.refresh(factory, settings, request.cookies.get(cookie_name))
+    result = await run_in_threadpool(service.refresh, factory, settings, request.cookies.get(cookie_name))
     if result is None:
         response.delete_cookie(cookie_name, path="/api/v1/auth")
         raise HTTPException(401, "Authentication failed.")
@@ -191,7 +196,7 @@ async def logout(request: Request, response: Response, configured=Depends(_rate_
     body = await _bounded_body(request, RefreshBody)
     settings, factory = configured
     cookie_name = f"admin_refresh_{body.category}"
-    service.logout(factory, settings, request.cookies.get(cookie_name), body.category)
+    await run_in_threadpool(service.logout, factory, settings, request.cookies.get(cookie_name), body.category)
     response.delete_cookie(cookie_name, path="/api/v1/auth", httponly=True,
                            secure=settings.environment != "test", samesite="strict")
     response.headers["Cache-Control"] = "no-store"

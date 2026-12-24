@@ -13,14 +13,16 @@ import getpass
 
 from sqlalchemy import create_engine, select
 
-from app.auth.owner import validate_owner_password
+from app.auth.owner import has_business_access, owner_configured, validate_owner_password
 from app.auth.passwords import hash_admin_password
+from app.auth.queries import deactivate_admin_access, lock_admin_grant
 from app.db.models import AdminPasswordCredential, RoleGrant, StaffUser
 from app.db.session import create_session_factory
 from app.settings import get_settings
 
 
-def set_developer(factory, login: str, enabled: bool) -> None:
+def set_developer(factory, login: str, enabled: bool) -> bool:
+    """Returns True when the account had no other use, so its Admin login was closed too."""
     with factory.begin() as session:
         credential = session.scalar(
             select(AdminPasswordCredential).join(StaffUser, StaffUser.id == AdminPasswordCredential.staff_id)
@@ -28,6 +30,13 @@ def set_developer(factory, login: str, enabled: bool) -> None:
         if credential is None:
             raise ValueError("No administrator account uses that login. Add --create to make one.")
         credential.is_developer = enabled
+        if enabled or not owner_configured(session) or has_business_access(session, credential.staff_id):
+            return False
+        grant = lock_admin_grant(session, credential.staff_id)
+        if grant is not None:
+            grant.is_active = False
+        deactivate_admin_access(session, credential.staff_id, datetime.now(timezone.utc))
+        return True
 
 
 def create_developer(factory, login: str, password: str) -> None:
@@ -58,6 +67,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     engine = create_engine(get_settings().require_database_url(), hide_parameters=True)
     factory = create_session_factory(engine)
+    closed = False
     try:
         if args.create:
             password = getpass.getpass("Password: ")
@@ -65,12 +75,15 @@ def main(argv: list[str] | None = None) -> int:
                 raise SystemExit("Password confirmation did not match.")
             create_developer(factory, args.login, password)
         else:
-            set_developer(factory, args.login, not args.revoke)
+            closed = set_developer(factory, args.login, not args.revoke)
     except ValueError as exc:
         raise SystemExit(str(exc)) from None
     finally:
         engine.dispose()
-    print("Developer profile removed." if args.revoke else "Developer profile ready.")
+    if args.revoke:
+        print("Developer profile removed. " + ("Its Admin login is closed." if closed else "Its Admin login stays active."))
+    else:
+        print("Developer profile ready.")
     return 0
 
 

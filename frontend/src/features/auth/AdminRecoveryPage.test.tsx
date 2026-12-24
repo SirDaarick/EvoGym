@@ -26,7 +26,11 @@ describe('AdminRecoveryPage', () => {
     fireEvent.change(screen.getByLabelText('Repite la contraseña nueva'), { target: { value: 'different password' } });
     fireEvent.click(screen.getByRole('button', { name: 'Guardar contraseña' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Las contraseñas no coinciden');
+    for (const label of ['Contraseña nueva', 'Repite la contraseña nueva']) fireEvent.change(screen.getByLabelText(label), { target: { value: 'short' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar contraseña' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('al menos 14 caracteres');
     expect(completeRecovery).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText('Contraseña nueva'), { target: { value: 'new synthetic password' } });
     fireEvent.change(screen.getByLabelText('Repite la contraseña nueva'), { target: { value: 'new synthetic password' } });
     fireEvent.click(screen.getByRole('button', { name: 'Guardar contraseña' }));
     expect(await screen.findByRole('status')).toHaveTextContent('All Admin sessions have been revoked');

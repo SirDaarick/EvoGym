@@ -56,6 +56,7 @@ export function AdminSessionProvider({ client, children }: AdminSessionProviderP
       setStatus(session ? 'authenticated' : 'unauthenticated');
     }).catch((reason: unknown) => {
       if (!active || generation.current !== current) return;
+      adminEntry.clear(); // the login form is shown, so coming back needs the password
       client.clear();
       setApproval(null);
       setExpiresAt(null);
@@ -83,6 +84,7 @@ export function AdminSessionProvider({ client, children }: AdminSessionProviderP
         setExpiresAt(session.expiresAt);
       }).catch((reason: unknown) => {
         if (generation.current !== current) return;
+        adminEntry.clear();
         client.clear();
         setApproval(null);
         setExpiresAt(null);

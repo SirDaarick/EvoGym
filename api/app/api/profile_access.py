@@ -4,6 +4,7 @@ from datetime import timezone
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.concurrency import run_in_threadpool
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -155,7 +156,7 @@ async def pair_profile_access(request: Request, response: Response, configured=D
     # A code names no account, so every guess tries all the open ones: cap the guesses of all addresses together.
     if not request.app.state.auth_rate_limiter.allow("profile-pairing", 60, 900):
         raise HTTPException(429, "Authentication is temporarily unavailable.")
-    binding = service.pair(factory, request.app.state.password_hash_capacity, body.pairing_code, UUID(request_id()),
+    binding = await run_in_threadpool(service.pair, factory, request.app.state.password_hash_capacity, body.pairing_code, UUID(request_id()),
                            current_credential=request.cookies.get(_COOKIE_NAME, ""))
     _set_profile_cookie(response, settings, binding.credential)
     response.headers["Cache-Control"] = "no-store"
@@ -179,7 +180,8 @@ async def enter_paired_profile(request: Request, response: Response, configured=
     body = await _bounded_body(request, ProfileEntryBody)
     settings, factory = configured
     credential = request.cookies.get(_COOKIE_NAME, "")
-    result = service.enter_profile(
+    result = await run_in_threadpool(
+        service.enter_profile,
         factory, request.app.state.password_hash_capacity, body.profile_id, body.branch_id, body.pin,
         UUID(request_id()), paired_credential=credential,
     )
@@ -194,7 +196,8 @@ async def change_paired_profile_pin(request: Request, response: Response, config
     _require_cookie_post(request)
     body = await _bounded_body(request, ProfilePinChangeBody)
     _settings, factory = configured
-    service.change_pin(
+    await run_in_threadpool(
+        service.change_pin,
         factory, request.app.state.password_hash_capacity, body.profile_id, body.branch_id,
         body.current_pin, body.new_pin, paired_credential=request.cookies.get(_COOKIE_NAME, ""),
     )
@@ -206,7 +209,7 @@ async def logout_profile(request: Request, response: Response, configured=Depend
     _require_cookie_post(request)
     await _bounded_body(request, EmptyJsonBody)
     settings, factory = configured
-    service.logout_paired(factory, request.cookies.get(_COOKIE_NAME, ""))
+    await run_in_threadpool(service.logout_paired, factory, request.cookies.get(_COOKIE_NAME, ""))
     _clear_profile_cookie(response, settings)
     response.headers["Cache-Control"] = "no-store"
     response.status_code = 204
@@ -222,7 +225,7 @@ async def logout_employee_session(
 ):
     await _bounded_body(request, EmptyJsonBody)
     settings, factory = configured
-    service.logout_employee_session(factory, settings, _bearer_token(credentials))
+    await run_in_threadpool(service.logout_employee_session, factory, settings, _bearer_token(credentials))
     response.headers["Cache-Control"] = "no-store"
     response.status_code = 204
     return response
@@ -235,7 +238,7 @@ async def authorize_reception_station(request: Request, response: Response, prin
     _require_cookie_post(request)
     body = await _bounded_body(request, StationBody)
     settings, factory = configured
-    issued = issue_reception_station(factory, principal, ReceptionStationCreateRequest(branch_id=body.branch_id),
+    issued = await run_in_threadpool(issue_reception_station, factory, principal, ReceptionStationCreateRequest(branch_id=body.branch_id),
                                      end_admin_session=True,
                                      replaced_credential=request.cookies.get(_COOKIE_NAME, ""))
     _set_profile_cookie(response, settings, issued.station_credential)
@@ -262,9 +265,10 @@ async def enter_admin_selected_profile(
 ):
     _require_cookie_post(request)
     body = await _bounded_body(request, ProfileEntryBody)
-    admin_id, session_id = _admin_principal(request, credentials)
+    admin_id, session_id = await run_in_threadpool(_admin_principal, request, credentials)
     _settings, factory = configured
-    result = service.enter_profile(
+    result = await run_in_threadpool(
+        service.enter_profile,
         factory, request.app.state.password_hash_capacity, body.profile_id, body.branch_id, body.pin,
         UUID(request_id()), admin_id=admin_id, admin_session_id=session_id,
     )
@@ -281,9 +285,10 @@ async def change_admin_selected_profile_pin(
 ):
     _require_cookie_post(request)
     body = await _bounded_body(request, ProfilePinChangeBody)
-    admin_id, session_id = _admin_principal(request, credentials)
+    admin_id, session_id = await run_in_threadpool(_admin_principal, request, credentials)
     _settings, factory = configured
-    service.change_pin(
+    await run_in_threadpool(
+        service.change_pin,
         factory, request.app.state.password_hash_capacity, body.profile_id, body.branch_id,
         body.current_pin, body.new_pin, admin_id=admin_id, admin_session_id=session_id,
     )

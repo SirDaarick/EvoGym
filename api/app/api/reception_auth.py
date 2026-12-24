@@ -5,6 +5,7 @@ import re
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.api.admin_auth import _bounded_body, _staff_rate_limit
@@ -33,7 +34,7 @@ def _station_credential(request: Request) -> str:
 async def profiles(request: Request, response: Response, configured=Depends(_staff_rate_limit)):
     credential = _station_credential(request)
     _settings, factory = configured
-    rows = service.profiles(factory, credential)
+    rows = await run_in_threadpool(service.profiles, factory, credential)
     response.headers["Cache-Control"] = "no-store"
     return {"profiles": [{"id": row.id, "full_name": row.full_name, "position": row.position} for row in rows]}
 
@@ -43,7 +44,7 @@ async def login(request: Request, response: Response, configured=Depends(_staff_
     body = await _bounded_body(request, ReceptionLoginBody)
     credential = _station_credential(request)
     _settings, factory = configured
-    result = service.login(factory, request.app.state.password_hash_capacity, credential, body.profile_id, body.pin)
+    result = await run_in_threadpool(service.login, factory, request.app.state.password_hash_capacity, credential, body.profile_id, body.pin)
     response.headers["Cache-Control"] = "no-store"
     return {"access_token": result.token, "token_type": "bearer",
             "expires_at": result.expires_at.astimezone(timezone.utc).isoformat()}
