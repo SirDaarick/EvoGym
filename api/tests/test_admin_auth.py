@@ -10,7 +10,7 @@ from sqlalchemy.orm import sessionmaker
 from app.auth.admin import _jwt, approval_code, approve_admin_login
 from app.auth.passwords import hash_admin_password
 from app.db.base import Base
-from app.db.models import AdminAuthEvent, AdminLoginApproval, AdminPasswordCredential, RoleGrant, StaffSession, StaffUser
+from app.db.models import AdminAuthEvent, AdminLoginApproval, AdminPasswordCredential, AdminTrustedDevice, RoleGrant, StaffSession, StaffUser
 from app.main import create_app
 from app.settings import Settings
 
@@ -442,5 +442,30 @@ def test_logout_wrong_category_and_expired_signed_cookie_do_not_revoke_another_s
             assert expired_logout.status_code == 204
             client.cookies.set("admin_refresh_computer", original_refresh, path="/api/v1/auth")
             assert client.post("/api/v1/auth/refresh", json={"category": "computer"}).status_code == 200
+    finally:
+        engine.dispose()
+
+
+def test_wrong_passwords_from_elsewhere_do_not_lock_out_a_trusted_device(tmp_path):
+    url, engine, factory = database(tmp_path)
+    seed_admin(factory)
+    delivery = FakeRecoveryDelivery()
+    app = create_app(configured_settings(url, admin_lockout_attempts=2, admin_lockout_seconds=300), recovery_delivery=delivery)
+    good = {"login_identifier": "owner@example.invalid", "password": "synthetic-admin-password"}
+    bad = {**good, "password": "incorrect"}
+    try:
+        with TestClient(app) as trusted, TestClient(app) as stranger:
+            assert complete_device_login(trusted, delivery, good["login_identifier"], good["password"]).status_code == 200
+            for _ in range(3):
+                assert stranger.post("/api/v1/auth/sessions", json=bad).status_code == 401
+            assert stranger.post("/api/v1/auth/sessions", json=good).status_code == 401
+            assert trusted.post("/api/v1/auth/sessions", json=good).status_code == 201
+
+            # The device has its own limit: after it, the account lock applies to it as well.
+            for _ in range(2):
+                assert trusted.post("/api/v1/auth/sessions", json=bad).status_code == 401
+            assert trusted.post("/api/v1/auth/sessions", json=good).status_code == 401
+        with factory() as session:
+            assert session.scalar(select(AdminTrustedDevice)).revoked_at is None
     finally:
         engine.dispose()

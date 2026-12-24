@@ -180,23 +180,30 @@ def authenticate_admin(session_factory: sessionmaker[Session], login_identifier:
         if credential is not None and credential.locked_until is not None and now >= _utc(credential.locked_until):
             credential.failed_attempts = 0
             credential.locked_until = None
-        if credential is not None and not locked and (not permitted or not hash_valid):
+        device = session.scalar(select(AdminTrustedDevice).where(
+            AdminTrustedDevice.staff_id == staff.id,
+            AdminTrustedDevice.category == category,
+            AdminTrustedDevice.cookie_digest == cookie_digest,
+            AdminTrustedDevice.revoked_at.is_(None),
+        ).with_for_update()) if credential is not None and cookie_digest else None
+        trusted = (device is not None and now - _utc(device.last_used_at) < timedelta(seconds=ADMIN_IDLE_SECONDS)
+                   and now - _utc(device.created_at) < timedelta(seconds=ADMIN_ABSOLUTE_SECONDS)
+                   and device.failed_attempts < lockout_attempts)
+        # A trusted device keeps its own count, so wrong passwords sent from elsewhere cannot lock its Admin out.
+        # At the limit it only loses that exemption: revoking it would also close the reception station it opened.
+        if trusted and (not permitted or not hash_valid):
+            device.failed_attempts += 1
+        elif credential is not None and not locked and (not permitted or not hash_valid):
             credential.failed_attempts = min(credential.failed_attempts + 1, lockout_attempts)
             if credential.failed_attempts >= lockout_attempts:
                 credential.failed_attempts = lockout_attempts
                 credential.locked_until = now + timedelta(seconds=lockout_seconds)
-        elif credential is not None and locked:
+        elif credential is not None and locked and not trusted:
             pass
         elif credential is not None and permitted and hash_valid:
             active_rows = _lock_active_admin_sessions(session, staff.id, category, now)
-            device = session.scalar(select(AdminTrustedDevice).where(
-                AdminTrustedDevice.staff_id == staff.id,
-                AdminTrustedDevice.category == category,
-                AdminTrustedDevice.cookie_digest == (cookie_digest or ""),
-                AdminTrustedDevice.revoked_at.is_(None),
-            ).with_for_update()) if cookie_digest else None
-            if device is not None and now - _utc(device.last_used_at) < timedelta(seconds=ADMIN_IDLE_SECONDS) and now - _utc(device.created_at) < timedelta(seconds=ADMIN_ABSOLUTE_SECONDS):
-                credential.failed_attempts = 0
+            if trusted:
+                device.failed_attempts = 0
                 device.last_used_at = now
                 notice = getattr(delivery, "enqueue_admin_security_notice", None)
                 if active_rows and not callable(notice):

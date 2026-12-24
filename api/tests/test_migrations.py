@@ -17,7 +17,7 @@ import pytest
 
 
 API_DIR = Path(__file__).resolve().parents[1]
-LATEST_REVISION = "0075_monitoring"
+LATEST_REVISION = "0076_trusted_device_attempts"
 
 
 def test_migration_graph_has_one_head_with_distinct_admin_and_staff_revision_ids():
@@ -159,7 +159,7 @@ def test_profile_access_migration_preserves_legacy_device_and_guards_downgrade(t
     command.upgrade(config, "0036_staff_lockout_alert_ack")
     command.upgrade(config, "0037_paired_profile_access")
 
-    from app.db.models import AdminTrustedDevice, ReceptionStation, StaffPairedDevice, StaffUser
+    from app.db.models import ReceptionStation, StaffPairedDevice, StaffUser
     from sqlalchemy.orm import sessionmaker
 
     engine = create_engine(database_url)
@@ -180,14 +180,12 @@ def test_profile_access_migration_preserves_legacy_device_and_guards_downgrade(t
             session.add(paired)
             session.flush()
             now = datetime.now(timezone.utc)
-            device = AdminTrustedDevice(
-                staff_id=staff.id, category="computer", cookie_digest="c" * 64,
-                created_at=now, last_used_at=now,
-            )
-            session.add(device)
-            session.flush()
+            device_id = uuid4()
+            session.execute(text("insert into admin_trusted_devices (id, staff_id, category, cookie_digest, created_at, last_used_at) "
+                                 "values (:id, :staff, 'computer', :digest, :now, :now)"),
+                            {"id": device_id.hex, "staff": staff.id.hex, "digest": "c" * 64, "now": now})
             station = ReceptionStation(
-                branch_id=branch_id, created_by=staff.id, source_admin_device_id=device.id,
+                branch_id=branch_id, created_by=staff.id, source_admin_device_id=device_id,
                 credential_digest="d" * 64, created_at=now, expires_at=now + timedelta(days=90),
             )
             session.add(station)
