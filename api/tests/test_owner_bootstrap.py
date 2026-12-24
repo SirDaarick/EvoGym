@@ -145,3 +145,50 @@ def test_smtp_delivery_sends_approval_link_over_starttls(monkeypatch):
     with pytest.raises(RuntimeError, match="EVOGYM_SMTP_HOST"):
         create_app(Settings(database_url=SecretStr("sqlite+pysqlite:///:memory:"), environment="test",
                             admin_approval_delivery="smtp"))
+
+
+def test_transfer_replaces_the_owner_and_leaves_the_previous_one_as_developer(tmp_path, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from app.auth.owner import has_business_access, is_owner
+    from app.cli import bootstrap_owner as cli
+    from app.db.models import AdminTrustedDevice, StaffSession
+    engine, factory = _store(tmp_path)
+    try:
+        with pytest.raises(RuntimeError, match="no owner to replace"):
+            bootstrap_owner(factory, "new@example.test", "new@example.test", "Another-long!Password42", transfer=True)
+        first = bootstrap_owner(factory, "owner@example.test", "recovery@example.test", "A-long-Owner!Password42")
+        now = datetime.now(timezone.utc)
+        with factory.begin() as session:
+            device = AdminTrustedDevice(staff_id=first, category="computer", cookie_digest="c" * 64, created_at=now, last_used_at=now)
+            session.add(device)
+            session.flush()
+            session.add(StaffSession(staff_id=first, scope_kind="organization", auth_method="admin_password",
+                                     token_digest="t" * 64, issued_at=now, expires_at=now + timedelta(hours=1),
+                                     admin_category="computer", admin_trusted_device_id=device.id))
+        # The same login is refused and nothing changes.
+        with pytest.raises(ValueError, match="new individual identity"):
+            bootstrap_owner(factory, "owner@example.test", "new@example.test", "Another-long!Password42", transfer=True)
+        with factory() as session:
+            assert is_owner(session, first)
+            assert session.scalar(select(StaffSession)).revoked_at is None
+
+        monkeypatch.setattr(cli, "_production_database_url", lambda: f"sqlite+pysqlite:///{tmp_path / 'owner-bootstrap.db'}")
+        monkeypatch.setattr(cli.getpass, "getpass", lambda _prompt="": "Another-long!Password42")
+        emails = ["new@example.test", "new@example.test", "new@example.test"]
+        for phrase in ("CREAR DUENO", "PASAR PROPIEDAD"):
+            answers = iter([*emails, phrase])
+            monkeypatch.setattr("builtins.input", lambda _prompt="": next(answers))
+            if phrase == "CREAR DUENO":
+                with pytest.raises(SystemExit, match="cancelled"):
+                    cli.main(["--production", "--transfer"])
+            else:
+                assert cli.main(["--production", "--transfer"]) == 0
+        with factory() as session:
+            second = session.get(OrganizationOwner, 1).staff_id
+            credentials = {row.staff_id: (row.is_owner, row.is_developer) for row in session.scalars(select(AdminPasswordCredential))}
+            assert second != first and credentials == {first: (False, True), second: (True, False)}
+            assert has_business_access(session, second) and not has_business_access(session, first)
+            assert session.scalar(select(StaffSession)).revoked_at is not None
+            assert session.scalar(select(AdminTrustedDevice)).revoked_at is not None
+    finally:
+        engine.dispose()

@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.auth.authorization import AuthorizationDenied, Permission
 from app.observability.security import SecurityEventType, make_security_event, queue_security_event
 from app.auth.passwords import hash_admin_password
+from app.auth.queries import deactivate_admin_access
 from app.db.models import (
     AdminPasswordCredential, OrganizationOwner, RoleBundle, RoleBundleAssignment,
     RoleBundlePermission, RoleGrant, StaffUser,
@@ -166,8 +167,11 @@ def validate_owner_password(password: str) -> None:
 
 
 def bootstrap_owner(session_factory, login_identifier: str, recovery_email: str, password: str,
-                    *, recovery_email_verified: bool = False) -> UUID:
+                    *, recovery_email_verified: bool = False, transfer: bool = False) -> UUID:
     """Atomically claim the migrated empty owner slot by creating one new Admin identity.
+
+    With `transfer` the slot must be taken instead: its account becomes a developer without business access and is
+    signed out everywhere, which also ends the reception computers it authorized.
 
     `recovery_email_verified` is set only by the production operator CLI, which attests the address.
     """
@@ -184,10 +188,18 @@ def bootstrap_owner(session_factory, login_identifier: str, recovery_email: str,
                                    .execution_options(populate_existing=True).with_for_update())
         if ownership is None:
             raise RuntimeError("Install the owner role-bundle migration before bootstrapping an owner.")
-        if ownership.staff_id is not None:
+        if transfer and ownership.staff_id is None:
+            raise RuntimeError("There is no owner to replace. Create the first owner instead.")
+        if not transfer and ownership.staff_id is not None:
             raise RuntimeError("The organization owner has already been bootstrapped.")
         if session.scalar(select(StaffUser.id).where(StaffUser.login_identifier == login)) is not None:
             raise ValueError("The owner login must be a new individual identity.")
+        if transfer:
+            previous = session.scalar(select(AdminPasswordCredential).where(
+                AdminPasswordCredential.staff_id == ownership.staff_id).with_for_update())
+            previous.is_owner, previous.is_developer = False, True
+            deactivate_admin_access(session, ownership.staff_id, datetime.now(timezone.utc))
+            session.flush()  # only one credential may be marked as owner
         owner = StaffUser(login_identifier=login)
         session.add(owner)
         session.flush()

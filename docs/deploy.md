@@ -58,6 +58,19 @@ docker compose -f docker-compose.prod.yml --env-file .env.production run --rm ap
 
 Pide correo de acceso, correo de recuperación (dos veces), la frase `CREAR DUENO` y la contraseña (mínimo 14 caracteres).
 
+### Pasar la propiedad a otra persona
+
+Si la cuenta de dueño es de quien instaló el sistema, este comando crea la del dueño real y deja la anterior solo con el apartado **Desarrollador**, sin acceso a socios, caja ni finanzas:
+
+```bash
+/usr/local/bin/evogym-backup
+docker compose -f docker-compose.prod.yml --env-file .env.production run --rm api python -m app.cli.bootstrap_owner --production --transfer
+```
+
+Pide lo mismo que al crear el dueño, pero con la frase `PASAR PROPIEDAD`. El correo debe ser nuevo en el sistema y la contraseña la escribe el dueño. Hazlo fuera del horario de atención: cierra las sesiones de la cuenta anterior y las computadoras de recepción que esa cuenta autorizó, así que el dueño nuevo tiene que autorizarlas otra vez.
+
+En una base de datos nueva y vacía no hace falta: crea al dueño real con el paso anterior y tu cuenta con `grant_developer --login <correo> --create`.
+
 ### Primer inicio de sesión del dueño en cada equipo
 
 Cada equipo nuevo del dueño queda pendiente de aprobación hasta abrir un enlace (válido 30 minutos). Con `EVOGYM_ADMIN_APPROVAL_DELIVERY=smtp` (recomendado) el enlace llega por correo al correo de recuperación, usando las variables `EVOGYM_SMTP_*` (cualquier proveedor SMTP con STARTTLS). Sin proveedor de correo, `operator_log` escribe el enlace en el log de la API:

@@ -4,6 +4,9 @@ Test databases: `EVOGYM_ENV=test` plus `EVOGYM_BOOTSTRAP_DATABASE_URL` naming a 
 Production: `python -m app.cli.bootstrap_owner --production` inside the API container, with
 `EVOGYM_ENV=production` and the configured `EVOGYM_DATABASE_URL`. The operator attests the recovery
 email by typing it twice, so device approvals can be delivered to it.
+
+Add `--transfer` to replace the current owner: the new owner gets a new account and the previous one keeps only
+the developer profile.
 """
 
 import getpass
@@ -47,9 +50,10 @@ def _production_database_url() -> str:
 
 def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
-    if any(arg != "--production" for arg in args):
-        raise SystemExit(f"Unknown arguments: {' '.join(args)}. Only --production is accepted.")
-    production = "--production" in args
+    if any(arg not in {"--production", "--transfer"} for arg in args):
+        raise SystemExit(f"Unknown arguments: {' '.join(args)}. Only --production and --transfer are accepted.")
+    production, transfer = "--production" in args, "--transfer" in args
+    phrase = "PASAR PROPIEDAD" if transfer else "CREAR DUENO"
     database_url = _production_database_url() if production else _test_database_url()
     login = input("New owner login email: ")
     recovery_email = input("Recovery email: ")
@@ -57,7 +61,8 @@ def main(argv: list[str] | None = None) -> int:
         if input("Confirm recovery email: ").strip().casefold() != recovery_email.strip().casefold():
             raise SystemExit("Recovery email confirmation did not match.")
         host = urlsplit(make_url(database_url).render_as_string(hide_password=True)).hostname
-        if input(f"Create the owner in the PRODUCTION database on {host}? Type 'CREAR DUENO': ").strip() != "CREAR DUENO":
+        action = "Replace the current owner" if transfer else "Create the owner"
+        if input(f"{action} in the PRODUCTION database on {host}? Type '{phrase}': ").strip() != phrase:
             raise SystemExit("Owner bootstrap cancelled.")
     password = getpass.getpass("New owner password: ")
     confirmation = getpass.getpass("Confirm owner password: ")
@@ -66,10 +71,14 @@ def main(argv: list[str] | None = None) -> int:
     engine = create_engine(make_url(database_url), hide_parameters=True, pool_pre_ping=True)
     try:
         owner_id = bootstrap_owner(create_session_factory(engine), login, recovery_email, password,
-                                   recovery_email_verified=production)
+                                   recovery_email_verified=production, transfer=transfer)
+    except (RuntimeError, ValueError) as exc:
+        raise SystemExit(str(exc)) from None
     finally:
         engine.dispose()
     print(f"Owner bootstrap completed for identity {owner_id}.")
+    if transfer:
+        print("The previous owner now has only the developer profile and must sign in again.")
     return 0
 
 
