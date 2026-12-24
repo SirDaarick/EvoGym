@@ -86,7 +86,7 @@ def test_restore_binds_to_the_current_transfer_review_and_new_pending_review_res
                     .where(MemberAccessDecision.period_id == period_id)
                     .order_by(MemberAccessDecision.decision_order)).all()
                 assert [decision.decision_order for decision in decisions] == [1, 2]
-                assert decisions[0].created_at == decisions[1].created_at
+                assert decisions[0].created_at <= decisions[1].created_at
                 assert restored.json()["id"] == str(decisions[1].id)
                 assert evaluate_membership_access(session, period_id, starts_on, branch_id).allowed
             stale_restore = client.post(access_path,

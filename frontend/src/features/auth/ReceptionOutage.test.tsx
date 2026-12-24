@@ -45,8 +45,11 @@ it('keeps the server session when the screen is unlocked during an internet outa
 
   const field = () => screen.queryByLabelText('Ingresa el PIN de seis dígitos para Ana Perez');
   const lockAndUnlock = async () => {
-    act(() => { vi.advanceTimersByTime(16 * 60_000); });
-    await waitFor(() => expect(field()).not.toBeNull());
+    // The idle timer starts again a moment after unlocking, so keep the clock moving until it fires.
+    for (let tries = 0; tries < 5 && !field(); tries++) {
+      await act(async () => { vi.advanceTimersByTime(16 * 60_000); await new Promise(resolve => setTimeout(resolve, 50)); });
+    }
+    expect(field()).not.toBeNull();
     fireEvent.change(field()!, { target: { value: '246810' } });
     await waitFor(() => expect(field()).toBeNull(), { timeout: 5000 });
   };
