@@ -5,9 +5,9 @@ import { Button } from '@/shared/ui';
 import { useProductAccess } from './ProductAccessProvider';
 import './ReceptionLock.css';
 
-// An Admin session exposes more, so it closes sooner than an employee screen locks.
-const ADMIN_IDLE_MS = 5 * 60_000;
-const EMPLOYEE_IDLE_MS = 15 * 60_000;
+// On the shared reception computer an Admin session exposes more, so it closes sooner than a screen locks.
+const ADMIN_ON_STATION_IDLE_MS = 5 * 60_000;
+const IDLE_MS = 15 * 60_000;
 const ACTIVITY = ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart'] as const;
 
 function useIdle(enabled: boolean, idleMs: number, onIdle: () => void) {
@@ -30,7 +30,7 @@ function useIdle(enabled: boolean, idleMs: number, onIdle: () => void) {
 
 /**
  * Reception is a shared screen. After fifteen idle minutes, or on request, it asks for the PIN on top of the page,
- * which stays mounted so the sale in progress is kept. An Admin left open on a reception computer is signed out instead.
+ * which stays mounted so the sale in progress is kept. An idle Admin is signed out instead, on any computer.
  */
 export function ReceptionLock({ onLeave }: { onLeave: () => Promise<void> }) {
   const access = useProductAccess();
@@ -39,10 +39,10 @@ export function ReceptionLock({ onLeave }: { onLeave: () => Promise<void> }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const isReception = principal?.kind === 'employee' && principal.session.purpose !== 'phone';
-  const isAdminOnStation = principal?.kind === 'admin' && access.device?.kind === 'station';
+  const isAdmin = principal?.kind === 'admin';
 
-  useIdle((isReception && !locked) || isAdminOnStation, isAdminOnStation ? ADMIN_IDLE_MS : EMPLOYEE_IDLE_MS, () => {
-    if (isAdminOnStation) { void onLeave().catch(() => undefined); return; }
+  useIdle((isReception && !locked) || isAdmin, isAdmin && access.device?.kind === 'station' ? ADMIN_ON_STATION_IDLE_MS : IDLE_MS, () => {
+    if (isAdmin) { void onLeave().catch(() => undefined); return; }
     access.lock();
   });
 

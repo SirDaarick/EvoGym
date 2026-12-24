@@ -71,7 +71,7 @@ describe('reception inactivity lock', () => {
     expect(onLeave).not.toHaveBeenCalled();
   });
 
-  it('signs out an Admin left open on a reception computer, not on their own', () => {
+  it('signs out an idle Admin, sooner on a reception computer than on their own', () => {
     access.principal = { kind: 'admin', identity: { id: 'admin', display_name: 'Admin' } };
     const { unmount } = render(<ReceptionLock onLeave={onLeave} />);
     act(() => { vi.advanceTimersByTime(6 * MINUTE); });
@@ -80,7 +80,9 @@ describe('reception inactivity lock', () => {
     onLeave.mockClear();
     access.device = null;
     render(<ReceptionLock onLeave={onLeave} />);
-    act(() => { vi.advanceTimersByTime(30 * MINUTE); });
+    act(() => { vi.advanceTimersByTime(14 * MINUTE); });
     expect(onLeave).not.toHaveBeenCalled();
+    act(() => { vi.advanceTimersByTime(2 * MINUTE); });
+    expect(onLeave).toHaveBeenCalledTimes(1);
   });
 });

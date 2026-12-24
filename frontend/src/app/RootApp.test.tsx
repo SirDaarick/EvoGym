@@ -88,6 +88,7 @@ describe('RootApp product access boundary', () => {
       const path = new URL(String(input)).pathname;
       paths.push(path);
       if (path === '/api/v1/auth/refresh') return response(200, { access_token: 'x'.repeat(43), token_type: 'bearer', expires_at: new Date(Date.now() + 3600000).toISOString() });
+      if (path === '/api/v1/auth/logout') return response(204);
       if (path === '/api/v1/auth/sessions') return response(201, { access_token: 'x'.repeat(43), token_type: 'bearer', expires_at: new Date(Date.now() + 3600000).toISOString() });
       if (path === '/api/v1/auth/profile-access/context') return response(401);
       if (path === '/api/v1/admin/profile-access/choices') return response(200, { current_identity_id: adminId, identities: [adminChoice, identity] });
@@ -99,10 +100,8 @@ describe('RootApp product access boundary', () => {
     await enterAsAdmin();
     expect(await screen.findByRole('heading', { name: 'Resumen del negocio' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Cambiar perfil' }));
-    expect(await screen.findByRole('button', { name: 'Admin Evo · Admin' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Ana Perez · Personal' })).toBeInTheDocument();
-    await waitFor(() => expect(paths.filter(path => path === '/api/v1/admin/profile-access/choices')).toHaveLength(3));
-    expect(paths.some(path => path.includes('/logout'))).toBe(false);
+    await waitFor(() => expect(paths.some(path => path.endsWith('/logout'))).toBe(true));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Admin Evo · Admin' })).not.toBeInTheDocument());
   });
   it('enters a paired employee only after PIN and provides full application operational access', async () => {
     localStorage.clear(); sessionStorage.clear();

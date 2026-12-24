@@ -15,9 +15,9 @@ Runners: `api/.venv/Scripts/python.exe -m pytest` from `api/`; `npx vitest run`,
 - **S7** Entering as Admin always requires the password, except when reloading the same tab that already entered.
 - **S8** `POST /api/v1/auth/staff/sessions` (PIN without any device check) is removed.
 - **S9** One active employee session per station: a new PIN entry closes the previous one.
-- **S10** Reception locks after 15 minutes without activity, or at once with the "Bloquear" button, and asks for the PIN. The sale in progress stays on screen and the cash shift is not touched. An Admin left open on a station is signed out after 5 minutes instead.
+- **S10** Reception locks after 15 minutes without activity, or at once with the "Bloquear" button, and asks for the PIN. The sale in progress stays on screen and the cash shift is not touched. An idle Admin is signed out instead: after 5 minutes on a station, 15 anywhere else (2026-12-24).
 - **S11** An unauthorized device shows only the Admin form and the code entry, never profiles.
-- **S12** The previous way (Admin session open on the computer, employees enter by PIN) keeps working until that computer is authorized, so reception is never left out.
+- **S12** The previous way (Admin session open on the computer, employees enter by PIN) keeps working until that computer is authorized, so reception is never left out. "Cambiar perfil" from the Admin profile ends that session since 2026-12-24.
 
 ## Tasks
 
