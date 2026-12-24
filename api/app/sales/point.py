@@ -6,6 +6,7 @@ import json
 import re
 from typing import Any, Protocol
 import urllib.error
+from urllib.parse import quote
 import urllib.request
 from uuid import uuid4
 
@@ -238,7 +239,7 @@ class MercadoPagoPointHttpClient:
     def get_payment_intent_status(
         self, device_id: str, payment_intent_id: str
     ) -> PointPaymentIntentDTO:
-        _status, order = self._call("GET", f"/v1/orders/{payment_intent_id}")
+        _status, order = self._call("GET", f"/v1/orders/{quote(payment_intent_id, safe='')}")
         return self._to_dto(order, device_id, fallback_id=payment_intent_id)
 
     def cancel_payment_intent(
@@ -247,7 +248,7 @@ class MercadoPagoPointHttpClient:
         """True when the cancellation was applied (200) or requested on the terminal (202)."""
         headers = self._headers(uuid4().hex, **{"x-allow-cancelable-status": "at_terminal"})
         try:
-            status, _order = self._call("POST", f"/v1/orders/{payment_intent_id}/cancel", body={}, headers=headers)
+            status, _order = self._call("POST", f"/v1/orders/{quote(payment_intent_id, safe='')}/cancel", body={}, headers=headers)
         except ValueError:
             return False
         except RuntimeError as exc:

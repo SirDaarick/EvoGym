@@ -32,7 +32,7 @@ class CardProductSaleRequest(BaseModel):
     items: list[ProductCartLineRequest] = Field(min_length=1, max_length=100)
     expected_total_minor: StrictInt = Field(ge=0, le=2**63 - 1)
     credit_minor: StrictInt = Field(default=0, ge=0, le=2**63 - 1, description="Part of the total paid from saldo a favor.")
-    card_intent_id: str = Field(min_length=1, max_length=64)
+    card_intent_id: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
 
 
 class CreateCardIntentRequest(BaseModel):

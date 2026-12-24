@@ -240,15 +240,18 @@ def resolve_product_sale(factory, principal: Principal, register_id: UUID, paylo
     with http_errors((CashSaleNotFoundError, 404), (CashSaleConflictError, 409), (ValueError, 422)):
         with factory() as session:
             _require_product_sales_access(session, principal)
+            intent = session.get(ProductSaleIntent, principal.staff_id)
+            matches = (intent is not None and intent.register_id == register_id
+                       and intent.idempotency_key == idempotency_key
+                       and intent.request_fingerprint == _fingerprint_of(register_id, payload))
+            if intent is not None and intent.idempotency_key == idempotency_key and not matches:
+                raise HttpStatusError(409)  # closing the key with other data would leave the intent unresolvable
             order = q.resolve_product_sale(
                 session, register_id=register_id, actor_id=principal.staff_id, member_id=payload.member_id,
                 items=payload.items, expected_total_minor=payload.expected_total_minor,
                 idempotency_key=idempotency_key, credit_minor=payload.credit_minor,
                 cash_amount_minor=cash_amount_minor, cash_amount_provided=cash_amount_provided, **_transfer_args(payload))
-            intent = session.get(ProductSaleIntent, principal.staff_id)
-            if (intent is not None and intent.register_id == register_id
-                    and intent.idempotency_key == idempotency_key
-                    and intent.request_fingerprint == _fingerprint_of(register_id, payload)):
+            if matches:
                 session.delete(intent)
             result = {"status": "cancelled"} if order is None else {
                 "status": "completed", "order_id": str(order.id), "total_minor": order.total_minor}
@@ -380,7 +383,8 @@ def post_card_product_sale(factory, settings, principal: Principal, register_id:
             raise HttpStatusError(404) from exc
         except Exception as exc:
             raise HttpStatusError(502) from exc
-        if (intent_dto.status != "PROCESSED"
+        # The provider's own id is what may be spent once, never the caller's spelling of it.
+        if (intent_dto.id != payload.card_intent_id or intent_dto.status != "PROCESSED"
                 or intent_dto.amount_minor != payload.expected_total_minor - payload.credit_minor):
             raise HttpStatusError(409)
 
@@ -390,7 +394,7 @@ def post_card_product_sale(factory, settings, principal: Principal, register_id:
             order, replayed = q.post_card_product_sale(
                 session, register_id=register_id, actor_id=principal.staff_id, member_id=payload.member_id,
                 items=payload.items, expected_total_minor=payload.expected_total_minor,
-                idempotency_key=idempotency_key, card_intent_id=payload.card_intent_id,
+                idempotency_key=idempotency_key, card_intent_id=intent_dto.id,
                 terminal_id=context.terminal_id, card_brand=intent_dto.card_brand,
                 card_last_four=intent_dto.last_four_digits, authorization_code=intent_dto.authorization_code,
                 credit_minor=payload.credit_minor)

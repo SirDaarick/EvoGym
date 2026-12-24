@@ -17,7 +17,7 @@ from app.notifications.outbox import enqueue
 from app.payments.checkout_pro import MercadoPagoCheckoutClient
 
 _PAYMENT_ID = re.compile(r"^[0-9]{1,24}$")
-_RENEWAL_REF = re.compile(r"^renew_([0-9a-f-]{36})_[0-9a-f]{8}$")
+_LINK_REF = re.compile(r"^(?:renew|debt)_([0-9a-f-]{36})_[0-9a-f]{8}$")
 
 
 def signature_valid(secret: str, data_id: str, request_id: str | None, header: str | None) -> bool:
@@ -34,7 +34,7 @@ def signature_valid(secret: str, data_id: str, request_id: str | None, header: s
 
 
 def _member_label(session, external_reference: str) -> str:
-    match = _RENEWAL_REF.match(external_reference or "")
+    match = _LINK_REF.match(external_reference or "")
     if not match:
         return "socio sin identificar"
     try:
@@ -64,9 +64,10 @@ def handle_notification(settings, factory, *, topic: str | None, data_id: str | 
         return {"status": "ignored"}
     amount = payment.get("transaction_amount") or 0
     reference = str(payment.get("external_reference") or "")
+    task = "abona el pago a su adeudo" if reference.startswith("debt_") else "registra la renovación"
     with factory.begin() as session:
         body = (f"Pago en línea aprobado en Mercado Pago (#{data_id}) por ${amount:,.2f} MXN de "
-                f"{_member_label(session, reference)}. Confirma el pago y registra la renovación en recepción.")
+                f"{_member_label(session, reference)}. Confirma el pago y {task} en recepción.")
         enqueue(session, idempotency_key=f"mp-payment:{data_id}", channel="email", kind="online_payment_received",
                 recipient="owner", body=body)
     return {"status": "recorded"}
