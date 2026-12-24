@@ -107,6 +107,10 @@ describe('local command dispatcher', () => {
     }, 'staff-1')).rejects.toThrow();
     expect((await db.catalog.get('prod-1'))?.on_hand).toBe(2);
     expect(await db.local_event_queue.count()).toBe(0);
+    // The server refuses gaps: the refused sale must not use up a number.
+    const next = await dispatch(db, { type: 'attendance.check_in',
+      payload: { member_id: 'm-1', period_id: 'p-1', branch_id: 'b-1', local_access_decision: 'valid' } }, 'staff-1');
+    expect(next.seq).toBe(1);
   });
 
   it('preserves a possibly committed online sale for reconciliation even when local stock is insufficient', async () => {

@@ -3,6 +3,7 @@
 from fastapi import APIRouter
 
 from app.api.deps import SessionDep, SettingsDep
+from app.errors import PublicDomainError
 from app.sync.devices import SyncDeviceDep
 from app.sync.envelope import ContingencyBatchIn
 from app.sync.ingest import IngestBatchResponse, ingest_batch
@@ -17,4 +18,6 @@ def upload_contingency_events(
     settings: SettingsDep,
     batch: ContingencyBatchIn,
 ) -> IngestBatchResponse:
+    if len(batch.events) > settings.sync_batch_max_events:
+        raise PublicDomainError("sync_batch_too_large")
     return ingest_batch(session, device, batch, settings)

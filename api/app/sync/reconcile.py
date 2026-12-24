@@ -1,14 +1,13 @@
 """Domain effect executors for offline contingency events (T5.7, T5.8)."""
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.db.models.authorization import RoleGrant
+from app.db.models.orders import Order
 from app.db.models.shifts import CashRegister, Shift
-from app.db.models.staff import StaffUser
 from app.db.models.sync import ContingencyEvent, SyncAuditFlag, SyncDevice
 from app.inventory.queries import capture_register_inventory_snapshot
 from app.memberships.service import apply_member_check_in
@@ -17,6 +16,7 @@ from app.sales.schemas import ProductCartLineRequest
 from app.settings import Settings
 from app.shifts.queries import ShiftCloseConflictError, close_shift, open_shift
 from app.sync.clock import classify_clock
+from app.sync.devices import _aware, check_staff_branch_authorization, first_issued_at
 from app.sync.envelope import (
     ArqueoClosePayload,
     CashSalePayload,
@@ -27,17 +27,11 @@ from app.sync.envelope import (
 from app.sync.flags import raise_flag
 
 
-def check_staff_branch_authorization(session: Session, staff_id: UUID, branch_id: UUID) -> bool:
-    staff = session.get(StaffUser, staff_id)
-    if staff is None or not staff.is_active:
-        return False
-    grants = session.scalars(
-        select(RoleGrant).where(RoleGrant.staff_id == staff_id, RoleGrant.is_active.is_(True))
-    ).all()
-    for g in grants:
-        if g.scope_kind == "organization" or g.branch_id == branch_id:
-            return True
-    return False
+def _closing_time(session: Session, shift: Shift, recorded_at: datetime, received_at: datetime) -> datetime:
+    """The station's closing time, never before the shift's last order nor after the server received it."""
+    last_order = session.scalar(select(func.max(Order.created_at)).where(Order.shift_id == shift.id))
+    earliest = max(_aware(moment) for moment in (shift.opened_at, last_order) if moment is not None)
+    return min(max(_aware(recorded_at), earliest), received_at)
 
 
 def reconcile_event(
@@ -58,6 +52,11 @@ def reconcile_event(
         event_row.clock_monotonic_delta_ms,
         tolerance_s=clock_skew_tolerance,
     )
+    # The anchor comes from the same body, so also bound the event by what the server knows.
+    recorded_at, tolerance = _aware(event_row.client_recorded_at), timedelta(seconds=clock_skew_tolerance)
+    if clock_status == "within_tolerance" and not (
+            first_issued_at(session, device) - tolerance <= recorded_at <= _aware(current_time) + tolerance):
+        clock_status = "clock_skew"
     if clock_status != "within_tolerance":
         flags.append(
             raise_flag(
@@ -91,7 +90,22 @@ def reconcile_event(
         )
 
     # 3. Domain dispatch by event_type
-    if event_row.event_type == "attendance.check_in":
+    if event_row.event_type in ("pos.cash_sale", "shift.open") and session.scalar(
+            select(CashRegister.branch_id).where(CashRegister.id == parse_payload(
+                event_row.event_type, event_row.payload).register_id)) not in (None, device.branch_id):
+        # A device only moves money of its own branch: keep the event in the journal, flagged and without effect.
+        flags.append(
+            raise_flag(
+                session,
+                event_row_id=event_row.id,
+                branch_id=device.branch_id,
+                shift_id=None,
+                kind="orphan_shift_reference",
+                details={"reason": "register_of_another_branch"},
+                now=current_time,
+            )
+        )
+    elif event_row.event_type == "attendance.check_in":
         payload = parse_payload(event_row.event_type, event_row.payload)
         assert isinstance(payload, CheckInPayload)
         import hashlib
@@ -260,7 +274,7 @@ def reconcile_event(
                 denomination_counts=counts,
                 inventory_snapshot_id=snapshot.id,
                 opening_cash_minor=payload.opening_cash_minor,
-                now=event_row.client_recorded_at,
+                now=min(_aware(event_row.client_recorded_at), current_time),
                 require_notes_on_discrepancy=False,
             )
             event_row.result_shift_id = shift.id
@@ -326,8 +340,9 @@ def reconcile_event(
                     closed_by=event_row.actor_staff_id,
                     denomination_counts=counts,
                     counted_cash_minor=total_counted if counts is None else None,
-                    closing_notes=payload.closing_notes,
-                    now=event_row.client_recorded_at,
+                    # shift close accepts 500; a longer note must not stop the station's queue
+                    closing_notes=payload.closing_notes[:500] if payload.closing_notes else payload.closing_notes,
+                    now=_closing_time(session, shift, event_row.client_recorded_at, current_time),
                     require_notes_on_discrepancy=False,
                 )
             except ShiftCloseConflictError:

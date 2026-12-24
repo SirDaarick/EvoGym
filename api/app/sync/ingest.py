@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.db.models.audit import AuditEvent
 from app.db.models.sync import ContingencyEvent, SyncDevice
+from app.errors import PublicDomainError
 from app.settings import Settings
 from app.sync.envelope import ContingencyBatchIn, parse_payload, payload_hash
 from app.sync.reconcile import reconcile_event
@@ -39,6 +40,11 @@ def ingest_batch(
 ) -> IngestBatchResponse:
     current_time = now or datetime.now(timezone.utc)
     results: list[IngestedEventDTO] = []
+
+    # The token was checked without a lock: a rotation in between revokes this device and copies its sequence.
+    session.refresh(device, with_for_update=True)
+    if device.revoked_at is not None:
+        raise PublicDomainError("sync_device_revoked")
 
     for event in batch.events:
         # 1. Device prefix match

@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.api.deps import SessionDep, SettingsDep
 from app.auth.admin import validate_admin_session
 from app.auth.authorization import AuthorizationDenied, Permission
+from app.auth.owner import can_operate_reception, has_business_access
 from app.auth.sessions import validate_session
 from app.sync.bootstrap import (
     BootstrapResponse,
@@ -50,15 +51,23 @@ def _resolve_staff_for_branch(
             staff_id, _ = validate_admin_session(
                 factory, token, settings.admin_token_signing_secret.get_secret_value()
             )
-            return staff_id
         except (AuthorizationDenied, ValueError):
             pass
+        else:
+            # D-A6: any administrator may provision any branch, but not a login without a role from the owner.
+            with factory() as session:
+                if not has_business_access(session, staff_id):
+                    raise HTTPException(403, "Not authorized for this branch.")
+            return staff_id
 
     # Check Staff session with MEMBER_OPERATIONAL_READ
     try:
         principal = validate_session(factory, token, Permission.MEMBER_OPERATIONAL_READ)
         if principal.branch_id != requested_branch_id:
             raise HTTPException(403, "Not authorized for this branch.")
+        with factory() as session:  # the device token records sales and shifts, so consulting is not enough
+            if not can_operate_reception(session, principal.staff_id, principal.branch_id):
+                raise HTTPException(403, "Not authorized for this branch.")
         return principal.staff_id
     except AuthorizationDenied:
         raise HTTPException(401, "Authentication failed.")

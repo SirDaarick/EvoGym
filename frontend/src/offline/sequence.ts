@@ -6,11 +6,11 @@ export const formatEventId = (devicePrefix: string, seq: number): string =>
   `${devicePrefix}-${String(seq).padStart(5, '0')}`;
 
 /**
- * Seq gaps are allowed: allocation can succeed and the subsequent event write fail, burning a number.
+ * The server refuses gaps, so allocate in the transaction that stores the event: a failed write returns the number.
  * Bootstrap seeds device.next_seq from the server's last_ingested_seq + 1; allocation takes the max of that and
  * the persisted meta counter so it never decreases.
  */
-async function allocateInTx(db: EvoGymLocalDB, devicePrefix: string): Promise<AllocatedEventId> {
+export async function allocateInTx(db: EvoGymLocalDB, devicePrefix: string): Promise<AllocatedEventId> {
   return db.transaction('rw', db.meta, db.device, async () => {
     const row = await db.meta.get('next_seq');
     const devices = await db.device.toArray();

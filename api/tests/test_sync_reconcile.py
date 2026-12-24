@@ -722,3 +722,105 @@ def test_arqueo_close_of_an_already_closed_shift_identical_replay_is_accepted_wi
         assert len(flags) == 1
         assert flags[0].kind == "orphan_shift_reference"
 
+
+
+@pytest.mark.parametrize("event_type", ["shift.open", "pos.cash_sale"])
+def test_a_register_of_another_branch_is_flagged_and_has_no_effect(recon_env, event_type):
+    token, prefix = _bootstrap(recon_env["client"], recon_env["branch_id"])
+    with recon_env["factory"].begin() as session:
+        other = Branch(code="norte", name="Norte", timezone="America/Mexico_City", is_active=True)
+        product = Product(code="agua", name="Agua", unit="piece", price_minor=1500, is_active=True,
+                          created_by=recon_env["staff_id"])
+        session.add_all([other, product])
+        session.flush()
+        register = CashRegister(branch_id=other.id, name="Caja N", code="caja-n", status="active")
+        session.add(register)
+        session.flush()
+        register_id, product_id = str(register.id), str(product.id)
+        orders = session.query(Order).count()
+    payload = {"register_id": register_id, "opening_cash_minor": 0, "denomination_counts": []} \
+        if event_type == "shift.open" else {
+            "register_id": register_id, "local_shift_ref": "local-1", "total_minor": 1500,
+            "items": [{"product_id": product_id, "quantity": 1, "unit_price_minor": 1500}]}
+    result = _post_event(recon_env, token, prefix, 1, event_type, payload)
+    assert (result["status"], result["reason_code"]) == ("flagged_audit", "orphan_shift_reference")
+    with recon_env["factory"]() as session:
+        assert session.query(Order).count() == orders
+        assert session.query(Shift).filter_by(cash_register_id=CashRegister.id).join(
+            CashRegister, CashRegister.id == Shift.cash_register_id).filter(CashRegister.code == "caja-n").count() == 0
+
+
+@pytest.mark.parametrize("offset", [timedelta(days=-30), timedelta(days=2)])
+def test_a_time_outside_what_the_server_knows_is_flagged(recon_env, offset):
+    token, prefix = _bootstrap(recon_env["client"], recon_env["branch_id"])
+    moment = (datetime.now(timezone.utc) + offset).isoformat()
+    payload = {"register_id": str(recon_env["reg_id"]), "opening_cash_minor": 0, "denomination_counts": []}
+    event = {
+        "event_id": f"{prefix}-00001", "seq": 1, "event_type": "shift.open", "schema_version": 1,
+        "actor_staff_id": str(recon_env["staff_id"]), "payload": payload, "payload_hash": payload_hash(payload),
+        "client_recorded_at": moment, "clock_anchor_utc": moment, "clock_monotonic_delta_ms": 0,
+    }
+    res = recon_env["client"].post("/api/v1/sync/contingency-events", json={"events": [event]},
+                                   headers={"Authorization": f"Bearer {token}"})
+    assert res.status_code == 200, res.text
+    assert res.json()["ingested"][0]["reason_code"] == "clock_skew"
+
+
+def test_a_batch_above_the_configured_count_is_refused(recon_env):
+    token, prefix = _bootstrap(recon_env["client"], recon_env["branch_id"])
+    recon_env["client"].app.state.settings.sync_batch_max_events = 0
+    payload = {"register_id": str(recon_env["reg_id"]), "opening_cash_minor": 0, "denomination_counts": []}
+    now = datetime.now(timezone.utc).isoformat()
+    res = recon_env["client"].post("/api/v1/sync/contingency-events", headers={"Authorization": f"Bearer {token}"}, json={
+        "events": [{"event_id": f"{prefix}-00001", "seq": 1, "event_type": "shift.open", "schema_version": 1,
+                    "actor_staff_id": str(recon_env["staff_id"]), "payload": payload,
+                    "payload_hash": payload_hash(payload), "client_recorded_at": now, "clock_anchor_utc": now,
+                    "clock_monotonic_delta_ms": 0}]})
+    assert res.json()["error"]["code"] == "sync_batch_too_large"
+
+
+@pytest.mark.parametrize("offset", [timedelta(days=-1), timedelta(minutes=10)])
+def test_a_shift_never_closes_before_its_last_order_or_after_the_upload(recon_env, offset):
+    token, prefix = _bootstrap(recon_env["client"], recon_env["branch_id"])
+    now = datetime.now(timezone.utc)
+    with recon_env["factory"].begin() as session:
+        shift = Shift(cash_register_id=recon_env["reg_id"], opened_by=recon_env["staff_id"], status="open",
+                      opened_at=now - timedelta(hours=1), opening_cash_minor=0)
+        session.add(shift)
+        session.flush()
+        shift_id = shift.id
+    payload = _close_payload(shift_id)
+    moment = (now + offset).isoformat()
+    recon_env["client"].post("/api/v1/sync/contingency-events", headers={"Authorization": f"Bearer {token}"}, json={
+        "events": [{"event_id": f"{prefix}-00001", "seq": 1, "event_type": "shift.arqueo_close", "schema_version": 1,
+                    "actor_staff_id": str(recon_env["staff_id"]), "payload": payload,
+                    "payload_hash": payload_hash(payload), "client_recorded_at": moment, "clock_anchor_utc": moment,
+                    "clock_monotonic_delta_ms": 0}]}).raise_for_status()
+    with recon_env["factory"]() as session:
+        closed = session.get(Shift, shift_id)
+        opened, ended = (value.replace(tzinfo=timezone.utc) for value in (closed.opened_at, closed.closed_at))
+        assert closed.status == "closed" and opened <= ended <= datetime.now(timezone.utc)
+
+
+def test_the_offline_roster_denies_a_period_blocked_by_an_admin(recon_env):
+    from app.db.models import MemberAccessDecision, Payment
+    from app.db.models.memberships import MembershipPeriod
+    from app.db.models.orders import OrderItem
+    from app.sync.roster import get_member_active_periods
+
+    with recon_env["factory"].begin() as session:
+        period = session.get(MembershipPeriod, recon_env["period_id"])
+        args = (session, period.member_id, recon_env["branch_id"], period.starts_on, False)
+        rows, before = get_member_active_periods(*args)
+        assert [row.access for row in rows if row.period_id == str(period.id)] == ["valid"]
+        order_id = session.get(OrderItem, period.order_item_id).order_id
+        session.add(Payment(order_id=order_id, method="transfer", amount_minor=50000, status="pending",
+                            received_by=recon_env["staff_id"]))
+        decided = datetime.now(timezone.utc) + timedelta(seconds=5)
+        session.add(MemberAccessDecision(period_id=period.id, actor_id=recon_env["staff_id"], action="restrict",
+                                         reason="No transfer", idempotency_key="d-1", request_fingerprint="a" * 64,
+                                         decision_order=1, created_at=decided))
+        session.flush()
+        rows, after = get_member_active_periods(*args)
+        assert [row.access for row in rows if row.period_id == str(period.id)] == ["denied"]
+        assert after.replace(tzinfo=timezone.utc) >= decided

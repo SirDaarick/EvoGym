@@ -9,7 +9,7 @@
 
 import type { EvoGymLocalDB, OfflineCredentialRow } from './db';
 
-const PBKDF2_ITERATIONS = 100_000;
+const PBKDF2_ITERATIONS = 310_000;
 const KEY_LENGTH_BITS = 256;
 const MAX_FAILED_ATTEMPTS = 5;
 

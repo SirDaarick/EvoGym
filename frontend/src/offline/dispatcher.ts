@@ -5,7 +5,7 @@
 import { payloadHash } from './canonicalJson';
 import { isAllowedOffline, OnlineOnlyError, type OfflineCommand } from './capabilities';
 import type { EvoGymLocalDB, LocalEvent } from './db';
-import { allocateEventId } from './sequence';
+import { allocateInTx } from './sequence';
 
 export interface CheckInCommandPayload {
   member_id: string;
@@ -78,40 +78,37 @@ export async function dispatch(
   const dev = await db.device.get('current');
   const prefix = dev?.devicePrefix || 'OFFLINE-DEV';
 
-  // 3. Allocate next sequential seq & eventId
-  const { event_id, seq } = await allocateEventId(db, prefix);
-
-  // 4. Compute canonical hash
+  // 3. Compute canonical hash
   const hash = await payloadHash(command.payload);
 
-  // 5. Build clock anchor
+  // 4. Build clock anchor
   const serverTimeMeta = await db.meta.get('server_time');
   const clockAnchorUtc = typeof serverTimeMeta?.value === 'string' ? serverTimeMeta.value : null;
   const monotonicDeltaMs = typeof performance !== 'undefined' ? Math.round(performance.now()) : null;
 
   const recordedAt = now.toISOString();
 
-  // 6. Build event
-  const localEvent: LocalEvent = {
-    event_id,
-    seq,
-    event_type: command.type,
-    schema_version: 1,
-    actor_staff_id: actorStaffId,
-    payload: command.payload,
-    payload_hash: hash,
-    client_recorded_at: recordedAt,
-    clock_anchor_utc: clockAnchorUtc,
-    clock_monotonic_delta_ms: monotonicDeltaMs,
-    sync_status: 'queued',
-    created_at: recordedAt,
-  };
-
-  // 7. Atomic transaction: write event + optimistic projection
-  await db.transaction(
+  // 5. Atomic transaction: allocate the seq, write the event and its optimistic projection
+  return db.transaction(
     'rw',
-    [db.local_event_queue, db.local_check_ins, db.catalog, db.shift_state],
+    [db.meta, db.device, db.local_event_queue, db.local_check_ins, db.catalog, db.shift_state],
     async () => {
+      const { event_id, seq } = await allocateInTx(db, prefix);
+      const localEvent: LocalEvent = {
+        event_id,
+        seq,
+        event_type: command.type,
+        schema_version: 1,
+        actor_staff_id: actorStaffId,
+        payload: command.payload,
+        payload_hash: hash,
+        client_recorded_at: recordedAt,
+        clock_anchor_utc: clockAnchorUtc,
+        clock_monotonic_delta_ms: monotonicDeltaMs,
+        sync_status: 'queued',
+        created_at: recordedAt,
+      };
+
       // Append to queue
       await db.local_event_queue.put(localEvent);
 
@@ -153,13 +150,8 @@ export async function dispatch(
           }
         }
       }
+
+      return { success: true as const, eventId: event_id, seq, localEvent };
     },
   );
-
-  return {
-    success: true,
-    eventId: event_id,
-    seq,
-    localEvent,
-  };
 }

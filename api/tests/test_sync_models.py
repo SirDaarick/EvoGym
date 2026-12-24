@@ -15,7 +15,8 @@ from sqlalchemy.orm import sessionmaker
 from app.audit import AuditAction, append_sync_audit_event
 from app.db.base import Base
 from app.db.models import (
-    AuditEvent, Branch, ContingencyEvent, Order, Product, StaffUser, SyncAuditFlag, SyncDevice,
+    AuditEvent, Branch, ContingencyEvent, Order, Product, RoleGrant,
+    StaffUser, SyncAuditFlag, SyncDevice,
 )
 from app.errors import PublicDomainError, install_error_handlers
 from app.sync.clock import classify_clock
@@ -44,6 +45,7 @@ def _seed(factory):
         staff = StaffUser(login_identifier="admin@example.invalid")
         session.add_all([branch, staff])
         session.flush()
+        session.add(RoleGrant(staff_id=staff.id, role="receptionist", scope_kind="branch", branch_id=branch.id))
         return branch.id, staff.id
 
 

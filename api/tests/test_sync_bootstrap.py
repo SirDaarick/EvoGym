@@ -12,7 +12,7 @@ from sqlalchemy.orm import sessionmaker
 from app.api.deps import get_session, get_session_factory
 from app.api.sync.bootstrap import router as sync_bootstrap_router
 from app.db.base import Base
-from app.db.models import Branch, CashRegister, Member, Product, StaffUser, SyncDevice
+from app.db.models import Branch, CashRegister, Member, Product, RoleGrant, StaffUser, SyncDevice
 from app.errors import install_error_handlers
 from app.settings import Settings
 from app.sync.devices import get_sync_device, provision_device
@@ -52,6 +52,7 @@ def sync_env(tmp_path):
         session.add_all([branch, inactive_branch, staff])
         session.flush()
 
+        session.add(RoleGrant(staff_id=staff.id, role="receptionist", scope_kind="branch", branch_id=branch.id))
         # Seed member
         m1 = Member(
             member_number="1001",

@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict
 from app.api.deps import SessionDep, SettingsDep
 from app.auth.admin import validate_admin_session
 from app.auth.authorization import AuthorizationDenied, Permission
+from app.auth.owner import admin_scope
 from app.auth.sessions import validate_session
 from app.sync.flags import AuditFlagDTO, flag_to_dto, list_flags, resolve_flag
 
@@ -33,9 +34,16 @@ def _resolve_audit_staff(
             staff_id, _ = validate_admin_session(
                 factory, token, settings.admin_token_signing_secret.get_secret_value()
             )
-            return staff_id
         except (AuthorizationDenied, ValueError):
             pass
+        else:
+            # D-A5: a permitted Admin reads the flags of every branch.
+            with factory() as session:
+                try:
+                    admin_scope(session, staff_id, (Permission.ADMIN_AUDIT_READ, Permission.FINANCE_READ))
+                except AuthorizationDenied:
+                    raise HTTPException(403, "Access denied.") from None
+            return staff_id
 
     # 2. Staff with ADMIN_AUDIT_READ or FINANCE_READ. Receptionists hold MEMBER_OPERATIONAL_READ and must not
     # read or resolve audit flags (D-011, D-012).

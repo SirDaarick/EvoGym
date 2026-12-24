@@ -9,10 +9,11 @@ from uuid import UUID
 
 from fastapi import Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import SessionDep
+from app.db.models import Branch, ReceptionStation, RoleGrant, StaffUser
 from app.db.models.sync import SyncDevice
 from app.errors import PublicDomainError
 
@@ -97,11 +98,42 @@ def revoke_device(session: Session, device_id: UUID, *, now: datetime | None = N
     return device
 
 
+def check_staff_branch_authorization(session: Session, staff_id: UUID, branch_id: UUID) -> bool:
+    staff = session.get(StaffUser, staff_id)
+    if staff is None or not staff.is_active:
+        return False
+    grants = session.scalars(
+        select(RoleGrant).where(RoleGrant.staff_id == staff_id, RoleGrant.is_active.is_(True))
+    ).all()
+    for g in grants:
+        if g.scope_kind == "organization" or g.branch_id == branch_id:
+            return True
+    return False
+
+
+def first_issued_at(session: Session, device: SyncDevice) -> datetime:
+    """When this station was first provisioned: events queued before a token rotation are still legitimate."""
+    return _aware(session.scalar(select(func.min(SyncDevice.issued_at)).where(
+        SyncDevice.device_prefix == device.device_prefix, SyncDevice.branch_id == device.branch_id)) or device.issued_at)
+
+
+def _still_trusted(session: Session, device: SyncDevice) -> bool:
+    """The trust given at provisioning ends with the branch, the station or the staff member who gave it."""
+    branch = session.get(Branch, device.branch_id)
+    if branch is None or not branch.is_active:
+        return False
+    if device.reception_station_id is not None:
+        station = session.get(ReceptionStation, device.reception_station_id)
+        if station is None or station.revoked_at is not None:
+            return False
+    return check_staff_branch_authorization(session, device.provisioned_by, device.branch_id)
+
+
 def authenticate_device_token(session: Session, token: str, *, now: datetime | None = None) -> SyncDevice:
     device = session.scalar(select(SyncDevice).where(SyncDevice.token_digest == token_digest(token)))
     if device is None:
         raise HTTPException(401, "Authentication failed.")
-    if device.revoked_at is not None:
+    if device.revoked_at is not None or not _still_trusted(session, device):
         raise PublicDomainError("sync_device_revoked")
     if _aware(device.expires_at) <= (now or _now()):
         raise PublicDomainError("sync_device_expired")

@@ -15,7 +15,9 @@ from app.db.models.memberships import MembershipPeriod
 from app.db.models.members import Member
 from app.db.models.orders import Order, OrderItem
 from app.db.models.shifts import CashRegister, Shift
+from app.db.models import MemberAccessDecision, Payment, PaymentReviewEvent
 from app.inventory.queries import get_on_hand_stock
+from app.memberships.service import evaluate_membership_access
 
 
 class ActivePeriodDTO(BaseModel):
@@ -98,25 +100,35 @@ def get_member_active_periods(
     session: Session, member_id: UUID, branch_id: UUID, today: date, has_debt: bool
 ) -> tuple[list[ActivePeriodDTO], datetime | None]:
     cutoff = today - timedelta(days=7)
+    decided_at = (select(func.max(MemberAccessDecision.created_at))
+                  .where(MemberAccessDecision.period_id == MembershipPeriod.id).scalar_subquery())
+    reviewed_at = (select(func.max(PaymentReviewEvent.created_at))
+                   .where(PaymentReviewEvent.payment_id == Payment.id).scalar_subquery())
     rows = session.execute(
-        select(MembershipPeriod)
+        select(MembershipPeriod, Payment.method, decided_at, reviewed_at)
         .join(OrderItem, OrderItem.id == MembershipPeriod.order_item_id)
         .join(Order, Order.id == OrderItem.order_id)
+        .outerjoin(Payment, (Payment.order_id == Order.id) & Payment.is_primary.is_(True))
         .where(
             MembershipPeriod.member_id == member_id,
             Order.branch_id == branch_id,
             MembershipPeriod.ends_on >= cutoff,
         )
         .order_by(MembershipPeriod.starts_on.desc())
-    ).scalars().all()
+    ).all()
 
     periods: list[ActivePeriodDTO] = []
     latest_dt: datetime | None = None
-    for p in rows:
-        if latest_dt is None or p.created_at > latest_dt:
-            latest_dt = p.created_at
+    for p, method, decided, reviewed in rows:
+        for moment in (p.created_at, decided, reviewed):
+            if moment is not None and (latest_dt is None or _aware_utc(moment) > _aware_utc(latest_dt)):
+                latest_dt = moment
         is_current = p.starts_on <= today < p.ends_on
-        if is_current:
+        # Only a transfer or an Admin decision can block a current period, so the others need no more queries.
+        if is_current and (method == "transfer" or decided is not None) \
+                and not evaluate_membership_access(session, p.id, today, branch_id).allowed:
+            access = "denied"
+        elif is_current:
             access = "valid_with_outstanding_balance" if has_debt else "valid"
         else:
             access = "denied"

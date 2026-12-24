@@ -13,7 +13,7 @@ from app.api.deps import get_session, get_session_factory
 from app.api.sync.bootstrap import router as sync_bootstrap_router
 from app.api.sync.delta import router as sync_delta_router
 from app.db.base import Base
-from app.db.models import Branch, CashRegister, Member, Product, StaffUser, SyncDevice
+from app.db.models import Branch, CashRegister, Member, Product, RoleGrant, StaffUser, SyncDevice
 from app.errors import install_error_handlers
 from app.settings import Settings
 from app.sync.devices import provision_device
@@ -57,6 +57,7 @@ def delta_env(tmp_path):
         staff = StaffUser(login_identifier="staff@example.invalid")
         session.add_all([branch, staff])
         session.flush()
+        session.add(RoleGrant(staff_id=staff.id, role="receptionist", scope_kind="branch", branch_id=branch.id))
 
         branch_id = branch.id
         staff_id = staff.id
