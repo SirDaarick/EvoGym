@@ -6,7 +6,7 @@ import { Button } from '../../../shared/ui';
 
 interface PurchaseProduct { id: string; name: string; quantity: number }
 interface PendingPurchase { key: string; payload: InventoryPurchaseInput }
-interface Props { request: AuthenticatedRequest; branchId: string; products: PurchaseProduct[]; onQuantityChange?: (productId: string, quantity: number) => void; onSuccess: () => void }
+interface Props { request: AuthenticatedRequest; branchId: string; staffId?: string; products: PurchaseProduct[]; onQuantityChange?: (productId: string, quantity: number) => void; onSuccess: () => void }
 
 function readPending(key: string): { pending: PendingPurchase | null; error: boolean } {
   try {
@@ -22,8 +22,9 @@ function readPending(key: string): { pending: PendingPurchase | null; error: boo
   }
 }
 
-export function PurchasePanel({ request, branchId, products, onQuantityChange, onSuccess }: Props) {
-  const storageKey = `evogym:inventory-purchase:${branchId}`;
+export function PurchasePanel({ request, branchId, staffId, products, onQuantityChange, onSuccess }: Props) {
+  // Bound to the person: the next profile on this computer must not send someone else's purchase as their own.
+  const storageKey = `evogym:inventory-purchase:${branchId}${staffId ? `:${staffId}` : ''}`;
   const [initial] = useState(() => readPending(storageKey));
   const [pending, setPending] = useState<PendingPurchase | null>(initial.pending);
   const [costs, setCosts] = useState<Record<string, string>>({});

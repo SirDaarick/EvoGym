@@ -16,7 +16,8 @@ interface OpeningIntent {
  * sessionStorage until the request succeeds, so a failed/retried request
  * reuses the same key.
  */
-export function useContainerOpening(apiRequest: AuthenticatedRequest) {
+export function useContainerOpening(apiRequest: AuthenticatedRequest, staffId?: string) {
+  const storageKey = staffId ? `${STORAGE_KEY}:${staffId}` : STORAGE_KEY; // one pending opening per person
   const queryClient = useQueryClient();
   const intent = useRef<OpeningIntent | null>(null);
 
@@ -24,7 +25,7 @@ export function useContainerOpening(apiRequest: AuthenticatedRequest) {
     mutationFn: async ({ branchId, productId }: { branchId: string; productId: string }) => {
       if (!intent.current) {
         try {
-          intent.current = JSON.parse(sessionStorage.getItem(STORAGE_KEY) || 'null');
+          intent.current = JSON.parse(sessionStorage.getItem(storageKey) || 'null');
         } catch {
           throw new Error('No se puede recuperar la apertura pendiente.');
         }
@@ -35,7 +36,7 @@ export function useContainerOpening(apiRequest: AuthenticatedRequest) {
       if (!intent.current) {
         intent.current = { branchId, productId, key: crypto.randomUUID() };
         try {
-          sessionStorage.setItem(STORAGE_KEY, JSON.stringify(intent.current));
+          sessionStorage.setItem(storageKey, JSON.stringify(intent.current));
         } catch {
           intent.current = null;
           throw new Error('No se puede guardar la apertura para recuperarla.');
@@ -43,7 +44,7 @@ export function useContainerOpening(apiRequest: AuthenticatedRequest) {
       }
       await openContainer(apiRequest, branchId, productId, intent.current.key);
       intent.current = null;
-      sessionStorage.removeItem(STORAGE_KEY);
+      sessionStorage.removeItem(storageKey);
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.inventory.all }),
   });

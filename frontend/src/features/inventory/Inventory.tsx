@@ -4,10 +4,10 @@ import type { AuthenticatedRequest } from '../../api/inventoryApi';
 import { LiveReceptionInventory } from './LiveReceptionInventory';
 import './Inventory.css';
 
-export function Inventory({ role, apiRequest }: { role: Role; apiRequest?: AuthenticatedRequest }) {
+export function Inventory({ role, apiRequest, staffId }: { role: Role; apiRequest?: AuthenticatedRequest; staffId?: string }) {
   if (role === 'OWNER') {
     return <InventoryAnalytics apiRequest={apiRequest} />;
   }
 
-  return apiRequest ? <LiveReceptionInventory apiRequest={apiRequest} /> : null;
+  return apiRequest ? <LiveReceptionInventory apiRequest={apiRequest} staffId={staffId} /> : null;
 }

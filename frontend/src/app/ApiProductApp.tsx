@@ -191,7 +191,7 @@ export function ApiProductApp() {
   } else if ((pathname === '/owner/shifts' || pathname === '/reception/shifts') && (isAdmin || principal.kind === 'employee')) {
     content = <Shifts role={role} apiRequest={apiRequest} actorId={principal.identity.id} actorName={principal.identity.display_name} />;
   } else if ((pathname === '/owner/inventory' || pathname === '/reception/inventory') && (isAdmin || principal.kind === 'employee')) {
-    content = <Inventory role={role} apiRequest={apiRequest} />;
+    content = <Inventory role={role} apiRequest={apiRequest} staffId={principal.identity.id} />;
   } else if (pathname === '/owner/staff' && !canManageEmployees) {
     content = <UnavailablePage title="Personal" />;
   }

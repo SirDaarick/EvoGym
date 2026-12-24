@@ -16,11 +16,11 @@ import './Inventory.css';
 
 const messageOf = (err: unknown, fallback: string) => (err instanceof Error ? err.message : fallback);
 
-export function LiveReceptionInventory({ apiRequest }: { apiRequest: AuthenticatedRequest }) {
+export function LiveReceptionInventory({ apiRequest, staffId }: { apiRequest: AuthenticatedRequest; staffId?: string }) {
   const inv = useReceptionInventory(apiRequest);
   const queryClient = useQueryClient();
   const movement = useStockMovement(apiRequest);
-  const opening = useContainerOpening(apiRequest);
+  const opening = useContainerOpening(apiRequest, staffId);
   const [movementKind, setMovementKind] = useState<'restock' | 'waste'>('restock');
   const [wasteReason, setWasteReason] = useState('');
   const [reasonError, setReasonError] = useState<string | null>(null);
@@ -142,9 +142,10 @@ export function LiveReceptionInventory({ apiRequest }: { apiRequest: Authenticat
             onConfirm={handleConfirmMovement}
           >
           {branchId && <PurchasePanel
-            key={branchId}
+            key={`${branchId}:${staffId ?? ""}`}
             request={apiRequest}
             branchId={branchId}
+            staffId={staffId}
             products={inv.products.filter(product => (inv.quantities[product.id] ?? 0) > 0).map(product => ({
               id: product.id, name: product.name, quantity: inv.quantities[product.id],
             }))}

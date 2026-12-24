@@ -28,6 +28,18 @@ describe('current inventory purchase', () => {
     });
   });
 
+  it('does not offer the pending purchase of another person on the same computer', async () => {
+    const request = vi.fn(async () => { throw new Error('connection lost'); });
+    const products = [{ id: 'water', name: 'Agua', quantity: 2 }];
+    const first = render(<PurchasePanel request={request} branchId="branch" staffId="ana" products={products} onSuccess={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText('Costo total de Agua'), { target: { value: '2.50' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar compra' }));
+    await screen.findByRole('button', { name: 'Reintentar compra pendiente' });
+    first.unmount();
+    render(<PurchasePanel request={request} branchId="branch" staffId="luis" products={products} onSuccess={vi.fn()} />);
+    expect(screen.queryByRole('button', { name: 'Reintentar compra pendiente' })).toBeNull();
+  });
+
   it('retries an uncertain result with the same payload and idempotency key', async () => {
     let attempts = 0;
     const request = vi.fn(async (_path: string, _init?: RequestInit) => {
