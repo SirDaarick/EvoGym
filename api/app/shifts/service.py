@@ -9,6 +9,8 @@ from uuid import UUID
 
 from sqlalchemy.exc import IntegrityError
 
+from app.auth.authorization import AuthorizationDenied, Permission, authorize
+from app.auth.owner import can_operate_reception
 from app.errors import HttpStatusError, http_errors
 from app.inventory.queries import (
     InventorySnapshotConsumedError,
@@ -64,6 +66,16 @@ def _get_shift(session, principal: Principal, shift_id: UUID):
         raise HttpStatusError(404)
     _require_branch(principal, shift.cash_register.branch_id)
     return shift
+
+
+def _require_cash_figures(session, principal: Principal, branch_id: UUID) -> None:
+    """Past shifts and their totals: reception of the branch or finance_read, not the consult permission alone."""
+    if principal.is_admin or can_operate_reception(session, principal.staff_id, branch_id):
+        return
+    try:
+        authorize(session, principal.staff_id, Permission.FINANCE_READ, branch_id)
+    except AuthorizationDenied:
+        raise HttpStatusError(403) from None
 
 
 # --- payment terminals -----------------------------------------------------------------------
@@ -221,11 +233,13 @@ def get_shift(session, principal: Principal, shift_id: UUID) -> ShiftDTO:
 
 def get_shift_summary(session, principal: Principal, shift_id: UUID) -> ShiftSummaryDTO:
     shift = _get_shift(session, principal, shift_id)
+    _require_cash_figures(session, principal, shift.cash_register.branch_id)
     return ShiftSummaryDTO.model_validate(q.shift_financial_summary(session, shift))
 
 
 def list_shifts(session, principal: Principal, register_id: UUID, offset: int, limit: int) -> ShiftPageDTO:
-    _get_register(session, principal, register_id)
+    register = _get_register(session, principal, register_id)
+    _require_cash_figures(session, principal, register.branch_id)
     shifts, total = q.list_shifts_by_register(session, register_id=register_id, offset=offset, limit=limit)
     return ShiftPageDTO(
         items=[q.to_shift_dto(shift, session=session) for shift in shifts],

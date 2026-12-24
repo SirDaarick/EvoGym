@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy.exc import IntegrityError
 
 from app.auth.authorization import AuthorizationDenied, Permission, authorize
+from app.auth.owner import can_operate_reception
 from app.db.models import ClassSampleCheckIn, MemberCheckIn
 from app.db.models.member_check_ins import MemberCheckInVisit
 from app.errors import HttpStatusError, PublicDomainError
@@ -133,6 +134,8 @@ def _open_branch(session, principal: Principal, branch_id: UUID):
         authorize(session, principal.staff_id, Permission.MEMBER_OPERATIONAL_READ, branch_id)
     except AuthorizationDenied:
         raise HttpStatusError(403) from None
+    if not principal.is_admin and not can_operate_reception(session, principal.staff_id, branch_id):
+        raise HttpStatusError(403)  # consulting members does not allow registering entries
     branch = q.get_branch(session, branch_id)
     if branch is None or not branch.is_active:
         raise HttpStatusError(404)

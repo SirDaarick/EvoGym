@@ -3,6 +3,7 @@ from uuid import UUID
 
 from sqlalchemy.exc import IntegrityError
 
+from app.auth.owner import can_operate_reception
 from app.credit import queries as q
 from app.credit.schemas import MemberCreditMovementDTO, MemberCreditMovementPage
 from app.errors import HttpStatusError, http_errors
@@ -14,11 +15,22 @@ def _authorized_branch(principal):
     return None if principal.is_admin else principal.branch_id
 
 
+def _require_reception(session, principal, register_id: UUID) -> None:
+    """Consulting members does not allow taking their money; an unknown register is left to the caller."""
+    register = session.get(q.CashRegister, register_id)
+    if register is None or principal.is_admin:
+        return
+    if register.branch_id != principal.branch_id \
+            or not can_operate_reception(session, principal.staff_id, register.branch_id):
+        raise HttpStatusError(403)
+
+
 def post_credit_deposit(factory, principal, register_id: UUID, payload, idempotency_key: str):
     """Returns (dto, replayed). Collect cash into a member's saldo a favor on the open shift."""
     try:
         with http_errors(*_ERRORS):
             with factory() as session:
+                _require_reception(session, principal, register_id)
                 result = q.post_credit_deposit(
                     session, register_id=register_id, actor_id=principal.staff_id,
                     authorized_branch_id=_authorized_branch(principal), member_id=payload.member_id,
@@ -31,8 +43,7 @@ def post_credit_deposit(factory, principal, register_id: UUID, payload, idempote
             register = session.get(q.CashRegister, register_id)
             if register is None:
                 raise
-            if not principal.is_admin and register.branch_id != principal.branch_id:
-                raise HttpStatusError(403) from None
+            _require_reception(session, principal, register_id)
             row = q.find_deposit_by_key(session, branch_id=register.branch_id, received_by=principal.staff_id,
                                         idempotency_key=idempotency_key)
             if row is None:
