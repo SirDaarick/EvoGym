@@ -16,14 +16,13 @@ import {
   type ReceptionStationChoice,
 } from '../../api/staffCredentialsApi';
 import { AdminStaffDevices } from './AdminStaffDevices';
-import {
+import { 
   AdminAuthClient,
   AdminAuthContractError,
   AdminAuthHttpError,
   AdminAuthNetworkError,
   AdminAuthReauthenticationRequired,
-  type AdminSessionCategory,
-} from '../../api/adminAuthApi';
+  type AdminSessionCategory, approvalCode } from '../../api/adminAuthApi';
 import { adminEntry } from './adminEntry';
 import { AdminSessionProvider, useAdminSession } from './AdminSessionProvider';
 import { getOwnerStatus, type OwnerStatus } from '../../api/adminRoleManagementApi';
@@ -166,6 +165,7 @@ function AdminAccessContent({ category, onCategoryChange, client }: {
     ) : (
       <section aria-label="Autorizar este equipo">
         <p role="status">Abre el enlace que enviamos a tu correo. Después regresa aquí y revisa si ya quedó autorizado.</p>
+        <p>Te pedirá este código: <strong>{approvalCode(approval.approvalId)}</strong></p>
         {status === 'error' && error && <p role="alert">{safeErrorMessage(error)}</p>}
         <button type="button" onClick={() => void checkApproval()} disabled={submitting}>
           {submitting ? 'Revisando…' : 'Ya lo autoricé'}

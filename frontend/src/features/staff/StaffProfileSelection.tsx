@@ -8,7 +8,7 @@ import CodeSlots, { type CodeSlotsStatus } from '../catalog/react-bits/CodeSlots
 import SwipeToast from '../catalog/react-bits/SwipeToast';
 import { useAdminSession } from '../auth/AdminSessionProvider';
 import { useProductAccess } from '../auth/ProductAccessProvider';
-import { AdminAuthHttpError } from '../../api/adminAuthApi';
+import { AdminAuthHttpError, approvalCode } from '../../api/adminAuthApi';
 import type { ProfileBranchChoice, ProfileIdentityChoice } from '../../api/profileAccessApi';
 import { homePath } from '../../app/navigation';
 import { setSelectedStaff, useStaff, type StaffProfile } from './staffStore';
@@ -212,7 +212,7 @@ export function StaffProfileSelection() {
             <Button variant="primary" type="submit" disabled={submitting || totpCode.trim().length < 6}>{submitting ? 'Verificando…' : 'Verificar y entrar'}</Button>
             <Button variant="secondary" type="button" disabled={submitting} onClick={() => { setTotpCode(''); setTotpError(''); admin.cancelPendingApproval(); }}>Cancelar</Button>
           </form>}
-          {admin.status === 'pendingapproval' && admin.approval?.method !== 'totp' && <section className="staff-access-panel" aria-label="Aprobación de dispositivo"><p role="status">Autorizando este dispositivo…</p><Button variant="primary" disabled={submitting} onClick={() => void admin.pollApproval()}>Verificar aprobación</Button></section>}
+          {admin.status === 'pendingapproval' && admin.approval?.method !== 'totp' && <section className="staff-access-panel" aria-label="Aprobación de dispositivo"><p role="status">Autorizando este dispositivo…</p>{admin.approval && <p>Abre el enlace de tu correo y escribe este código: <strong>{approvalCode(admin.approval.approvalId)}</strong></p>}<Button variant="primary" disabled={submitting} onClick={() => void admin.pollApproval()}>Verificar aprobación</Button></section>}
           {showAdminSignIn && !pairingFlowVisible && admin.error && <p className="staff-pin-error" role="alert">{signInErrorMessage(admin.error)}</p>}
           {showAdminSignIn && !pairingFlowVisible && <form className="staff-access-panel" onSubmit={event => void submitAdmin(event)} aria-label="Acceso de administrador">
             <label className="staff-access-field"><span>Usuario Admin</span><input autoComplete="username" name="login_identifier" value={username} onChange={event => setUsername(event.target.value)} disabled={submitting} /></label>

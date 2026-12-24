@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import hashlib
+from types import SimpleNamespace
 
 import pytest
 from pydantic import ValidationError
@@ -398,3 +399,63 @@ def test_removing_the_developer_profile_closes_a_login_without_other_use(gym):
 def test_recovery_refuses_a_short_password(gym):
     body = {"token": "a" * 43, "new_password": "short"}
     assert gym.client.post("/api/v1/auth/recovery/complete", json=body).status_code == 422
+
+
+def test_approving_a_device_needs_the_code_of_the_browser_that_asked(gym):
+    from app.auth.admin import approval_code, approve_admin_login
+    now = datetime.now(timezone.utc)
+    raw = {"good": "g" * 43, "bad": "b" * 43}
+    with gym.factory.begin() as session:
+        rows = {name: AdminLoginApproval(
+            staff_id=gym.admin, category=category, approval_token_digest=hashlib.sha256(token.encode()).hexdigest(),
+            poll_token_digest=hashlib.sha256((token + "poll").encode()).hexdigest(), created_at=now,
+            expires_at=now + timedelta(minutes=5))
+            for (name, token), category in zip(raw.items(), ("computer", "phone"))}
+        session.add_all(rows.values())
+        session.flush()
+        codes = {name: approval_code(row.id) for name, row in rows.items()}
+    wrong = "0000" if codes["bad"] != "0000" else "1111"
+    assert gym.client.post("/api/v1/auth/devices/approve", json={"token": raw["good"]}).status_code == 422
+    assert not approve_admin_login(gym.factory, raw["bad"], uuid4(), code=wrong)
+    assert not approve_admin_login(gym.factory, raw["bad"], uuid4(), code=codes["bad"]), "one try per link"
+    assert approve_admin_login(gym.factory, raw["good"], uuid4(), code=codes["good"].lower())
+
+
+def test_a_whatsapp_sender_over_the_hourly_limit_gets_no_reply(gym, monkeypatch):
+    from app.db.models.notifications import WhatsappInboxMessage
+    from app.gimi import whatsapp
+    monkeypatch.setattr(whatsapp, "MESSAGES_PER_HOUR", 2)
+    for number, sender in enumerate(["5215511112222"] * 3 + ["5215533334444"]):
+        whatsapp._process(gym.factory, {"id": f"wamid.{number}", "from": sender, "type": "text", "text": {"body": "hola"}})
+    with gym.factory() as session:
+        rows = session.query(WhatsappInboxMessage).order_by(WhatsappInboxMessage.provider_message_id).all()
+        assert [row.reply_outbox_id is not None for row in rows] == [True, True, False, True]
+
+
+def test_offline_actor_needs_a_recent_sign_in_in_the_branch(gym):
+    from app.sync.devices import signed_in_around
+    now = datetime.now(timezone.utc)
+    with gym.factory() as session:
+        assert signed_in_around(session, gym.desk, gym.branch, now)
+        assert not signed_in_around(session, gym.desk, gym.other, now)
+        assert not signed_in_around(session, gym.desk, gym.branch, now - timedelta(days=2))
+        assert not signed_in_around(session, uuid4(), gym.branch, now)
+
+
+def test_salary_changes_need_the_compensation_permission(gym):
+    from app.errors import HttpStatusError
+    from app.staff.roster import update_staff_profile
+    from app.staff.schemas import StaffRosterUpdate
+    with gym.factory.begin() as session:
+        profile = StaffRosterProfile(branch_id=gym.branch, full_name="Ana", position="Desk")
+        session.add(profile)
+        session.flush()
+        profile_id = profile.id
+        _assign(session, gym.admin, [Permission.STAFF_ROSTER_READ, Permission.STAFF_ROSTER_MANAGE, Permission.FINANCE_READ])
+    actor = SimpleNamespace(staff_id=gym.admin, is_admin=True, branch_id=None)
+    change = StaffRosterUpdate(monthly_salary_minor=500000)
+    with pytest.raises(HttpStatusError):
+        update_staff_profile(gym.factory, actor, profile_id, change)
+    with gym.factory.begin() as session:
+        _assign(session, gym.admin, [Permission.STAFF_COMPENSATION_READ])
+    assert update_staff_profile(gym.factory, actor, profile_id, change).monthly_salary_minor == 500000

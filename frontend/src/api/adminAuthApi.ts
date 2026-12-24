@@ -110,6 +110,9 @@ async function parseHttpError(response: Response): Promise<AdminAuthHttpError> {
   return new AdminAuthHttpError(response.status, message, code, requestId);
 }
 
+/** Shown by the browser that asks to sign in and typed on the approval page; the server derives the same code. */
+export const approvalCode = (approvalId: string): string => approvalId.slice(-4).toUpperCase();
+
 export class AdminAuthClient {
   readonly #origin: string;
   #category: AdminSessionCategory;
@@ -270,10 +273,10 @@ export class AdminAuthClient {
     return retry;
   }
 
-  async approveDevice(token: string): Promise<void> {
+  async approveDevice(token: string, code: string): Promise<void> {
     if (!isValidEmailToken(token)) throw new AdminAuthContractError();
     const response = await this.#sendPublic('/api/v1/auth/devices/approve', {
-      method: 'POST', body: JSON.stringify({ token }),
+      method: 'POST', body: JSON.stringify({ token, code }),
     });
     if (response.status !== 204) throw await parseHttpError(response);
   }

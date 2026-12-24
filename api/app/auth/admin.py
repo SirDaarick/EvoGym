@@ -262,7 +262,14 @@ def authenticate_admin(session_factory: sessionmaker[Session], login_identifier:
     return result
 
 
-def approve_admin_login(session_factory: sessionmaker[Session], approval_token: str, request_id: UUID, *, clock=utc_now) -> bool:
+def approval_code(approval_id: UUID) -> str:
+    """Shown by the browser that asked to sign in; typing it on the approval page ties both to the same attempt."""
+    return approval_id.hex[-4:].upper()
+
+
+def approve_admin_login(session_factory: sessionmaker[Session], approval_token: str, request_id: UUID, *,
+                        code: str | None = None, clock=utc_now) -> bool:
+    """`code` is None only for the development auto-approval, which has no person comparing screens."""
     if not isinstance(approval_token, str) or len(approval_token) != 43 or any(c not in _TOKEN_CHARS for c in approval_token):
         return False
     digest = _token_digest(approval_token)
@@ -278,6 +285,9 @@ def approve_admin_login(session_factory: sessionmaker[Session], approval_token: 
         if (attempt is None or attempt.staff_id != probe.staff_id or attempt.approved_at is not None
                 or attempt.consumed_at is not None or attempt.revoked_at is not None
                 or now >= _utc(attempt.expires_at)):
+            return False
+        if code is not None and not hmac.compare_digest(code.strip().upper().encode(), approval_code(attempt.id).encode()):
+            attempt.revoked_at = now  # one try: the link belongs to another person's sign-in
             return False
         attempt.approved_at = now
         session.add(AdminAuthEvent(actor_id=attempt.staff_id, subject_staff_id=attempt.staff_id,

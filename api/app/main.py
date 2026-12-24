@@ -272,7 +272,8 @@ class _SmtpDelivery:
     def enqueue_admin_device_approval(self, email: str, link: str):
         self._send(email, "EvoGym: aprobar inicio de sesión",
                    f"Se intentó iniciar sesión como administrador en un equipo nuevo. Si fuiste tú, aprueba el acceso "
-                   f"abriendo este enlace (vence en 30 minutos):\n\n{link}\n\nSi no fuiste tú, cambia tu contraseña.")
+                   f"abriendo este enlace (vence en 30 minutos):\n\n{link}\n\nTe pedirá el código que aparece en ese equipo. "
+                   "Si no fuiste tú, no lo abras y cambia tu contraseña.")
 
     def enqueue_admin_security_notice(self, email: str, category: str):
         self._send(email, "EvoGym: nueva sesión de administrador",

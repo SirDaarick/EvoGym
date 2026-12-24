@@ -66,7 +66,7 @@ Cada equipo nuevo del dueño queda pendiente de aprobación hasta abrir un enlac
 docker logs evogym-api 2>&1 | grep "OPERATOR AUTH"
 ```
 
-Abre el enlace `...?approval_token=...` (válido 30 minutos) y el inicio de sesión pendiente se completa. Los enlaces de recuperación de contraseña aparecen igual. Quien pueda leer ese log puede aprobar equipos del dueño o restablecer su contraseña: limita el acceso al VPS y la retención de logs. Cuando exista un proveedor de correo, se sustituye esta entrega.
+Abre el enlace `...?approval_token=...` (válido 30 minutos), escribe el código que muestra el equipo que quiere entrar y el inicio de sesión pendiente se completa. Los enlaces de recuperación de contraseña aparecen igual. Quien pueda leer ese log puede aprobar equipos del dueño o restablecer su contraseña: limita el acceso al VPS y la retención de logs. Cuando exista un proveedor de correo, se sustituye esta entrega.
 
 ### Autorizar la computadora de recepción (una vez por equipo)
 

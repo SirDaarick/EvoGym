@@ -156,6 +156,9 @@ async def pair_profile_access(request: Request, response: Response, configured=D
     # A code names no account, so every guess tries all the open ones: cap the guesses of all addresses together.
     if not request.app.state.auth_rate_limiter.allow("profile-pairing", 60, 900):
         raise HTTPException(429, "Authentication is temporarily unavailable.")
+    # The code has six digits and names no employee, so bound the guesses of all addresses together.
+    if not request.app.state.auth_rate_limiter.allow("profile-pairing", 60, 600):
+        raise HTTPException(429, "Authentication is temporarily unavailable.")
     binding = await run_in_threadpool(service.pair, factory, request.app.state.password_hash_capacity, body.pairing_code, UUID(request_id()),
                            current_credential=request.cookies.get(_COOKIE_NAME, ""))
     _set_profile_cookie(response, settings, binding.credential)

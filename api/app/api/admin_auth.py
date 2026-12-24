@@ -23,6 +23,7 @@ class LoginBody(BaseModel):
 class DeviceApprovalBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     token: str = Field(min_length=43, max_length=43)
+    code: str = Field(min_length=4, max_length=8)
 
 
 class ApprovalPollBody(BaseModel):
@@ -148,7 +149,7 @@ def recovery_complete(body: RecoveryCompleteBody, request: Request, configured=D
 async def device_approval(request: Request, configured=Depends(_rate_limit)):
     body = await _bounded_body(request, DeviceApprovalBody)
     _settings, factory = configured
-    await run_in_threadpool(service.approve_device, factory, body.token)
+    await run_in_threadpool(service.approve_device, factory, body.token, body.code)
     return None
 
 

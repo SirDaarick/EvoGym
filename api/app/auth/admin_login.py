@@ -63,8 +63,8 @@ def recovery_complete(factory, settings, semaphore: BoundedSemaphore, token: str
         raise HttpStatusError(400)
 
 
-def approve_device(factory, token: str) -> None:
-    if not approve_admin_login(factory, token, UUID(request_id())):
+def approve_device(factory, token: str, code: str) -> None:
+    if not approve_admin_login(factory, token, UUID(request_id()), code=code):
         raise HttpStatusError(400)
 
 

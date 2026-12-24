@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { AdminAuthClient, AdminAuthHttpError } from '../../api/adminAuthApi';
 
 export function AdminDeviceApprovalPage({ token, client }: { token: string; client: AdminAuthClient }) {
+  const [code, setCode] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
@@ -22,7 +23,7 @@ export function AdminDeviceApprovalPage({ token, client }: { token: string; clie
     setError('');
     const submittedToken = token;
     try {
-      await client.approveDevice(submittedToken);
+      await client.approveDevice(submittedToken, code.trim());
       if (active.current && tokenRef.current === submittedToken) {
         setMessage('Device approved. Return to the original browser and check approval status; this page will not sign you in.');
       }
@@ -30,7 +31,7 @@ export function AdminDeviceApprovalPage({ token, client }: { token: string; clie
       if (active.current && tokenRef.current === submittedToken) {
         setError(reason instanceof AdminAuthHttpError && reason.status === 429
           ? 'Demasiados intentos. Espera unos minutos.'
-          : 'Este enlace ya no sirve. Regresa al otro equipo y pide uno nuevo.');
+          : 'El código no coincide o el enlace ya no sirve. Regresa al otro equipo y pide uno nuevo.');
       }
     } finally {
       inFlight.current = false;
@@ -42,8 +43,11 @@ export function AdminDeviceApprovalPage({ token, client }: { token: string; clie
     <h1 id="device-approval-title">Autorizar equipo</h1>
     <p>¿Eres tú quien quiere entrar? Si no lo pediste, no lo autorices.</p>
     {error && <p role="alert">{error}</p>}
-    {message ? <p role="status">{message}</p> : <button type="button" onClick={() => void approve()} disabled={submitting}>
-      {submitting ? 'Autorizando…' : 'Autorizar'}
-    </button>}
+    {message ? <p role="status">{message}</p> : <form onSubmit={event => { event.preventDefault(); void approve(); }}>
+      <label>Código que aparece en el otro equipo<input autoComplete="off" autoCapitalize="characters" maxLength={8} value={code} onChange={event => setCode(event.target.value)} disabled={submitting} /></label>
+      <button type="submit" disabled={submitting || code.trim().length < 4}>
+        {submitting ? 'Autorizando…' : 'Autorizar'}
+      </button>
+    </form>}
   </main>;
 }

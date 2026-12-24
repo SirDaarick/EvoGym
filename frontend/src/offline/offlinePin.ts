@@ -67,6 +67,8 @@ export async function registerOfflinePin(
   pin: string,
   ttlHours = 24,
 ): Promise<void> {
+  const now = new Date();
+  await db.offline_credentials.filter(row => new Date(row.grantExpiresAt) < now).delete();
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const hash = await derivePinHash(pin, salt, PBKDF2_ITERATIONS);
   const expiresAt = new Date(Date.now() + ttlHours * 3600 * 1000).toISOString();
@@ -106,6 +108,7 @@ export async function verifyOfflinePin(
 
   // 2. Check grant TTL
   if (new Date(cred.grantExpiresAt) < now) {
+    await db.offline_credentials.delete(staffId);
     return { success: false, error: 'expired' };
   }
 
@@ -135,6 +138,7 @@ export async function verifyOfflinePin(
 
   if (failed >= MAX_FAILED_ATTEMPTS) {
     // Lock out permanently until online re-authentication
+    cred.hash = ''; // a six-digit PIN can be guessed from its hash, so keep it only while it is useful
     cred.lockedUntil = new Date(now.getTime() + 365 * 24 * 3600 * 1000).toISOString();
     await db.offline_credentials.put(cred);
     return { success: false, error: 'locked', remainingAttempts: 0 };

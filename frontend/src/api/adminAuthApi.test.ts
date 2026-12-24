@@ -189,9 +189,9 @@ describe('AdminAuthClient public email actions', () => {
   it('approves with the configured origin, validates the token, and omits credentials', async () => {
     const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 204 }));
     const api = client(fetchImpl);
-    await api.approveDevice('a'.repeat(43));
+    await api.approveDevice('a'.repeat(43), 'AB12');
     expect(fetchImpl).toHaveBeenCalledWith(`${origin}/api/v1/auth/devices/approve`, expect.objectContaining({
-      method: 'POST', credentials: 'omit', body: JSON.stringify({ token: 'a'.repeat(43) }),
+      method: 'POST', credentials: 'omit', body: JSON.stringify({ token: 'a'.repeat(43), code: 'AB12' }),
     }));
   });
 
@@ -212,7 +212,7 @@ describe('AdminAuthClient public email actions', () => {
   it('rejects malformed tokens without sending requests and does not attach credentials', async () => {
     const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 204 }));
     const api = client(fetchImpl);
-    await expect(api.approveDevice('short')).rejects.toMatchObject({ kind: 'contract' });
+    await expect(api.approveDevice('short', 'AB12')).rejects.toMatchObject({ kind: 'contract' });
     await expect(api.completeRecovery('bad', 'synthetic-new-password')).rejects.toMatchObject({ kind: 'contract' });
     expect(fetchImpl).not.toHaveBeenCalled();
   });
@@ -220,7 +220,7 @@ describe('AdminAuthClient public email actions', () => {
   it.each([400, 429])('keeps public-action HTTP failures generic for status %s', async status => {
     const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify({ detail: 'private token diagnostic' }), { status }));
     const api = client(fetchImpl);
-    await expect(api.approveDevice('e'.repeat(43))).rejects.toMatchObject({
+    await expect(api.approveDevice('e'.repeat(43), 'AB12')).rejects.toMatchObject({
       status, message: expect.not.stringContaining('private token diagnostic'),
     });
   });

@@ -1,13 +1,13 @@
 from datetime import datetime, timedelta, timezone
 import logging
 from hashlib import sha256
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, event, select
 from sqlalchemy.orm import sessionmaker
 
-from app.auth.admin import _jwt, approve_admin_login
+from app.auth.admin import _jwt, approval_code, approve_admin_login
 from app.auth.passwords import hash_admin_password
 from app.db.base import Base
 from app.db.models import AdminAuthEvent, AdminLoginApproval, AdminPasswordCredential, RoleGrant, StaffSession, StaffUser
@@ -54,7 +54,8 @@ def complete_device_login(client, delivery, login, password, category="computer"
     assert poll["status"] == "approval_required"
     assert poll["poll_token"] not in delivery.approval_links[-1][1]
     approval_token = delivery.approval_links[-1][1].split("approval_token=", 1)[1]
-    assert client.post("/api/v1/auth/devices/approve", json={"token": approval_token}).status_code == 204
+    assert client.post("/api/v1/auth/devices/approve", json={
+        "token": approval_token, "code": approval_code(UUID(poll["approval_id"]))}).status_code == 204
     return client.post(f"/api/v1/auth/devices/approval/{poll['approval_id']}/poll", json={"poll_token": poll["poll_token"]})
 
 
@@ -238,7 +239,7 @@ def test_approval_poll_replacement_sends_security_notice(tmp_path):
                 })
                 assert pending.status_code == 202
                 approval_token = delivery.approval_links[-1][1].split("approval_token=", 1)[1]
-                assert untrusted_browser.post("/api/v1/auth/devices/approve", json={"token": approval_token}).status_code == 204
+                assert untrusted_browser.post("/api/v1/auth/devices/approve", json={"token": approval_token, "code": approval_code(UUID(pending.json()["approval_id"]))}).status_code == 204
                 assert delivery.notices == []
                 polled = untrusted_browser.post(
                     f"/api/v1/auth/devices/approval/{pending.json()['approval_id']}/poll",
@@ -265,7 +266,7 @@ def test_trusted_login_supersedes_approved_unpolled_attempt(tmp_path):
                 })
                 assert pending.status_code == 202
                 approval_token = delivery.approval_links[-1][1].split("approval_token=", 1)[1]
-                assert untrusted_browser.post("/api/v1/auth/devices/approve", json={"token": approval_token}).status_code == 204
+                assert untrusted_browser.post("/api/v1/auth/devices/approve", json={"token": approval_token, "code": approval_code(UUID(pending.json()["approval_id"]))}).status_code == 204
                 trusted_login = trusted_browser.post("/api/v1/auth/sessions", json={
                     "login_identifier": "owner@example.invalid", "password": "synthetic-admin-password", "category": "computer",
                 })

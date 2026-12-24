@@ -63,6 +63,7 @@ describe('offlinePin authentication', () => {
       expect(fifth.error).toBe('locked');
     }
 
+    expect((await db.offline_credentials.get('staff-1'))?.hash).toBe('');
     // Even with the correct PIN, it is now locked
     const lockedTry = await verifyOfflinePin(db, 'staff-1', '1234');
     expect(lockedTry.success).toBe(false);
@@ -82,5 +83,6 @@ describe('offlinePin authentication', () => {
     if (!result.success) {
       expect(result.error).toBe('expired');
     }
+    expect(await db.offline_credentials.count()).toBe(0);
   });
 });
