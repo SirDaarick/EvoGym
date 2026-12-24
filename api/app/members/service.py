@@ -208,6 +208,9 @@ def get_member(factory, principal: Principal, member_id: UUID) -> MemberDetailDT
 
 def update_member(factory, principal: Principal, member_id: UUID, payload) -> MemberDetailDTO:
     with factory() as session:
+        if payload.status is not None and not principal.is_admin:
+            if payload.status != _require_member(session, member_id).status:
+                raise HttpStatusError(403)  # suspending or reactivating a member is an Admin decision
         member = q.update_member(session, member_id, payload)
         if member is None:
             raise _not_found()

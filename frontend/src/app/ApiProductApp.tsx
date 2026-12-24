@@ -130,8 +130,8 @@ export function ApiProductApp() {
     }
   }
   async function switchProfile() {
-    // Where reception has its own authorization, nothing depends on the Admin session staying open.
-    await (isAdmin && access.device ? access.exit() : access.leaveProfile());
+    // Whoever uses this computer next must not find the Admin session open.
+    await (isAdmin ? access.exit() : access.leaveProfile());
     navigate('/profiles');
   }
   async function unlinkDevice() {
@@ -175,7 +175,7 @@ export function ApiProductApp() {
   } else if (pathname === '/owner/gimi' && isAdmin && admin.status === 'authenticated') {
     content = <GimiDashboard apiRequest={apiRequest} />;
   } else if (pathname === '/owner/expenses' && isAdmin && admin.status === 'authenticated') {
-    content = <ExpenseReport apiRequest={apiRequest} />;
+    content = <ExpenseReport apiRequest={apiRequest} canVoid={isOwner} />;
   } else if (pathname === '/owner/staff' && canManageEmployees && admin.status === 'authenticated') {
     content = <><ApiStaffManagement /><ReceptionStations /></>;
   } else if (pathname === '/owner/permissions' && isOwner && admin.status === 'authenticated') {

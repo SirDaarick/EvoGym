@@ -34,10 +34,12 @@ const defaultCollectionTable: TableState = { sorting: [{ id: 'recordedAt', desc:
 const defaultExpenseTable: TableState = { sorting: [{ id: 'recordedAt', desc: true }], pagination: { pageIndex: 0, pageSize: 20 } };
 
 export interface ExpenseReportProps {
+  /** Only the owner may void an expense. */
+  canVoid?: boolean;
   apiRequest: AuthenticatedRequest;
 }
 
-export function ExpenseReport({ apiRequest }: ExpenseReportProps) {
+export function ExpenseReport({ apiRequest, canVoid = true }: ExpenseReportProps) {
   const [params, setParams] = useSearchParams();
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City' }).format(new Date());
   const range = { from: params.get('from') ?? `${today.slice(0, 7)}-01`, to: params.get('to') ?? today };
@@ -282,7 +284,7 @@ export function ExpenseReport({ apiRequest }: ExpenseReportProps) {
           ? <>{expenseError && <p role="alert">{expenseError}</p>}
           <ExpensesView items={expenseItems} loading={expenseLoading} filters={expenseFilters} onFiltersChange={updateExpenseFilters} table={expenseTable}
             onAdd={() => setBusinessOpen(true)}
-            onVoid={async (id, reason) => { await voidExpense(apiRequest, id, reason); setExpenseRefresh(value => value + 1); }}
+            onVoid={canVoid ? async (id, reason) => { await voidExpense(apiRequest, id, reason); setExpenseRefresh(value => value + 1); } : undefined}
             branches={expenseBranches} selectedBranchId={selectedBranchId} onBranchChange={globalBranch ? undefined : setSelectedBranchId}
             setSorting={updater => updateSorting(setExpenseTable, updater)} setPagination={updater => updatePagination(setExpenseTable, updater)} />
           <GastoModal isOpen={businessOpen} onClose={() => setBusinessOpen(false)} apiRequest={apiRequest} mode="business" branches={expenseBranches} onSaved={() => { setBusinessOpen(false); setExpenseRefresh(value => value + 1); }} /></>

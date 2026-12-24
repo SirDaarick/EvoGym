@@ -459,3 +459,28 @@ def test_salary_changes_need_the_compensation_permission(gym):
     with gym.factory.begin() as session:
         _assign(session, gym.admin, [Permission.STAFF_COMPENSATION_READ])
     assert update_staff_profile(gym.factory, actor, profile_id, change).monthly_salary_minor == 500000
+
+
+def test_only_the_owner_voids_expenses(gym):
+    with gym.factory.begin() as session:
+        _assign(session, gym.admin, [Permission.FINANCE_READ])
+        row = Expense(branch_id=gym.branch, shift_id=None, category="general", concept="Agua", payee_name="Tienda",
+                      amount_minor=5000, payment_method="transfer", recorded_by_id=gym.owner,
+                      idempotency_key="water-1", request_fingerprint="b" * 64)
+        session.add(row)
+        session.flush()
+        url = f"/api/v1/expenses/{row.id}/void"
+    owner, manager = gym.login("owner@example.invalid"), gym.login("manager@example.invalid")
+    assert gym.client.post(url, headers=manager, json={"reason": "Duplicate"}).status_code == 403
+    assert gym.client.post(url, headers=owner, json={"reason": "Duplicate"}).status_code == 200
+
+
+def test_reception_edits_a_member_but_not_its_status(gym):
+    created = gym.client.post("/api/v1/members", headers=gym.desk_headers, json={
+        "member_number": "SOC-STATUS", "full_name": "Eva Sol", "phone": "5550001111"})
+    assert created.status_code == 201, created.text
+    url, status = f"/api/v1/members/{created.json()['id']}", created.json()["status"]
+    assert gym.client.patch(url, headers=gym.desk_headers, json={"full_name": "Eva Luna", "status": status}).status_code == 200
+    assert gym.client.patch(url, headers=gym.desk_headers, json={"status": "suspended"}).status_code == 403
+    owner = gym.login("owner@example.invalid")
+    assert gym.client.patch(url, headers=owner, json={"status": "suspended"}).status_code == 200

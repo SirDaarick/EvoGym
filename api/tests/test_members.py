@@ -1141,27 +1141,29 @@ def test_update_member_patch_endpoint(tmp_path):
 
         with TestClient(app) as client:
             admin_headers = approved_admin_headers(client, delivery, "admin@example.invalid", "super-secret-password")
-            # 1. Receptionist updates full_name, phone, and status
+            # 1. Receptionist updates full_name and phone; the status is an Admin decision
+            refused = client.patch(f"/api/v1/members/{m_id}", headers=recep_headers, json={"status": "suspended"})
+            assert refused.status_code == 403
             patch_data = {
                 "full_name": "Updated Name",
                 "phone": "555-999-8888",
-                "status": "suspended",
             }
             res_r = client.patch(f"/api/v1/members/{m_id}", headers=recep_headers, json=patch_data)
             assert res_r.status_code == 200
             data_r = res_r.json()
             assert data_r["full_name"] == "Updated Name"
             assert data_r["phone"] == "555-999-8888"
-            assert data_r["status"] == "suspended"
+            assert data_r["status"] == "active"
             assert data_r["preferred_name"] == "OrigNick"  # Unchanged
             assert data_r["notes"] is None  # D-012: Receptionist receives null notes
 
             # 2. Admin updates preferred_name -> Admin receives populated notes
-            patch_admin = {"preferred_name": "NewNick"}
+            patch_admin = {"preferred_name": "NewNick", "status": "suspended"}
             res_a = client.patch(f"/api/v1/members/{m_id}", headers=admin_headers, json=patch_admin)
             assert res_a.status_code == 200
             data_a = res_a.json()
             assert data_a["preferred_name"] == "NewNick"
+            assert data_a["status"] == "suspended"
             assert data_a["notes"] == "Confidential member note."
 
             # 3. Nonexistent member returns 404 Not Found
