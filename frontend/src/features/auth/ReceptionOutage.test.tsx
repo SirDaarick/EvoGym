@@ -3,7 +3,8 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
 import { AdminAuthClient } from '../../api/adminAuthApi';
-import * as offlinePin from '../../offline/offlinePin';
+import { openLocalDb } from '../../offline/db';
+import { registerOfflineKey } from '../../offline/offlineKey';
 import { ProductAccessProvider, useProductAccess } from './ProductAccessProvider';
 import { ReceptionLock } from './ReceptionLock';
 
@@ -21,7 +22,6 @@ it('keeps the server session when the screen is unlocked during an internet outa
   let live = '';
   let issued = 0;
   vi.spyOn(navigator, 'onLine', 'get').mockImplementation(() => online);
-  const enrolled = vi.spyOn(offlinePin, 'registerOfflinePin');
   const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     if (!online) throw new TypeError('offline');
     const path = new URL(String(input), API).pathname;
@@ -41,22 +41,29 @@ it('keeps the server session when the screen is unlocked during an internet outa
   render(<MemoryRouter><ProductAccessProvider client={new AdminAuthClient({ apiOrigin: API, fetchImpl })} apiOrigin={API} fetchImpl={fetchImpl}><Probe /></ProductAccessProvider></MemoryRouter>);
   await waitFor(() => expect(access.loading).toBe(false));
   await act(async () => { await access.enter(access.identities[0], access.identities[0].branch_profiles[0], '246810'); });
-  await act(async () => { await enrolled.mock.results[0].value; });
+  await act(async () => { await registerOfflineKey(openLocalDb(), E, 'gato verde 77'); });
+  const connection = (value: boolean) => act(() => { online = value; window.dispatchEvent(new Event(value ? 'online' : 'offline')); });
 
-  const field = () => screen.queryByLabelText('Ingresa el PIN de seis dígitos para Ana Perez');
+  const field = () => screen.queryByLabelText(online ? 'Ingresa el PIN de seis dígitos para Ana Perez' : 'Clave sin internet de Ana Perez');
   const lockAndUnlock = async () => {
     // The idle timer starts again a moment after unlocking, so keep the clock moving until it fires.
     for (let tries = 0; tries < 5 && !field(); tries++) {
       await act(async () => { vi.advanceTimersByTime(16 * 60_000); await new Promise(resolve => setTimeout(resolve, 50)); });
     }
     expect(field()).not.toBeNull();
-    fireEvent.change(field()!, { target: { value: '246810' } });
+    if (!online) {
+      fireEvent.change(field()!, { target: { value: '246810' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Entrar sin internet' }));
+      await screen.findByText(/Clave incorrecta/, undefined, { timeout: 5000 });
+    }
+    fireEvent.change(field()!, { target: { value: online ? '246810' : 'gato verde 77' } });
+    if (!online) fireEvent.click(screen.getByRole('button', { name: 'Entrar sin internet' }));
     await waitFor(() => expect(field()).toBeNull(), { timeout: 5000 });
   };
 
-  online = false;
+  connection(false);
   await lockAndUnlock();
-  online = true;
+  connection(true);
   expect((await access.request('/api/v1/members')).status).toBe(200);
   await lockAndUnlock();
   await lockAndUnlock();

@@ -107,6 +107,8 @@ export class EvoGymLocalDB extends Dexie {
       receipts: '&event_id',
       local_check_ins: '++id, member_id, recorded_at',
     });
+    // Version 1 kept hashes of six-digit PINs, which can be guessed; staff now create a longer key.
+    this.version(2).stores({}).upgrade(tx => tx.table('offline_credentials').clear());
   }
 }
 

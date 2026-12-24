@@ -20,7 +20,7 @@ La documentación existente se contradice: `08` describe un esquema store-and-fo
 | **F5-D4** | **Idempotencia por `(event_id, payload_hash)`.** Si llega el mismo par otra vez, se devuelve el recibo original (`duplicate`). Si llega el mismo `event_id` con otro hash, se rechaza (`rejected` / `payload_hash_mismatch`), se registra un evento de seguridad y **nunca se aplica**. |
 | **F5-D5** | **Reconciliación por auditoría.** Las diferencias de inventario, de caja, de reloj o de permisos generan **banderas de auditoría** ligadas al turno. La cola nunca se bloquea y nunca se revierte una transacción ya ocurrida físicamente (el dinero está en el cajón y el socio ya entró). |
 | **F5-D6** | **Delta por timestamp de actualización.** El cursor es `(changed_at, id)` con desempate por id. Si el cursor tiene más de `SYNC_DELTA_MAX_AGE_DAYS` (7), la respuesta trae `snapshot_required: true` y el cliente vuelve a hacer bootstrap. |
-| **F5-D7** | **El PIN offline usa un hash dedicado del dispositivo.** El hash se calcula en el cliente con PBKDF2-SHA256 de WebCrypto (310 000 iteraciones y sal aleatoria por dispositivo y empleado) cuando el empleado inicia sesión **online** con su PIN. El hash bcrypt del servidor **nunca sale del servidor**. No se agrega ninguna dependencia. |
+| **F5-D7** | **Sin internet se entra con una clave propia, no con el PIN.** El empleado la crea con internet en cada equipo (mínimo 12 caracteres, confirmada con su PIN) y se guarda como PBKDF2-SHA256 de WebCrypto (310 000 iteraciones y sal aleatoria). Nada derivado del PIN de seis dígitos se guarda en el equipo, porque se podría adivinar. El hash bcrypt del servidor **nunca sale del servidor**. No se agrega ninguna dependencia. |
 | **F5-D8** | **TTL de la autorización offline: 24 h.** Es configurable con `EVOGYM_SYNC_OFFLINE_GRANT_TTL_HOURS=24`. Se cuenta desde el último login online exitoso de ese empleado en ese dispositivo. Al sincronizar, el servidor revalida los permisos de cada actor. |
 | **F5-D9** | **Check-ins cercanos (<5 min, D-033).** Se **vinculan** a la misma visita y se conservan como eventos auditables separados; no se descartan. La ventana es fija desde el primer acceso, se mide con `client_recorded_at`, y exactamente 300 s inicia una visita nueva. Esto corrige la redacción "deduplicación" de T5.8. |
 | **F5-D10** | **Reloj (D-033).** El cliente envía un ancla `{server_anchor_utc, monotonic_delta_ms}`, obtenida de `/sync/status` y del helper existente `offlineClock.ts`. Si el desfase supera 5 min, o no hay ancla, el evento se marca `clock_skew` o `unverified_clock`. Nunca se rechaza ni se corrige. |
@@ -347,7 +347,7 @@ frontend/src/offline/
   rosterDelta.ts        # aplica páginas delta atómicamente y luego avanza el cursor
   flushManager.ts       # vaciado por lotes, backoff, Web Lock 'evogym-flush'
   connectivity.ts       # online/offline hint + heartbeat /sync/status
-  offlinePin.ts         # PBKDF2 derive/verify, TTL, lockout local
+  offlineKey.ts         # PBKDF2 derive/verify, TTL, lockout local
   SyncProvider.tsx      # contexto: {status, pendingCount, lastSyncAt, flushNow}
   OfflineStatusBadge.tsx
   RequiresOnline.tsx    # wrapper UI "Requiere internet"
@@ -404,8 +404,8 @@ frontend/src/offline/
 - Con `snapshot_required` se repite el bootstrap y se conserva la cola.
 
 ### 4.6 T5.7 — PIN offline
-- En `ProductAccessProvider.enter()`, después de un login online exitoso, se llama a `offlinePin.remember(staffId, branchId, pin, ttlHours)`. Esa función genera la sal aleatoria, deriva con PBKDF2-SHA256 (310 000 iteraciones) y guarda `grantExpiresAt = now + 24h`.
-- Cuando la app está offline, `StaffProfileSelection` permite entrar con el PIN contra `offline_credentials`. Las reglas son:
+- `offlineKey.ts` guarda la clave sin internet (`registerOfflineKey`). Cada login online exitoso en `ProductAccessProvider.enter()` renueva su vigencia de 24 horas; un PIN rechazado por el servidor la suspende.
+- Cuando la app está offline, `StaffProfileSelection` y `ReceptionLock` piden esa clave en lugar del PIN. Las reglas son:
   - 5 intentos fallidos producen un bloqueo local de 5 minutos;
   - la comparación es en tiempo constante;
   - un grant expirado muestra *"Autorización offline vencida: conéctate para iniciar sesión"*.
@@ -510,7 +510,7 @@ El orquestador corrige o reasigna lo que haga falta, y después hace commit con 
 |---|---|---|
 | **B3: backend-ingesta** | T5.5, T5.8, T5.9: `ingest.py`, `reconcile.py`, `flags.py`, `api/sync/events.py`, `api/sync/audit.py`, `contingency_flags_count` en `shift_financial_summary` | `app/sync/{ingest,reconcile,flags}.py`, `app/api/sync/{events,audit}.py`, tests `test_sync_ingest.py`, `test_sync_reconcile.py`, `test_sync_cash_reconciliation.py`, `test_sync_ingest_postgres.py` |
 | **B4: backend-bootstrap-delta** | T5.4 y T5.6: `bootstrap.py`, `roster.py`, `api/sync/bootstrap.py` (incluye `/status`), `api/sync/delta.py` | `app/sync/{bootstrap,roster}.py`, `app/api/sync/{bootstrap,delta}.py`, tests `test_sync_bootstrap.py`, `test_sync_roster_delta.py` |
-| **F2: frontend-dispatcher** | T5.3 completo (dispatcher y proyecciones), `syncApi.ts`, `bootstrap.ts`, `rosterDelta.ts`, T5.7 `offlinePin.ts` con su enganche en `ProductAccessProvider` y `StaffProfileSelection` | `src/offline/{dispatcher,syncApi,bootstrap,rosterDelta,offlinePin}.ts`, `features/auth/ProductAccessProvider.tsx`, `features/staff/StaffProfileSelection.tsx` y sus tests |
+| **F2: frontend-dispatcher** | T5.3 completo (dispatcher y proyecciones), `syncApi.ts`, `bootstrap.ts`, `rosterDelta.ts`, T5.7 `offlineKey.ts` con su enganche en `ProductAccessProvider` y `StaffProfileSelection` | `src/offline/{dispatcher,syncApi,bootstrap,rosterDelta,offlinePin}.ts`, `features/auth/ProductAccessProvider.tsx`, `features/staff/StaffProfileSelection.tsx` y sus tests |
 
 **Verificación V2:**
 - ejecuta las suites;

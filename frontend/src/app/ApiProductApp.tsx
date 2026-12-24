@@ -3,6 +3,7 @@ import { listCashRegisters, SHIFT_CHANGED_EVENT, type ApiRequest, type CashRegis
 import { Link, Navigate, useLocation, useNavigate } from 'react-router';
 import { useProductAccess } from '../features/auth/ProductAccessProvider';
 import { useAdminSession } from '../features/auth/AdminSessionProvider';
+import { OfflineKeySetup } from '../features/auth/OfflineKey';
 import { ReceptionLock } from '../features/auth/ReceptionLock';
 import { MemberSearch } from '../features/members/MemberSearch';
 import { ApiMembers, ApiMemberDetail, ApiNewMember } from './ApiMembers';
@@ -95,6 +96,7 @@ export function ApiProductApp() {
   const navigate = useNavigate();
   const principal = access.principal;
   const [reporting, setReporting] = useState(false);
+  const [offlineKeyOpen, setOfflineKeyOpen] = useState(false);
   const errorRequest = !principal ? null : principal.kind === 'admin' ? admin.request : access.request;
   useEffect(() => errorRequest ? watchBrowserErrors(errorRequest) : undefined, [errorRequest]);
   if (!principal) return <Navigate to="/" replace />;
@@ -146,6 +148,7 @@ export function ApiProductApp() {
     }
   }
   const appSidebarItems = [
+    ...(isAdmin ? [] : [{ label: 'Clave sin internet', icon: 'key' as const, onClick: () => setOfflineKeyOpen(true) }]),
     { label: 'Reportar un problema', icon: 'report' as const, onClick: () => setReporting(true) },
     { label: 'Cambiar perfil', icon: 'switch' as const, onClick: () => void switchProfile() },
     { label: 'Cerrar sesión', icon: 'logout' as const, onClick: () => void signOut() },
@@ -221,5 +224,5 @@ export function ApiProductApp() {
     sidebarBottomItems={appSidebarItems}
     afterMain={<>{!monitorOnly && pathname !== '/owner/gimi' && <GimiChatWidget key={principal.identity.id} role={role} request={apiRequest} />}
       {reporting && <ReportProblem request={apiRequest} page={pathname} onClose={() => setReporting(false)} />}<ReceptionLock onLeave={switchProfile} /></>}
-  >{content}</ApplicationShell></AdminBranchProvider>;
+  >{!isAdmin && <OfflineKeySetup key={principal.identity.id} staffId={principal.identity.id} open={offlineKeyOpen} onOpen={() => setOfflineKeyOpen(true)} onClose={() => setOfflineKeyOpen(false)} />}{content}</ApplicationShell></AdminBranchProvider>;
 }

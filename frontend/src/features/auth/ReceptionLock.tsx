@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import CodeSlots from '@/features/catalog/react-bits/CodeSlots';
 import { ReceptionDialog } from '@/features/reception/ReceptionDialog';
 import { Button } from '@/shared/ui';
+import { useOnlineHint } from '../../offline/connectivity';
+import { OfflineKeyEntry } from './OfflineKey';
 import { useProductAccess } from './ProductAccessProvider';
 import './ReceptionLock.css';
 
@@ -35,6 +37,7 @@ function useIdle(enabled: boolean, idleMs: number, onIdle: () => void) {
 export function ReceptionLock({ onLeave }: { onLeave: () => Promise<void> }) {
   const access = useProductAccess();
   const { principal, locked } = access;
+  const online = useOnlineHint();
   const [pin, setPin] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -54,7 +57,7 @@ export function ReceptionLock({ onLeave }: { onLeave: () => Promise<void> }) {
     try {
       const outcome = await access.enter(principal.identity, principal.branch, code);
       if (outcome?.kind === 'setup_required') setError('Tu PIN cambió. Toca "Cambiar de perfil" para configurar el nuevo.');
-    } catch { setError('El PIN no pudo verificarse. Inténtalo de nuevo.'); }
+    } catch (reason) { setError(online ? 'El PIN no pudo verificarse. Inténtalo de nuevo.' : (reason as Error).message); }
     finally { setPin(''); setBusy(false); }
   }
   async function leave() {
@@ -65,11 +68,12 @@ export function ReceptionLock({ onLeave }: { onLeave: () => Promise<void> }) {
   return <ReceptionDialog labelledBy="reception-lock-title" onClose={() => undefined} dismissible={false}>
     <div className="reception-lock">
       <h2 id="reception-lock-title">{principal.identity.display_name}</h2>
-      <p className="muted">Pantalla bloqueada. Ingresa tu PIN para seguir donde estabas.</p>
-      <CodeSlots length={6} value={pin} onChange={value => { setPin(value); setError(''); }} onComplete={value => void unlock(value)}
+      <p className="muted">Pantalla bloqueada. {online ? 'Ingresa tu PIN' : 'No hay internet: escribe tu clave sin internet'} para seguir donde estabas.</p>
+      {!online && <OfflineKeyEntry name={principal.identity.display_name} busy={busy} error={error} onSubmit={unlock} />}
+      {online && <CodeSlots length={6} value={pin} onChange={value => { setPin(value); setError(''); }} onComplete={value => void unlock(value)}
         status={error ? 'error' : 'idle'} mask autoFocus ariaLabel={`Ingresa el PIN de seis dígitos para ${principal.identity.display_name}`}
-        accentColor="var(--color-primary)" slotColor="var(--color-canvas)" inkColor="var(--color-ink)" digitColor="var(--color-ink)" />
-      {error && <p className="staff-pin-error" role="alert">{error}</p>}
+        accentColor="var(--color-primary)" slotColor="var(--color-canvas)" inkColor="var(--color-ink)" digitColor="var(--color-ink)" />}
+      {online && error && <p className="staff-pin-error" role="alert">{error}</p>}
       <Button variant="secondary" disabled={busy} onClick={() => void leave()}>Cambiar de perfil</Button>
       <small className="muted">Al cambiar de perfil se descarta la venta que no se haya cobrado. La caja sigue abierta.</small>
     </div>

@@ -5,6 +5,7 @@
  * lightweight heartbeat checks to /api/v1/sync/status.
  */
 
+import { useSyncExternalStore } from 'react';
 import type { EvoGymLocalDB } from './db';
 import { getSyncStatus } from './syncApi';
 
@@ -21,6 +22,17 @@ export function isOnlineHint(): boolean {
     return true;
   }
 }
+
+function watchOnlineHint(onChange: () => void) {
+  window.addEventListener('online', onChange);
+  window.addEventListener('offline', onChange);
+  return () => {
+    window.removeEventListener('online', onChange);
+    window.removeEventListener('offline', onChange);
+  };
+}
+
+export const useOnlineHint = () => useSyncExternalStore(watchOnlineHint, isOnlineHint);
 
 class ConnectivityManager {
   private _isOnline = isOnlineHint();

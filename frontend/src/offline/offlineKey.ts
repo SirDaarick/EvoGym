@@ -1,5 +1,8 @@
 /**
- * Offline staff PIN authentication with WebCrypto PBKDF2-SHA256 (T5.11).
+ * Offline staff key with WebCrypto PBKDF2-SHA256 (T5.11).
+ *
+ * The key is separate from the six-digit PIN: whoever controls the computer can copy the stored hash and try every
+ * PIN in minutes, so nothing derived from the PIN is ever kept here.
  *
  * Rules:
  * - 24-hour grant TTL from last online authentication.
@@ -12,6 +15,16 @@ import type { EvoGymLocalDB, OfflineCredentialRow } from './db';
 const PBKDF2_ITERATIONS = 310_000;
 const KEY_LENGTH_BITS = 256;
 const MAX_FAILED_ATTEMPTS = 5;
+const GRANT_HOURS = 24;
+export const OFFLINE_KEY_MIN_LENGTH = 12;
+
+/** Why a new key is not acceptable, in the words shown to staff; null when it is fine. */
+export function offlineKeyProblem(key: string): string | null {
+  const clean = key.trim();
+  if (clean.length < OFFLINE_KEY_MIN_LENGTH) return `Usa al menos ${OFFLINE_KEY_MIN_LENGTH} caracteres.`;
+  if (!/\p{L}/u.test(clean) || new Set(clean.toLowerCase()).size < 6) return 'Usa varias palabras, o letras y números; no solo números ni caracteres repetidos.';
+  return null;
+}
 
 function toHex(buffer: ArrayBuffer): string {
   const bytes = new Uint8Array(buffer);
@@ -39,11 +52,11 @@ export function timingSafeEqual(a: Uint8Array, b: Uint8Array): boolean {
   return diff === 0;
 }
 
-async function derivePinHash(pin: string, salt: Uint8Array, iterations = PBKDF2_ITERATIONS): Promise<string> {
+async function deriveKeyHash(key: string, salt: Uint8Array, iterations = PBKDF2_ITERATIONS): Promise<string> {
   const encoder = new TextEncoder();
   const keyMaterial = await crypto.subtle.importKey(
     'raw',
-    encoder.encode(pin),
+    encoder.encode(key.trim().normalize('NFC')),
     { name: 'PBKDF2' },
     false,
     ['deriveBits'],
@@ -61,24 +74,39 @@ async function derivePinHash(pin: string, salt: Uint8Array, iterations = PBKDF2_
   return toHex(derivedBits);
 }
 
-export async function registerOfflinePin(
+const grantEnd = (ttlHours: number) => new Date(Date.now() + ttlHours * 3600 * 1000).toISOString();
+
+export async function hasOfflineKey(db: EvoGymLocalDB, staffId: string): Promise<boolean> {
+  return (await db.offline_credentials.get(staffId)) !== undefined;
+}
+
+/** Another 24 hours, and a clean count, each time the server accepts this person's PIN. */
+export async function renewOfflineGrant(db: EvoGymLocalDB, staffId: string): Promise<void> {
+  await db.offline_credentials.update(staffId, { grantExpiresAt: grantEnd(GRANT_HOURS), failedAttempts: 0, lockedUntil: null });
+}
+
+/** The server refused this person's PIN: the key stops working until the server accepts it again. */
+export async function suspendOfflineGrant(db: EvoGymLocalDB, staffId: string): Promise<void> {
+  await db.offline_credentials.update(staffId, { grantExpiresAt: new Date(0).toISOString() });
+}
+
+export async function registerOfflineKey(
   db: EvoGymLocalDB,
   staffId: string,
-  pin: string,
-  ttlHours = 24,
+  key: string,
+  ttlHours = GRANT_HOURS,
 ): Promise<void> {
-  const now = new Date();
-  await db.offline_credentials.filter(row => new Date(row.grantExpiresAt) < now).delete();
+  const problem = offlineKeyProblem(key);
+  if (problem) throw new Error(problem);
   const salt = crypto.getRandomValues(new Uint8Array(16));
-  const hash = await derivePinHash(pin, salt, PBKDF2_ITERATIONS);
-  const expiresAt = new Date(Date.now() + ttlHours * 3600 * 1000).toISOString();
+  const hash = await deriveKeyHash(key, salt, PBKDF2_ITERATIONS);
 
   const credential: OfflineCredentialRow = {
     staff_id: staffId,
     salt: toHex(salt.buffer),
     hash,
     iterations: PBKDF2_ITERATIONS,
-    grantExpiresAt: expiresAt,
+    grantExpiresAt: grantEnd(ttlHours),
     failedAttempts: 0,
     lockedUntil: null,
   };
@@ -86,17 +114,17 @@ export async function registerOfflinePin(
   await db.offline_credentials.put(credential);
 }
 
-export type VerifyPinResult =
+export type VerifyKeyResult =
   | { success: true; expiresAt: number }
-  | { success: false; error: 'not_enrolled' | 'expired' | 'locked' | 'invalid_pin'; remainingAttempts?: number };
+  | { success: false; error: 'not_enrolled' | 'expired' | 'locked' | 'invalid_key'; remainingAttempts?: number };
 
-export async function verifyOfflinePin(
+export async function verifyOfflineKey(
   db: EvoGymLocalDB,
   staffId: string,
-  pin: string,
+  key: string,
   now: Date = new Date(),
-): Promise<VerifyPinResult> {
-  // Count the attempt before checking the PIN: two tabs at once must not get extra tries.
+): Promise<VerifyKeyResult> {
+  // Count the attempt before checking the key: two tabs at once must not get extra tries.
   const cred = await db.transaction('rw', db.offline_credentials, async () => {
     const row = await db.offline_credentials.get(staffId);
     if (row && !(row.lockedUntil && new Date(row.lockedUntil) > now) && new Date(row.grantExpiresAt) >= now) {
@@ -115,13 +143,12 @@ export async function verifyOfflinePin(
 
   // 2. Check grant TTL
   if (new Date(cred.grantExpiresAt) < now) {
-    await db.offline_credentials.delete(staffId);
     return { success: false, error: 'expired' };
   }
 
   // 3. Compute hash and compare timing-safely
   const salt = fromHex(cred.salt);
-  const candidateHash = await derivePinHash(pin, salt, cred.iterations);
+  const candidateHash = await deriveKeyHash(key, salt, cred.iterations);
 
   const isMatch = timingSafeEqual(
     fromHex(candidateHash),
@@ -140,11 +167,10 @@ export async function verifyOfflinePin(
   if (failed >= MAX_FAILED_ATTEMPTS) {
     // Lock out permanently until online re-authentication
     await db.offline_credentials.update(staffId, {
-      hash: '', // a six-digit PIN can be guessed from its hash, so keep it only while it is useful
       lockedUntil: new Date(now.getTime() + 365 * 24 * 3600 * 1000).toISOString(),
     });
     return { success: false, error: 'locked', remainingAttempts: 0 };
   }
 
-  return { success: false, error: 'invalid_pin', remainingAttempts: remaining };
+  return { success: false, error: 'invalid_key', remainingAttempts: remaining };
 }

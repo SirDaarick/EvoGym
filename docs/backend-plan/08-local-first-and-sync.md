@@ -28,7 +28,7 @@ Detailed tasks live only in the [master ledger](../../odd/tasks/backend-implemen
 | Multi-device asymmetry | Reception PC and staff phones operate on asymmetric connections without distributed coordination. | If PC is offline while a phone is on 4G, phone posts live while PC queues; upon PC sync, the server merges append-only event streams without locking conflicts. |
 | Remote services | Mercado Pago Point card terminal, Checkout Pro links, Gimi AI chat, and cloud notifications require live internet. | Online-only operations refuse execution upfront when offline; they are never queued for blind replay. |
 | Storage | IndexedDB for local read models and contingency queue; Service Worker for static PWA shell. | Browser storage persistence is requested. Browser storage clear or device destruction cannot guarantee zero-loss of un-flushed queues. |
-| Security | Staff offline PIN verification against locally cached hash; bounded offline session grant. | Offline device cannot detect immediate server credential revocation until reconnect; grant validity is time-bounded. |
+| Security | Staff offline key verification against locally cached hash; bounded offline session grant. | Offline device cannot detect immediate server credential revocation until reconnect; grant validity is time-bounded. |
 | Conflict model | Discrepancy auditing over transaction rollback. | Real-world physical facts (cash received, physical drawer counted, member walked in) are recorded append-only; variances trigger audit flags for Admin review. |
 
 ## Proposed architecture and storage boundaries
@@ -97,7 +97,7 @@ Cash drawer management during an outage is a frequent source of over-engineering
   2. Staff counts and enters physical cash breakdown (denominations, counted coins, physical credit vouchers/tickets).
   3. The client records an immutable event `shift.arqueo_close` with the physical declaration, timestamps, and staff ID into `local_event_queue`.
   4. The local register state transitions to `closed`, freeing the register for the incoming employee.
-  5. The incoming employee logs in with their offline PIN and submits `shift.open` with the starting drawer fund.
+  5. The incoming employee logs in with their offline key and submits `shift.open` with the starting drawer fund.
   6. Upon server reconnection, the server ingests `shift.arqueo_close`, computes the expected drawer total from recorded sales, and records any discrepancy (*faltante / sobrante*) in the shift audit ledger. The shift handoff itself is never rejected or rolled back.
 
 ## Append-only event envelope and lifecycle
@@ -162,7 +162,7 @@ By replacing multi-master distributed state replication with an append-only even
 ## Local storage, offline identity, and privacy
 
 - **IndexedDB persistence:** IndexedDB is configured with storage persistence (`navigator.storage.persist()`). The store maintains schema versioning and migration guards.
-- **Offline PIN & Grant:** During online operation, staff profiles and bcrypt hashes of 4–6 digit offline PINs are cached locally. Staff can authenticate and open shifts offline. Offline grants have an explicit TTL (e.g. 24–48 hours) to prevent indefinite disconnected access.
+- **Offline key & Grant:** While online, staff create a separate key of at least 12 characters on each computer; only its salted hash is kept there, never anything derived from the PIN. Staff can authenticate and open shifts offline. Offline grants have an explicit TTL (e.g. 24–48 hours) to prevent indefinite disconnected access.
 - **Data minimization:** The cached member roster contains only active members, basic profile data (name, phone, membership status, debt flag), and photo hash. Notes, health records, and historic logs are not stored locally.
 - **Storage quota & eviction handling:** If storage quota is exhausted or writes fail, the UI explicitly warns staff and refuses to accept offline transactions until storage is resolved.
 

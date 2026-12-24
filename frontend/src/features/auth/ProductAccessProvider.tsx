@@ -10,7 +10,8 @@ import { adminEntry } from './adminEntry';
 import { AdminSessionProvider, useAdminSession } from './AdminSessionProvider';
 import { getReceptionConfig } from '../../api/receptionApi';
 import { openLocalDb } from '../../offline/db';
-import { registerOfflinePin, verifyOfflinePin } from '../../offline/offlinePin';
+import { renewOfflineGrant, suspendOfflineGrant, verifyOfflineKey } from '../../offline/offlineKey';
+import { isOnlineHint } from '../../offline/connectivity';
 import { classifyRequest, isAllowedOffline, OnlineOnlyError } from '../../offline/capabilities';
 
 export type OperatingPrincipal =
@@ -226,6 +227,8 @@ function ProductAccessState({ children, apiOrigin, fetchImpl, queryClient }: { c
     const current = ++generation.current;
     setError(''); setLoading(true);
     try {
+      // Without internet `pin` is the longer offline key, which never travels to the server.
+      if (!isOnlineHint()) throw new TypeError('offline');
       const outcome = await enterEmployeeProfile({ identityId: identity.id, profileId: branch.profile_id, branchId: branch.branch_id, pin,
         adminRequest: admin.status === 'authenticated' ? admin.request : undefined }, { apiOrigin, fetchImpl });
       if (outcome.kind === 'setup_required') {
@@ -240,7 +243,7 @@ function ProductAccessState({ children, apiOrigin, fetchImpl, queryClient }: { c
         }
         return;
       }
-      registerOfflinePin(openLocalDb(), identity.id, pin).catch(() => {});
+      renewOfflineGrant(openLocalDb(), identity.id).catch(() => {});
       setPrincipal({ kind: 'employee', identity, branch, session: outcome });
       setLocked(false);
       if (principal?.kind === 'employee') {
@@ -250,9 +253,9 @@ function ProductAccessState({ children, apiOrigin, fetchImpl, queryClient }: { c
       }
       return outcome;
     } catch (reason) {
-      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      if (!isOnlineHint()) {
         try {
-          const offlineRes = await verifyOfflinePin(openLocalDb(), identity.id, pin);
+          const offlineRes = await verifyOfflineKey(openLocalDb(), identity.id, pin);
           if (offlineRes.success) {
             // Unlocking during an outage keeps the live server session, so work goes on when the connection returns.
             const held = principal?.kind === 'employee' && principal.identity.id === identity.id
@@ -272,12 +275,12 @@ function ProductAccessState({ children, apiOrigin, fetchImpl, queryClient }: { c
             return offlineSession;
           } else {
             const msg = offlineRes.error === 'locked'
-              ? 'PIN bloqueado por demasiados intentos fallidos.'
+              ? 'Clave bloqueada por demasiados intentos. Entra con tu PIN cuando vuelva el internet.'
               : offlineRes.error === 'expired'
-              ? 'Credenciales sin conexión expiradas.'
+              ? 'Tu clave sin internet venció. Entra con tu PIN cuando vuelva la conexión.'
               : offlineRes.error === 'not_enrolled'
-              ? 'No hay credenciales sin conexión registradas.'
-              : `PIN incorrecto (${offlineRes.remainingAttempts} intentos restantes).`;
+              ? 'Todavía no creas tu clave sin internet en este equipo.'
+              : `Clave incorrecta (${offlineRes.remainingAttempts} intentos restantes).`;
             if (mounted.current && generation.current === current) setError(msg);
             throw new Error(msg);
           }
@@ -286,8 +289,8 @@ function ProductAccessState({ children, apiOrigin, fetchImpl, queryClient }: { c
           throw offlineErr;
         }
       }
-      // The server refused this PIN, so the copy for outages must not accept it either.
-      if (reason instanceof ProfileAccessApiError && reason.status === 401) openLocalDb().offline_credentials.delete(identity.id).catch(() => {});
+      // The server refused this PIN, so the offline key must not work either.
+      if (reason instanceof ProfileAccessApiError && reason.status === 401) suspendOfflineGrant(openLocalDb(), identity.id).catch(() => {});
       if (mounted.current && generation.current === current) setError(safeMessage(reason));
       throw reason;
     } finally {

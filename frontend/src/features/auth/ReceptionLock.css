@@ -13,3 +13,18 @@
   border-radius: 1rem;
 }
 .reception-lock h2, .reception-lock p { margin: 0; }
+.offline-key-form { display: grid; gap: 1rem; width: 100%; }
+.reception-lock.offline-key-form { width: min(24rem, calc(100vw - 2rem)); justify-items: stretch; }
+.offline-key-form .staff-access-field { text-align: start; }
+.offline-key-notice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+  justify-content: space-between;
+  margin-block-end: 1rem;
+  padding: 0.75rem 1rem;
+  color: var(--color-ink);
+  background: var(--color-surface);
+  border-radius: 0.75rem;
+}

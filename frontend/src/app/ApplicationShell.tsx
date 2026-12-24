@@ -4,7 +4,7 @@ import { selectTheme } from '../shared/theme';
 import { Button } from '../shared/ui';
 import logo from '../assets/evogym-logo-128.webp';
 
-export type ShellIconName = 'home' | 'overview' | 'alerts' | 'attendance' | 'expenses' | 'members' | 'sales' | 'shifts' | 'inventory' | 'staff' | 'history' | 'plans' | 'gimi' | 'profile' | 'switch' | 'logout' | 'components' | 'documents' | 'developer' | 'report';
+export type ShellIconName = 'home' | 'overview' | 'alerts' | 'attendance' | 'expenses' | 'members' | 'sales' | 'shifts' | 'inventory' | 'staff' | 'history' | 'plans' | 'gimi' | 'profile' | 'switch' | 'logout' | 'components' | 'documents' | 'developer' | 'report' | 'key';
 
 export interface ProductNavigationItem {
   label: string;
@@ -32,6 +32,7 @@ const navIcons: Record<ShellIconName, ReactNode> = {
   plans: <><rect x="4" y="3" width="16" height="18" rx="2" /><path d="M8 8h8M8 12h8M8 16h5" /></>,
   gimi: <><path d="M12 2a2 2 0 0 1 2 2v2a2 2 0 0 1-2 2 2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM4 11a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v7a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4v-7z" /><circle cx="9" cy="14" r="1" /><circle cx="15" cy="14" r="1" /><path d="M9 18h6" /></>,
   profile: <><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></>,
+  key: <><circle cx="8" cy="15" r="4" /><path d="M11 12l9-9M17 6l3 3M14 9l2 2" /></>,
   switch: <><path d="M16 3l4 4-4 4M20 7H8M8 21l-4-4 4-4M4 17h12" /></>,
   logout: <><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" /></>,
   components: <><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" /></>,

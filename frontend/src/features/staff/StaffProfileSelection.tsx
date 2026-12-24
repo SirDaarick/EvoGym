@@ -7,7 +7,9 @@ import { useLocation, useNavigate } from 'react-router';
 import CodeSlots, { type CodeSlotsStatus } from '../catalog/react-bits/CodeSlots';
 import SwipeToast from '../catalog/react-bits/SwipeToast';
 import { useAdminSession } from '../auth/AdminSessionProvider';
+import { OfflineKeyEntry } from '../auth/OfflineKey';
 import { useProductAccess } from '../auth/ProductAccessProvider';
+import { useOnlineHint } from '../../offline/connectivity';
 import { AdminAuthHttpError, approvalCode } from '../../api/adminAuthApi';
 import type { ProfileBranchChoice, ProfileIdentityChoice } from '../../api/profileAccessApi';
 import { homePath } from '../../app/navigation';
@@ -35,6 +37,7 @@ export function StaffProfileSelection() {
   const location = useLocation();
   const admin = useAdminSession();
   const access = useProductAccess();
+  const online = useOnlineHint();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [totpCode, setTotpCode] = useState('');
@@ -121,9 +124,10 @@ export function StaffProfileSelection() {
     finally { setPairingCode(''); setLinkCode(''); setSubmitting(false); inFlight.current = false; }
   }
 
+  /** `code` is the PIN, or the longer offline key while there is no internet. */
   async function submitPin(code: string) {
     if (!activeIdentity || !branch || inFlight.current) return;
-    if (!/^\d{6}$/.test(code)) { setPinStatus('error'); return; }
+    if (online && !/^\d{6}$/.test(code)) { setPinStatus('error'); return; }
     inFlight.current = true; setSubmitting(true); setPinStatus('idle');
     const currentFlow = flowEpoch.current;
     try {
@@ -266,9 +270,10 @@ export function StaffProfileSelection() {
       </main>
 
     {activeIdentity && <div className="staff-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="modal-staff-title">
-      <div className="staff-modal-card"><div className="staff-modal-header"><div className="staff-avatar staff-avatar-modal" aria-hidden="true">{initials(activeIdentity.display_name)}</div><h2 id="modal-staff-title">{activeIdentity.display_name}</h2><p className="muted">{changedButNotEntered ? 'PIN actualizado' : setupRequired ? 'Configura tu nuevo PIN de seis dígitos' : 'Ingresa tu PIN de seis dígitos'}</p></div>
+      <div className="staff-modal-card"><div className="staff-modal-header"><div className="staff-avatar staff-avatar-modal" aria-hidden="true">{initials(activeIdentity.display_name)}</div><h2 id="modal-staff-title">{activeIdentity.display_name}</h2><p className="muted">{changedButNotEntered ? 'PIN actualizado' : setupRequired ? 'Configura tu nuevo PIN de seis dígitos' : online ? 'Ingresa tu PIN de seis dígitos' : 'No hay internet: entra con tu clave sin internet'}</p></div>
         {activeBranches.length > 1 && !setupRequired && <label className="staff-access-field"><span>Sucursal</span><select disabled={submitting} value={branch?.profile_id ?? ''} onChange={event => { flowEpoch.current += 1; setBranch(activeBranches.find(item => item.profile_id === event.target.value) ?? null); setPin(''); setSetupPin(''); setConfirmSetupPin(''); setTemporaryPin(''); setSetupRequired(false); setChangedButNotEntered(false); setPinStatus('idle'); }}><option value="">Selecciona una sucursal</option>{activeBranches.map(item => <option key={item.profile_id} value={item.profile_id}>{item.branch_name}</option>)}</select></label>}
-        {branch && !setupRequired && !changedButNotEntered && <div className="staff-pin-container"><CodeSlots length={6} value={pin} onChange={value => { setPin(value); setPinStatus('idle'); }} onComplete={value => void submitPin(value)} status={pinStatus} mask autoFocus ariaLabel={`Ingresa el PIN de seis dígitos para ${activeIdentity.display_name}`} accentColor="var(--color-primary)" slotColor="var(--color-canvas)" inkColor="var(--color-ink)" digitColor="var(--color-ink)" />{pinStatus === 'error' && <p className="staff-pin-error" role="alert">El PIN no pudo verificarse. Inténtalo de nuevo.</p>}</div>}
+        {branch && !online && !setupRequired && !changedButNotEntered && <OfflineKeyEntry name={activeIdentity.display_name} busy={submitting} error={pinStatus === 'error' ? access.error || 'La clave no pudo verificarse.' : ''} onSubmit={submitPin} />}
+        {branch && online && !setupRequired && !changedButNotEntered && <div className="staff-pin-container"><CodeSlots length={6} value={pin} onChange={value => { setPin(value); setPinStatus('idle'); }} onComplete={value => void submitPin(value)} status={pinStatus} mask autoFocus ariaLabel={`Ingresa el PIN de seis dígitos para ${activeIdentity.display_name}`} accentColor="var(--color-primary)" slotColor="var(--color-canvas)" inkColor="var(--color-ink)" digitColor="var(--color-ink)" />{pinStatus === 'error' && <p className="staff-pin-error" role="alert">El PIN no pudo verificarse. Inténtalo de nuevo.</p>}</div>}
         {branch && setupRequired && <div className="staff-pin-container">
           <CodeSlots length={6} value={setupPin} onChange={value => { setSetupPin(value); setPinStatus('idle'); }} status={pinStatus} mask autoFocus ariaLabel="Nuevo PIN de seis dígitos" accentColor="var(--color-primary)" slotColor="var(--color-canvas)" inkColor="var(--color-ink)" digitColor="var(--color-ink)" />
           <CodeSlots length={6} value={confirmSetupPin} onChange={value => { setConfirmSetupPin(value); setPinStatus('idle'); }} status={pinStatus} mask ariaLabel="Confirma el nuevo PIN de seis dígitos" accentColor="var(--color-primary)" slotColor="var(--color-canvas)" inkColor="var(--color-ink)" digitColor="var(--color-ink)" />
@@ -279,7 +284,7 @@ export function StaffProfileSelection() {
           ? <Button variant="primary" disabled={submitting || setupPin.length !== 6} onClick={() => void enterWithChangedPin()}>Entrar con el nuevo PIN</Button>
           : branch && setupRequired
             ? <Button variant="primary" disabled={submitting || setupPin.length !== 6 || confirmSetupPin.length !== 6} onClick={() => void saveInitialPin()}>{submitting ? 'Guardando…' : 'Guardar nuevo PIN'}</Button>
-            : branch && <Button variant="primary" disabled={pin.length !== 6 || submitting} onClick={() => void submitPin(pin)}>{submitting ? 'Verificando…' : 'Entrar'}</Button>}</div>
+            : branch && online && <Button variant="primary" disabled={pin.length !== 6 || submitting} onClick={() => void submitPin(pin)}>{submitting ? 'Verificando…' : 'Entrar'}</Button>}</div>
       </div>
     </div>}
     {toast && <div className="staff-toast-wrapper"><SwipeToast open={toast.open} title={toast.title} description={toast.description} duration={3200} fuse={toast.type === 'error' ? 'none' : 'bottom'} closeButton closeLabel="Cerrar notificación" background="var(--color-surface)" color="var(--color-ink)" fuseColor={toast.type === 'error' ? 'var(--catalog-field-error, #A32222)' : 'var(--color-primary)'} onClose={() => setToast(null)} /></div>}
