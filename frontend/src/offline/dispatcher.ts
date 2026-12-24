@@ -40,6 +40,7 @@ export interface ShiftOpenCommandPayload {
   register_id: string;
   opening_cash_minor: number;
   denomination_counts: DenominationCountPayload[];
+  notes?: string;
 }
 
 export interface ArqueoCloseCommandPayload {

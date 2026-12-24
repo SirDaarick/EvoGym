@@ -511,7 +511,7 @@ def close_shift(
     shift.counted_cash_minor = total_counted
     shift.difference_minor = diff
     if closing_notes:
-        if shift.closing_notes and closing_notes not in shift.closing_notes:
+        if shift.closing_notes:  # what was written when opening
             shift.closing_notes = f"{shift.closing_notes}\n[Cierre] {closing_notes}"
         else:
             shift.closing_notes = closing_notes

@@ -504,6 +504,7 @@ function ApiShifts({ role, apiRequest, actorId, actorName }: ApiShiftsProps) {
                 denomination_minor: d.valueMinor,
                 quantity: d.quantity,
               })),
+              ...(data.notes ? { notes: data.notes } : {}),
             },
           },
           actorId || 'offline-staff',

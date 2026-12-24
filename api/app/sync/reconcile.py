@@ -6,7 +6,7 @@ from uuid import UUID
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.db.models.orders import Order
+from app.db.models.orders import Order, ProductSaleCancellation
 from app.db.models.shifts import CashRegister, Shift
 from app.db.models.sync import ContingencyEvent, SyncAuditFlag, SyncDevice
 from app.inventory.queries import capture_register_inventory_snapshot
@@ -14,7 +14,7 @@ from app.memberships.service import apply_member_check_in
 from app.sales.queries import post_contingency_cash_sale
 from app.sales.schemas import ProductCartLineRequest
 from app.settings import Settings
-from app.shifts.queries import ShiftCloseConflictError, close_shift, open_shift
+from app.shifts.queries import ShiftCloseConflictError, close_shift, expected_opening_cash_for_register, open_shift
 from app.sync.clock import classify_clock
 from app.sync.devices import _aware, check_staff_branch_authorization, first_issued_at, signed_in_around
 from app.sync.envelope import (
@@ -190,6 +190,10 @@ def reconcile_event(
             orphan_detected = True
             target_shift_id = None
 
+        # The station saves a sale it could not confirm online with that attempt's key: one sale, whichever arrives first.
+        key = payload.online_idempotency_key
+        if key is None or session.get(ProductSaleCancellation, (event_row.actor_staff_id, device.branch_id, key)):
+            key = f"contingency:{event_row.event_id}"
         sale_result = post_contingency_cash_sale(
             session,
             register_id=payload.register_id,
@@ -197,7 +201,7 @@ def reconcile_event(
             member_id=payload.member_id,
             items=cart_lines,
             expected_total_minor=payload.total_minor,
-            idempotency_key=f"contingency:{event_row.event_id}",
+            idempotency_key=key,
             occurred_at=event_row.client_recorded_at,
             unit_prices=unit_prices,
             offline_receipt_number=event_row.event_id,
@@ -280,6 +284,7 @@ def reconcile_event(
                 {"denomination_minor": d.denomination_minor, "quantity": d.quantity}
                 for d in payload.denomination_counts
             ]
+            expected, has_baseline = expected_opening_cash_for_register(session, payload.register_id)
             shift = open_shift(
                 session,
                 register_id=payload.register_id,
@@ -287,10 +292,27 @@ def reconcile_event(
                 denomination_counts=counts,
                 inventory_snapshot_id=snapshot.id,
                 opening_cash_minor=payload.opening_cash_minor,
+                notes=(payload.notes or "").strip()[:500] or None,
                 now=min(_aware(event_row.client_recorded_at), current_time),
                 require_notes_on_discrepancy=False,
             )
             event_row.result_shift_id = shift.id
+            if has_baseline and expected != shift.opening_cash_minor:
+                flags.append(
+                    raise_flag(
+                        session,
+                        event_row_id=event_row.id,
+                        branch_id=device.branch_id,
+                        shift_id=shift.id,
+                        kind="cash_discrepancy",
+                        details={
+                            "reason": "opening_difference",
+                            "opening_cash_minor": shift.opening_cash_minor,
+                            "expected_opening_cash_minor": expected,
+                        },
+                        now=current_time,
+                    )
+                )
 
     elif event_row.event_type == "shift.arqueo_close":
         payload = parse_payload(event_row.event_type, event_row.payload)

@@ -2,6 +2,8 @@
 
 from collections.abc import Generator
 from dataclasses import dataclass
+import hashlib
+from ipaddress import IPv6Address, ip_address, ip_network
 from typing import Annotated
 from uuid import UUID
 
@@ -70,6 +72,18 @@ def get_admin_principal(
 
 
 AdminDep = Annotated[AdminPrincipal, Depends(get_admin_principal)]
+
+
+def client_key(request: Request) -> str:
+    """Rate limit key of the caller. One IPv6 customer holds a whole /64, so the network counts as one address."""
+    host = request.client.host if request.client else "unknown"
+    try:
+        address = ip_address(host)
+        if isinstance(address, IPv6Address):
+            host = str(address.ipv4_mapped or ip_network((address.packed[:8] + bytes(8), 64)))
+    except ValueError:
+        pass
+    return hashlib.sha256(host.encode("utf-8")).hexdigest()
 
 
 def get_app_settings(request: Request) -> Settings | None:

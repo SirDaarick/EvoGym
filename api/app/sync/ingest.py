@@ -11,7 +11,12 @@ from sqlalchemy.orm import Session
 
 from app.db.models.audit import AuditEvent
 from app.db.models.sync import ContingencyEvent, SyncDevice
-from app.errors import PublicDomainError
+from app.errors import AppError, PublicDomainError
+from app.inventory.queries import (
+    InventorySnapshotConsumedError, InventorySnapshotStaleError, InventorySnapshotUnavailableError,
+)
+from app.shifts.queries import CashRegisterNotFoundError, ShiftAlreadyOpenError, ShiftNotFoundError
+from app.sync.flags import raise_flag
 from app.settings import Settings
 from app.sync.envelope import ContingencyBatchIn, parse_payload, payload_hash
 from app.sync.reconcile import reconcile_event
@@ -29,6 +34,11 @@ class IngestBatchResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
     ingested: list[IngestedEventDTO]
     last_ingested_seq: int
+
+
+# Business rules that refuse one event. Database failures are not here: the station retries those.
+_REFUSED = (AppError, ValueError, LookupError, ShiftAlreadyOpenError, CashRegisterNotFoundError, ShiftNotFoundError,
+            InventorySnapshotUnavailableError, InventorySnapshotStaleError, InventorySnapshotConsumedError)
 
 
 def ingest_batch(
@@ -121,7 +131,16 @@ def ingest_batch(
         session.add(audit)
 
         # 8. Reconcile domain effects & flags
-        reconcile_event(session, device, row, settings, now=current_time)
+        try:
+            with session.begin_nested():
+                reconcile_event(session, device, row, settings, now=current_time)
+        except _REFUSED as exc:
+            # Keep the event and tell the owner; failing here would hold back every later event of the station.
+            row.status, row.reason_code = "rejected", "event_refused"
+            raise_flag(session, event_row_id=row.id, branch_id=device.branch_id, shift_id=None,
+                       kind="orphan_shift_reference",
+                       details={"reason": "event_refused", "event_type": row.event_type, "error": type(exc).__name__},
+                       now=current_time)
 
         # 9. Advance device watermark
         device.last_ingested_seq = event.seq

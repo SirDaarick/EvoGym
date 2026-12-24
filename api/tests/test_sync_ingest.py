@@ -192,7 +192,7 @@ def test_sync_ingest_pos_cash_sale_sequential(ingest_env):
     assert (sale["status"], sale["reason_code"]) == ("flagged_audit", "orphan_shift_reference")
     with ingest_env["factory"]() as session:
         opened = session.scalar(select(Shift).where(Shift.cash_register_id == reg_id, Shift.status == "open"))
-        order = session.scalar(select(Order).where(Order.idempotency_key == f"contingency:{prefix}-00002"))
+        order = session.scalar(select(Order).where(Order.idempotency_key == "sale-1"))
         assert order is not None and order.total_minor == 3000 and order.shift_id == opened.id
 
 

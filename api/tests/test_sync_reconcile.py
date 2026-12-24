@@ -222,7 +222,7 @@ def test_offline_check_in_reuses_uncertain_online_request_key(recon_env, confirm
     changed_event = {**event, "event_id": f"{prefix}-00002", "seq": 2,
                      "payload": changed_payload, "payload_hash": payload_hash(changed_payload)}
     rejected = client.post("/api/v1/sync/contingency-events", json={"events": [changed_event]}, headers={"Authorization": f"Bearer {token}"})
-    assert rejected.status_code == 409
+    assert rejected.json()["ingested"][0]["status"] == "rejected"
     with factory() as session:
         assert session.scalar(select(func.count()).select_from(MemberCheckIn)) == 1
         assert session.scalar(select(MemberCheckIn.id)) == original_id
@@ -376,7 +376,8 @@ def test_reconcile_shift_open_and_close_with_discrepancy(recon_env):
     )
     assert res.status_code == 200
     ingested = res.json()["ingested"]
-    assert ingested[0]["status"] == "accepted"
+    # The register was closed with nothing in it, so opening with 500 pesos is also a difference.
+    assert (ingested[0]["status"], ingested[0]["reason_code"]) == ("flagged_audit", "cash_discrepancy")
     # ev2 should be flagged for cash discrepancy
     assert ingested[1]["status"] == "flagged_audit"
     assert ingested[1]["reason_code"] == "cash_discrepancy"
@@ -656,7 +657,7 @@ def test_reconcile_offline_check_in_with_debt_uncertain_online_replay(recon_env)
         assert "outstanding_balance" in checkin.access_warnings
         assert "outstanding_balance_confirmed" in checkin.access_warnings
 
-    # 3. If offline event contradicts online confirmation state, it produces a 409 conflict
+    # 3. If offline event contradicts online confirmation state, it is refused and flagged
     conflicting_payload = {**payload, "confirm_outstanding_balance": False}
     conflicting_event = {
         **event,
@@ -666,7 +667,7 @@ def test_reconcile_offline_check_in_with_debt_uncertain_online_replay(recon_env)
         "payload_hash": payload_hash(conflicting_payload),
     }
     conflict_res = client.post("/api/v1/sync/contingency-events", json={"events": [conflicting_event]}, headers={"Authorization": f"Bearer {token}"})
-    assert conflict_res.status_code == 409
+    assert conflict_res.json()["ingested"][0]["status"] == "rejected"
     with factory() as session:
         assert session.scalar(select(func.count()).select_from(MemberCheckIn)) == 1
 
@@ -828,3 +829,80 @@ def test_the_offline_roster_denies_a_period_blocked_by_an_admin(recon_env):
         rows, after = get_member_active_periods(*args)
         assert [row.access for row in rows if row.period_id == str(period.id)] == ["denied"]
         assert after.replace(tzinfo=timezone.utc) >= decided
+
+def test_uncertain_online_sale_counts_once_and_a_refused_event_does_not_block_the_queue(recon_env):
+    from sqlalchemy import func
+    from app.db.models import StockInitialization
+    from app.sales.queries import post_contingency_cash_sale
+    from app.sales.schemas import ProductCartLineRequest
+
+    client, factory = recon_env["client"], recon_env["factory"]
+    branch, register, staff = recon_env["branch_id"], recon_env["reg_id"], recon_env["staff_id"]
+    now = datetime.now(timezone.utc)
+    with factory.begin() as session:
+        product = Product(code="agua-1", name="Agua", price_minor=1500, created_by=staff)
+        shift = Shift(cash_register_id=register, opened_by=staff, status="open", opened_at=now - timedelta(hours=1),
+                      opening_cash_minor=0)
+        session.add_all([product, shift])
+        session.flush()
+        session.add(StockInitialization(branch_id=branch, product_id=product.id, quantity=10, initialized_by=staff,
+                                        initialized_at=now))
+        session.flush()
+        product_id, shift_id = product.id, shift.id
+        # The online attempt reached the server, but the station never got the answer.
+        post_contingency_cash_sale(session, register_id=register, actor_id=staff, member_id=None,
+                                   items=[ProductCartLineRequest(product_id=product_id, quantity=1)],
+                                   expected_total_minor=1500, idempotency_key="uncertain-1")
+        orders = session.scalar(select(func.count()).select_from(Order))
+
+    token, prefix = _bootstrap(client, branch)
+
+    def event(seq, product, key=None):
+        payload = {"register_id": str(register), "local_shift_ref": str(shift_id), "total_minor": 1500,
+                   "items": [{"product_id": str(product), "quantity": 1, "unit_price_minor": 1500}],
+                   **({"online_idempotency_key": key} if key else {})}
+        return {"event_id": f"{prefix}-{seq:05d}", "seq": seq, "event_type": "pos.cash_sale", "schema_version": 1,
+                "actor_staff_id": str(staff), "client_recorded_at": now.isoformat(),
+                "clock_anchor_utc": now.isoformat(), "clock_monotonic_delta_ms": 0,
+                "payload": payload, "payload_hash": payload_hash(payload)}
+
+    response = client.post("/api/v1/sync/contingency-events", headers={"Authorization": f"Bearer {token}"},
+                           json={"events": [event(1, product_id, "uncertain-1"), event(2, uuid4()), event(3, product_id)]})
+    assert response.status_code == 200, response.text
+    results = response.json()
+    assert results["ingested"][1]["status"] == "rejected"
+    assert results["last_ingested_seq"] == 3
+    with factory() as session:
+        assert session.scalar(select(func.count()).select_from(Order)) == orders + 1  # only the third event is a new sale
+        refused = [flag for flag in session.scalars(select(SyncAuditFlag)) if flag.details.get("reason") == "event_refused"]
+        assert len(refused) == 1
+
+
+def test_offline_opening_that_differs_from_the_last_close_is_flagged_with_its_note(recon_env):
+    client, factory = recon_env["client"], recon_env["factory"]
+    now = datetime.now(timezone.utc)
+    with factory.begin() as session:
+        session.scalar(select(Shift)).counted_cash_minor = 50000
+    token, prefix = _bootstrap(client, recon_env["branch_id"])
+    payload = {"register_id": str(recon_env["reg_id"]), "opening_cash_minor": 40000,
+               "denomination_counts": [{"denomination_minor": 10000, "quantity": 4}], "notes": "Faltan 100"}
+    response = client.post("/api/v1/sync/contingency-events", headers={"Authorization": f"Bearer {token}"}, json={"events": [{
+        "event_id": f"{prefix}-00001", "seq": 1, "event_type": "shift.open", "schema_version": 1,
+        "actor_staff_id": str(recon_env["staff_id"]), "client_recorded_at": now.isoformat(),
+        "clock_anchor_utc": now.isoformat(), "clock_monotonic_delta_ms": 0, "payload": payload,
+        "payload_hash": payload_hash(payload)}]})
+    assert response.status_code == 200, response.text
+    with factory() as session:
+        opened = session.scalar(select(Shift).where(Shift.status == "open"))
+        assert opened.closing_notes == "Faltan 100"
+        flags = [flag for flag in session.scalars(select(SyncAuditFlag)) if flag.kind == "cash_discrepancy"]
+        assert [(flag.shift_id, flag.details["reason"]) for flag in flags] == [(opened.id, "opening_difference")]
+
+
+def test_one_ipv6_network_shares_one_limit():
+    from types import SimpleNamespace
+    from app.api.deps import client_key
+    key = lambda host: client_key(SimpleNamespace(client=SimpleNamespace(host=host)))
+    assert key("2001:db8:1:2::1") == key("2001:db8:1:2:ffff::9") != key("2001:db8:1:3::1")
+    assert key("::ffff:192.0.2.1") == key("192.0.2.1") != key("192.0.2.2")
+    assert key("testclient")

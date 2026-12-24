@@ -85,6 +85,7 @@ class ShiftOpenPayload(_Strict):
     register_id: UUID
     opening_cash_minor: int = Field(ge=0)
     denomination_counts: list[DenominationCount] = Field(default_factory=list)
+    notes: str | None = Field(default=None, max_length=2000)
 
 
 class ArqueoClosePayload(_Strict):
