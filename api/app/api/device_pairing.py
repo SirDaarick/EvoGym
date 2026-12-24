@@ -1,6 +1,5 @@
 """Staff device pairing and mobile binding API endpoints."""
 from datetime import timezone
-import hashlib
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -11,7 +10,7 @@ from app.auth.admin import validate_admin_session
 from app.auth.authorization import AuthorizationDenied
 from app.auth import device_pairing as service
 from app.observability.logging import request_id
-from app.api.deps import SessionFactoryDep
+from app.api.deps import SessionFactoryDep, client_key
 
 router = APIRouter(prefix="/api/v1", tags=["device pairing"])
 _bearer = HTTPBearer(auto_error=False)
@@ -34,7 +33,7 @@ def _rate_limit(request: Request):
     factory = request.app.state.session_factory
     if factory is None:
         raise HTTPException(503, "Authentication is temporarily unavailable.")
-    key = hashlib.sha256((request.client.host if request.client else "unknown").encode("utf-8")).hexdigest()
+    key = client_key(request)
     if not request.app.state.auth_rate_limiter.allow(key, settings.auth_rate_limit_requests, settings.auth_rate_limit_window_seconds):
         raise HTTPException(429, "Too many authentication requests. Try again later.")
     return settings, factory

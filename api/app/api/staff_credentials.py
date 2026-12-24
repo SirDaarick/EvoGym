@@ -1,10 +1,9 @@
 from uuid import UUID
-import hashlib
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.api.deps import OptionalBearerDep, SessionFactoryDep, resolve_credentials_admin
+from app.api.deps import OptionalBearerDep, SessionFactoryDep, client_key, resolve_credentials_admin
 from app.staff import credentials as service
 
 router = APIRouter(prefix="/api/v1/staff/credentials", tags=["staff credentials"])
@@ -20,7 +19,7 @@ def _staff_rate_limit(request: Request):
     )
     if settings.database_url is None or any(value is None for value in required) or factory is None:
         raise HTTPException(503, "Authentication is temporarily unavailable.")
-    key = hashlib.sha256((request.client.host if request.client else "unknown").encode("utf-8")).hexdigest()
+    key = client_key(request)
     if not request.app.state.auth_rate_limiter.allow(key, settings.auth_rate_limit_requests, settings.auth_rate_limit_window_seconds):
         raise HTTPException(429, "Authentication is temporarily unavailable.")
     return factory

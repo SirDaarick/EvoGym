@@ -14,8 +14,10 @@ if [ -z "$app" ] || [ -z "$password" ] || [ "$password" = "change-me-hex-secret"
   exit 1
 fi
 
-docker exec -i evogym-postgres-prod psql -v ON_ERROR_STOP=1 -U "$owner" -d "$db" \
-  -v app="$app" -v password="$password" -v owner="$owner" -v db="$db" <<'SQL'
+case $password in *[!A-Za-z0-9_-]*) echo "EVOGYM_APP_DB_PASSWORD may only have letters, digits, - and _." >&2; exit 1;; esac
+
+# The password goes through standard input: arguments are visible in the process list.
+{ printf '%s\n' "\\set password '$password'"; cat <<'SQL'
 SELECT format('CREATE ROLE %I LOGIN', :'app')
   WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'app') \gexec
 ALTER ROLE :"app" WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION PASSWORD :'password';
@@ -31,4 +33,6 @@ ALTER DEFAULT PRIVILEGES FOR ROLE :"owner" IN SCHEMA public
 ALTER DEFAULT PRIVILEGES FOR ROLE :"owner" IN SCHEMA public
   GRANT USAGE, SELECT ON SEQUENCES TO :"app";
 SQL
+} | docker exec -i evogym-postgres-prod psql -v ON_ERROR_STOP=1 -U "$owner" -d "$db" \
+  -v app="$app" -v owner="$owner" -v db="$db"
 echo "Role $app ready on $db."

@@ -127,7 +127,7 @@ def list_member_eligibility_endpoint(
     member_id: UUID, principal: Principal, only_active: bool = Query(True), *, factory: SessionFactoryDep,
 ) -> list[MemberEligibilityDTO]:
     """List eligibility attestation records for a member. Accessible by Admin and Staff."""
-    return service.list_eligibility(factory, member_id, only_active)
+    return service.list_eligibility(factory, principal, member_id, only_active)
 
 
 @router.post("/{member_id}/eligibility", response_model=MemberEligibilityDTO, status_code=201)

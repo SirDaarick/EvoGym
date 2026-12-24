@@ -44,11 +44,12 @@ def login(factory, settings, semaphore: BoundedSemaphore, *, login_identifier: s
     return result
 
 
-def recovery_start(factory, settings, delivery, login_identifier: str) -> None:
+def recovery_start(factory, settings, delivery, login_identifier: str, run) -> None:
+    """`run` does the work after the response, so its duration does not tell which logins exist."""
     if not settings.admin_recovery_configured or delivery is None:
         raise HttpStatusError(503)
-    start_recovery(factory, login_identifier.strip().casefold(), settings.admin_recovery_ttl_seconds,
-                   settings.admin_recovery_base_url, delivery)
+    run(start_recovery, factory, login_identifier.strip().casefold(), settings.admin_recovery_ttl_seconds,
+        settings.admin_recovery_base_url, delivery)
 
 
 def recovery_complete(factory, settings, semaphore: BoundedSemaphore, token: str, new_password: str) -> None:

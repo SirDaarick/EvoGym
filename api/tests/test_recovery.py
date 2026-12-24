@@ -156,3 +156,30 @@ def test_expired_and_unverified_email_recovery_tokens_fail_closed(tmp_path):
             assert "replacement" not in response.text
     finally:
         engine.dispose()
+
+
+def test_a_repeated_request_keeps_the_link_just_sent(tmp_path):
+    from datetime import datetime, timedelta, timezone
+    from types import SimpleNamespace
+    from sqlalchemy import create_engine
+    from app.auth.recovery import start_recovery
+    from app.db.base import Base
+    from app.db.models import OrganizationOwner
+    from app.auth.owner import bootstrap_owner
+    from app.db.session import create_session_factory
+    engine = create_engine(f"sqlite+pysqlite:///{tmp_path / 'cooldown.db'}")
+    try:
+        Base.metadata.create_all(engine)
+        factory = create_session_factory(engine)
+        with factory.begin() as session:
+            session.add(OrganizationOwner(id=1, staff_id=None))
+        bootstrap_owner(factory, "owner@example.invalid", "owner@example.invalid", "A-long-Owner!Password42",
+                        recovery_email_verified=True)
+        links, now = [], datetime.now(timezone.utc)
+        delivery = SimpleNamespace(enqueue_recovery_link=lambda email, link: links.append(link))
+        for seconds in (0, 30, 61):
+            start_recovery(factory, "owner@example.invalid", 900, "https://gym.example.invalid/admin/recovery", delivery,
+                           clock=lambda: now + timedelta(seconds=seconds))
+        assert len(links) == 2
+    finally:
+        engine.dispose()

@@ -1,12 +1,12 @@
 from datetime import timezone
-import hashlib
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic import ValidationError
 from uuid import UUID
 
+from app.api.deps import client_key
 from app.auth import admin_login as service
 from app.auth.admin import AdminLoginPending
 
@@ -62,7 +62,7 @@ def _configured(request: Request):
 
 def _rate_limit(request: Request):
     settings, factory = _configured(request)
-    key = hashlib.sha256((request.client.host if request.client else "unknown").encode("utf-8")).hexdigest()
+    key = client_key(request)
     if not request.app.state.auth_rate_limiter.allow(key, settings.auth_rate_limit_requests, settings.auth_rate_limit_window_seconds):
         raise HTTPException(429, "Authentication is temporarily unavailable.")
     return settings, factory
@@ -91,7 +91,7 @@ def _staff_rate_limit(request: Request):
     )
     if settings.database_url is None or any(value is None for value in required) or factory is None:
         raise HTTPException(503, "Authentication is temporarily unavailable.")
-    key = hashlib.sha256((request.client.host if request.client else "unknown").encode("utf-8")).hexdigest()
+    key = client_key(request)
     if not request.app.state.auth_rate_limiter.allow(key, settings.auth_rate_limit_requests, settings.auth_rate_limit_window_seconds):
         raise HTTPException(429, "Authentication is temporarily unavailable.")
     return settings, factory
@@ -132,9 +132,9 @@ def login(body: LoginBody, request: Request, response: Response, configured=Depe
 
 
 @router.post("/recovery/start", status_code=202)
-def recovery_start(body: RecoveryStartBody, request: Request, configured=Depends(_rate_limit)):
+def recovery_start(body: RecoveryStartBody, request: Request, background: BackgroundTasks, configured=Depends(_rate_limit)):
     settings, factory = configured
-    service.recovery_start(factory, settings, request.app.state.recovery_delivery, body.login_identifier)
+    service.recovery_start(factory, settings, request.app.state.recovery_delivery, body.login_identifier, background.add_task)
     return {"message": "If eligible, recovery instructions have been queued."}
 
 

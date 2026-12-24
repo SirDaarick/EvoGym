@@ -15,6 +15,9 @@ class RecoveryUnavailable(Exception):
     pass
 
 
+RESEND_AFTER = timedelta(minutes=1)
+
+
 def start_recovery(session_factory: sessionmaker[Session], login: str, ttl: int, base_url: str, delivery, *, clock=utc_now) -> None:
     raw = secrets.token_urlsafe(32)
     digest = hashlib.sha256(raw.encode("ascii")).hexdigest()
@@ -31,6 +34,11 @@ def start_recovery(session_factory: sessionmaker[Session], login: str, ttl: int,
         eligible = staff is not None and staff.is_active and credential is not None and credential.recovery_email_verified_at is not None and any(
             grant.is_active and grant.role == "admin" and grant.scope_kind == "organization" and grant.branch_id is None for grant in grants
         )
+        # Anybody can ask for a link, so a repeated request must not replace the one just sent.
+        if eligible and session.scalar(select(AdminRecoveryToken.id).where(
+                AdminRecoveryToken.staff_id == staff.id, AdminRecoveryToken.used_at.is_(None),
+                AdminRecoveryToken.revoked_at.is_(None), AdminRecoveryToken.created_at > now - RESEND_AFTER).limit(1)):
+            return
         if eligible:
             session.execute(update(AdminRecoveryToken).where(AdminRecoveryToken.staff_id == staff.id,
                 AdminRecoveryToken.used_at.is_(None), AdminRecoveryToken.revoked_at.is_(None)).values(revoked_at=now))
