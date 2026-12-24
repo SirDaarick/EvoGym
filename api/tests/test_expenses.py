@@ -1,4 +1,5 @@
 """Acceptance tests for cash movements recorded against a shift."""
+from datetime import date, timedelta
 
 from fastapi.testclient import TestClient
 
@@ -200,9 +201,11 @@ def test_business_expense_and_void_are_persisted(tmp_path):
             voided = client.post(f"/api/v1/expenses/{item['id']}/void", headers=headers, json={"reason": "Mistake"})
             assert voided.status_code == 200 and voided.json()["void_reason"] == "Mistake"
             assert client.post(f"/api/v1/expenses/{item['id']}/void", headers=headers, json={"reason": "Different"}).status_code == 409
-            listed = client.get("/api/v1/admin/expenses?from=2000-01-01&to=2100-01-01", headers=headers)
+            listed = client.get(f"/api/v1/admin/expenses?from={date.today() - timedelta(days=300)}&to={date.today() + timedelta(days=2)}", headers=headers)
             assert listed.status_code == 200
             assert listed.json()["items"][0]["void_reason"] == "Mistake"
+            too_long = client.get("/api/v1/admin/expenses?from=2024-01-01&to=2026-01-01", headers=headers)
+            assert too_long.status_code == 422
     finally:
         engine.dispose()
 
@@ -327,7 +330,7 @@ def test_reception_and_owner_expense_scenario(tmp_path):
             assert summary["expected_cash_minor"] == 200 - 15000
             assert summary["expense_minor"] == 15000
 
-            admin_range = client.get("/api/v1/admin/expenses?from=2000-01-01&to=2100-01-01").json()
+            admin_range = client.get(f"/api/v1/admin/expenses?from={date.today() - timedelta(days=300)}&to={date.today() + timedelta(days=2)}").json()
             assert [item["concept"] for item in admin_range["items"]] == ["Reparación", "Agua", "Jabón"]
             assert admin_range["items"][0]["payment_method"] == "transfer"
             assert admin_range["items"][0]["shift_id"] is None

@@ -6,6 +6,7 @@ Failures are typed `HttpStatusError`s. Every use case takes the session `factory
 """
 import hashlib
 from datetime import date, datetime, time, timedelta, timezone
+from functools import lru_cache
 from importlib.resources import files
 from io import BytesIO
 from pathlib import Path
@@ -23,6 +24,7 @@ from app.staff.recurrence import (
 from app.staff.schemas import OccurrenceEdit, SeriesCreate, SeriesEdit
 
 _lock_profile = q.lock_profile
+_MAX_OPEN_SERIES = 20  # open-ended weekly schedules of one person
 
 
 class Principal(Protocol):
@@ -173,19 +175,36 @@ def _validate_wall_times(session, series: StaffScheduleSeries, zone: ZoneInfo, *
         raise HttpStatusError(status_code) from None
 
 
+@lru_cache(maxsize=64)
+def _has_fixed_offset(key: str, _digest: str, year: int) -> bool:
+    """True when the zone keeps one UTC offset from `year` on. Rules listed one by one end before 2100."""
+    zone = _load_zone(key)[0]
+    first = datetime(max(year - 1, 1), 1, 1, tzinfo=zone)
+    days = (date(min(max(year, 2100) + 1, 9999), 12, 31) - first.date()).days
+    return all((first + timedelta(days=day)).utcoffset() == first.utcoffset() for day in range(days))
+
+
+def _weekly_horizon(session, candidate: StaffScheduleSeries, other: StaffScheduleSeries, first: date) -> int:
+    """Days that prove whether two open-ended weekly rules ever collide."""
+    zones = [zone_for_branch(q.get_branch(session, series.branch_id)) for series in (candidate, other)]
+    if all(_has_fixed_offset(zone.key, digest, first.year) for zone, digest in zones):
+        return 15  # without clock changes every week is the same
+    return MAX_SCHEDULE_SPAN_DAYS
+
+
 def _overlaps(session, candidate: StaffScheduleSeries, other: StaffScheduleSeries) -> bool:
     first = max(candidate.start_date, other.start_date)
     if first > date.min:
         first -= timedelta(days=1)
-    # shortcut: recurring pairs expand every occurrence over a full 400-year cycle (~20k per series), O(n) per check;
-    # replace with arithmetic period comparison if schedules per profile grow or checks get slow.
+    # shortcut: where clocks change, recurring pairs expand a full 400-year cycle (~20k per series), O(n) per check;
+    # `_MAX_OPEN_SERIES` bounds how many pairs that is.
     recurring = candidate.end_date is None and other.end_date is None and candidate.occurrence_count is None and other.occurrence_count is None
     if recurring:
         # Weekly weekdays and the Gregorian/IANA recurring timezone rules repeat
         # within the full 400-year Gregorian cycle; this is not a short lookahead.
         if first > date.max - timedelta(days=146096):
             raise HttpStatusError(422)
-        horizon = first + timedelta(days=MAX_SCHEDULE_SPAN_DAYS)
+        horizon = first + timedelta(days=_weekly_horizon(session, candidate, other, first))
         last = horizon
     else:
         # For a mixed finite/indefinite pair, the indefinite rule continues
@@ -263,6 +282,9 @@ def _ensure_self_no_overlap(session, series: StaffScheduleSeries, first: date) -
 def _ensure_no_overlap(session, candidate: StaffScheduleSeries, exclude: UUID | None = None):
     rows = q.profile_series(session, candidate.profile_id)
     rows = [row for row in rows if row.id not in {candidate.id, exclude}]
+    if sum(row.end_date is None and row.occurrence_count is None and row.cancelled_from is None
+           for row in rows) >= _MAX_OPEN_SERIES:
+        raise HttpStatusError(409)
     if any(_overlaps(session, candidate, row) for row in rows):
         raise HttpStatusError(409)
 

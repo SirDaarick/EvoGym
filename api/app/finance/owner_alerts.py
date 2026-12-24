@@ -3,7 +3,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, select
+from sqlalchemy import String, and_, cast, func, select, true
 
 from app.db.models import (
     Branch,
@@ -26,6 +26,9 @@ from app.db.models import (
 from app.auth.authorization import AuthorizationDenied, Permission, authorize
 from app.errors import HttpStatusError
 from app.finance.service import authorized_branches
+
+_MAX_ROWS = 1000  # newest rows of each kind of past event; the page shows far fewer
+_HAS_DEBT_WARNING = cast(MemberCheckIn.access_warnings, String).like('%"outstanding_balance"%')
 
 
 def _staff_display_names(session, staff_ids: set[UUID]) -> dict[UUID, str]:
@@ -205,7 +208,7 @@ def _build_sales_alerts(
 def list_owner_alerts(factory, principal, branch_id: UUID | None, from_date: date | None, to_date: date | None) -> dict:
     if not principal.organization_admin:
         raise HttpStatusError(403)
-    if from_date and to_date and to_date < from_date:
+    if (from_date and to_date and to_date < from_date) or date.max in (from_date, to_date) or date.min in (from_date, to_date):
         raise HttpStatusError(422)
     if factory is None:
         raise HttpStatusError(503)
@@ -215,19 +218,25 @@ def list_owner_alerts(factory, principal, branch_id: UUID | None, from_date: dat
         if not branches:
             raise HttpStatusError(403)
 
+        # Money that is still owed is listed whatever the window: it is a state, not a past event.
+        branch = session.get(Branch, branch_id) if branch_id else None
+        zone = ZoneInfo((branch.timezone if branch else None) or "America/Mexico_City")
+        start = datetime.combine(from_date, time.min, zone).astimezone(timezone.utc) if from_date else None
+        end = datetime.combine(to_date + timedelta(days=1), time.min, zone).astimezone(timezone.utc) if to_date else None
+
+        def in_window(column):
+            return and_(true(), *([column >= start] if start else []), *([column < end] if end else []))
+
         # 1. Debt override check-ins
         checkin_query = (
             select(MemberCheckIn, Member.full_name, Member.member_number)
             .join(Member, Member.id == MemberCheckIn.member_id)
         )
-        checkin_query = checkin_query.where(MemberCheckIn.branch_id.in_(list(branches)))
+        checkin_query = checkin_query.where(
+            MemberCheckIn.branch_id.in_(list(branches)), _HAS_DEBT_WARNING, in_window(MemberCheckIn.occurred_at))
         checkin_query = checkin_query.order_by(MemberCheckIn.occurred_at.desc(), MemberCheckIn.id.desc())
 
-        checkin_rows = [
-            (event, name, number)
-            for event, name, number in session.execute(checkin_query)
-            if "outstanding_balance" in (event.access_warnings or ())
-        ]
+        checkin_rows = list(session.execute(checkin_query.limit(_MAX_ROWS)))
 
         # 2. Staff attendance corrections
         corr_query = (
@@ -235,9 +244,10 @@ def list_owner_alerts(factory, principal, branch_id: UUID | None, from_date: dat
             .join(StaffAttendanceRecord, StaffAttendanceCorrection.attendance_id == StaffAttendanceRecord.id)
             .join(StaffRosterProfile, StaffAttendanceRecord.profile_id == StaffRosterProfile.id)
         )
-        corr_query = corr_query.where(StaffAttendanceRecord.branch_id.in_(list(branches)))
+        corr_query = corr_query.where(
+            StaffAttendanceRecord.branch_id.in_(list(branches)), in_window(StaffAttendanceCorrection.corrected_at))
         corr_query = corr_query.order_by(StaffAttendanceCorrection.corrected_at.desc(), StaffAttendanceCorrection.id.desc())
-        corr_rows = list(session.execute(corr_query))
+        corr_rows = list(session.execute(corr_query.limit(_MAX_ROWS)))
 
         # 3. Inventory waste movements
         waste_query = (
@@ -245,9 +255,10 @@ def list_owner_alerts(factory, principal, branch_id: UUID | None, from_date: dat
             .join(Product, Product.id == StockMovement.product_id)
             .where(StockMovement.kind == "waste")
         )
-        waste_query = waste_query.where(StockMovement.branch_id.in_(list(branches)))
+        waste_query = waste_query.where(
+            StockMovement.branch_id.in_(list(branches)), in_window(StockMovement.recorded_at))
         waste_query = waste_query.order_by(StockMovement.recorded_at.desc(), StockMovement.id.desc())
-        waste_rows = list(session.execute(waste_query))
+        waste_rows = list(session.execute(waste_query.limit(_MAX_ROWS)))
 
         # 4. Sales alerts: open partial payments, pending transfers, failed card charges, product refunds, cancellations
         debt_sales_query = (
@@ -278,7 +289,7 @@ def list_owner_alerts(factory, principal, branch_id: UUID | None, from_date: dat
                 Payment.order_id.is_not(None),
                 (
                     ((Payment.method == "transfer") & Payment.status.in_(("pending", "under_review")))
-                    | ((Payment.method == "card") & (Payment.status == "failed"))
+                    | ((Payment.method == "card") & (Payment.status == "failed") & in_window(Payment.received_at))
                 ),
             )
         )
@@ -292,17 +303,19 @@ def list_owner_alerts(factory, principal, branch_id: UUID | None, from_date: dat
             .join(Order, OrderItem.order_id == Order.id)
             .outerjoin(Member, Order.member_id == Member.id)
         )
-        refund_query = refund_query.where(ProductRefund.branch_id.in_(list(branches)))
+        refund_query = refund_query.where(
+            ProductRefund.branch_id.in_(list(branches)), in_window(ProductRefund.created_at))
         refund_query = refund_query.order_by(ProductRefund.created_at.desc(), ProductRefund.id.desc())
-        refund_rows = list(session.execute(refund_query))
+        refund_rows = list(session.execute(refund_query.limit(_MAX_ROWS)))
 
         sale_cancel_query = select(ProductSaleCancellation)
-        sale_cancel_query = sale_cancel_query.where(ProductSaleCancellation.branch_id.in_(list(branches)))
+        sale_cancel_query = sale_cancel_query.where(
+            ProductSaleCancellation.branch_id.in_(list(branches)), in_window(ProductSaleCancellation.created_at))
         sale_cancel_query = sale_cancel_query.order_by(
             ProductSaleCancellation.created_at.desc(),
             ProductSaleCancellation.idempotency_key.desc(),
         )
-        sale_cancel_rows = list(session.scalars(sale_cancel_query))
+        sale_cancel_rows = list(session.scalars(sale_cancel_query.limit(_MAX_ROWS)))
 
         staff_names = _staff_display_names(
             session,
@@ -393,25 +406,6 @@ def list_owner_alerts(factory, principal, branch_id: UUID | None, from_date: dat
             for mov, product in waste_rows
         ]
 
-        if from_date or to_date:
-            # shortcut: the window is applied after loading every row; push it into the queries when alert volume makes this slow.
-            branch = session.get(Branch, branch_id) if branch_id else None
-            zone = ZoneInfo((branch.timezone if branch else None) or "America/Mexico_City")
-            start = datetime.combine(from_date, time.min, zone) if from_date else None
-            end = datetime.combine(to_date + timedelta(days=1), time.min, zone) if to_date else None
-
-            def in_window(alert: dict) -> bool:
-                # Money that is still owed stays visible whatever the window: it is a state, not a past event.
-                if alert.get("subtype") in ("pending_payment", "pending_transfer"):
-                    return True
-                at = _utc_dt(datetime.fromisoformat(alert["occurred_at"]))
-                return (start is None or at >= start) and (end is None or at < end)
-
-            debt_alerts, correction_alerts, waste_alerts, sales_alerts = (
-                [alert for alert in group if in_window(alert)]
-                for group in (debt_alerts, correction_alerts, waste_alerts, sales_alerts)
-            )
-
         all_alerts = sorted(
             debt_alerts + correction_alerts + waste_alerts + sales_alerts,
             key=lambda a: _utc_dt(datetime.fromisoformat(a["occurred_at"])),
@@ -438,16 +432,13 @@ def list_debt_alerts(factory, principal, branch_id: UUID) -> list[dict]:
             authorize(session, principal.staff_id, Permission.FINANCE_READ, branch_id)
         except AuthorizationDenied:
             raise HttpStatusError(403) from None
-        rows = [
-            (event, name, number)
-            for event, name, number in session.execute(
-                select(MemberCheckIn, Member.full_name, Member.member_number)
-                .join(Member, Member.id == MemberCheckIn.member_id)
-                .where(MemberCheckIn.branch_id == branch_id)
-                .order_by(MemberCheckIn.occurred_at.desc(), MemberCheckIn.id.desc())
-            )
-            if "outstanding_balance" in event.access_warnings
-        ]
+        rows = list(session.execute(
+            select(MemberCheckIn, Member.full_name, Member.member_number)
+            .join(Member, Member.id == MemberCheckIn.member_id)
+            .where(MemberCheckIn.branch_id == branch_id, _HAS_DEBT_WARNING)
+            .order_by(MemberCheckIn.occurred_at.desc(), MemberCheckIn.id.desc())
+            .limit(_MAX_ROWS)
+        ))
         staff_names = _staff_display_names(session, {event.recorded_by for event, _, _ in rows})
         return [
             {

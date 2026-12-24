@@ -5,6 +5,7 @@ SQL lives in `app.expenses.queries`; HTTP transport in `app.api.expenses`. Failu
 principal), because they must run at the same point of the flow as before.
 """
 from datetime import date, datetime, time, timedelta, timezone
+from functools import lru_cache
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
@@ -162,8 +163,9 @@ def create_business_expense(factory, storage, principal, payload, key):
 
 
 def list_admin_expenses(factory, storage, principal, from_date, to_date, branch_id):
-    if to_date < from_date or to_date == date.max:
+    if to_date < from_date or to_date == date.max or to_date - from_date > timedelta(days=366):
         raise HttpStatusError(422)
+    storage = lru_cache(maxsize=1)(storage)  # one client for the whole list
     with session_factory(factory)() as session:
         branches = authorized_branches(session, principal, branch_id)
         rows = []

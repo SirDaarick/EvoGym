@@ -4,11 +4,16 @@ from datetime import date, datetime, timedelta, timezone
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import select
+from sqlalchemy import func, select, union
 from sqlalchemy.orm import Session
 
+from app.db.models import MemberAccessDecision, Payment, PaymentReviewEvent
 from app.db.models.inventory import Product
 from app.db.models.members import Member
+from app.db.models.membership_debt_payments import MembershipDebtPayment
+from app.db.models.membership_debts import MembershipDebt
+from app.db.models.memberships import MembershipPeriod
+from app.db.models.orders import OrderItem
 from app.db.models.sync import SyncDevice
 from app.settings import Settings
 from app.sync.bootstrap import SyncCursorDTO
@@ -51,6 +56,25 @@ def parse_cursor(cursor_str: str | None) -> tuple[datetime | None, str | None]:
         return None, None
 
 
+def _touched_since(cursor_dt: datetime):
+    """Members with any row that can move `changed_at` to the cursor or later; build_roster_row decides exactly."""
+    period_member = select(MembershipPeriod.member_id)
+    return union(
+        select(Member.id).where(func.coalesce(Member.updated_at, Member.created_at) >= cursor_dt),
+        select(MembershipDebt.member_id).where(MembershipDebt.created_at >= cursor_dt),
+        select(MembershipDebt.member_id).join(
+            MembershipDebtPayment, MembershipDebtPayment.debt_id == MembershipDebt.id
+        ).where(MembershipDebtPayment.created_at >= cursor_dt),
+        period_member.where(MembershipPeriod.created_at >= cursor_dt),
+        period_member.join(MemberAccessDecision, MemberAccessDecision.period_id == MembershipPeriod.id)
+        .where(MemberAccessDecision.created_at >= cursor_dt),
+        period_member.join(OrderItem, OrderItem.id == MembershipPeriod.order_item_id)
+        .join(Payment, Payment.order_id == OrderItem.order_id)
+        .join(PaymentReviewEvent, PaymentReviewEvent.payment_id == Payment.id)
+        .where(PaymentReviewEvent.created_at >= cursor_dt),
+    )
+
+
 def build_roster_delta(
     session: Session,
     device: SyncDevice,
@@ -90,7 +114,8 @@ def build_roster_delta(
 
     # 3. Query all members changed since cursor
     today = current_time.date()
-    all_members = session.query(Member).order_by(Member.id).all()
+    all_members = session.scalars(
+        select(Member).where(Member.id.in_(_touched_since(cursor_dt))).order_by(Member.id)).all()
     changed_candidates: list[tuple[RosterRow | None, datetime, str]] = []
 
     for m in all_members:

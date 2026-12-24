@@ -7,7 +7,7 @@ Covers the complete, integrated Flow C business rules end-to-end:
 3. Shift 1 Close Discrepancy -> Overtime Cash Sale -> Shift 2 Open with Cash & Stock Discrepancies (S4)
 """
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from uuid import UUID, uuid4
 
 import pytest
@@ -239,7 +239,7 @@ def test_flow_c_unified_end_to_end_scenario(tmp_path):
             assert any(e["id"] == expense1_id and e["amount_minor"] == 30000 for e in exp_data["items"])
 
             res_admin_expenses = client.get(
-                f"/api/v1/admin/expenses?from=2000-01-01&to=2100-01-01&branch_id={branch_id}",
+                f"/api/v1/admin/expenses?from={date.today() - timedelta(days=300)}&to={date.today() + timedelta(days=2)}&branch_id={branch_id}",
                 headers=admin_headers,
             )
             assert res_admin_expenses.status_code == 200
