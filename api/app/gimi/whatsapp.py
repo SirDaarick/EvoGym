@@ -3,12 +3,13 @@
 No network calls: replies are enqueued into the notification outbox and delivered by the (fake/unconfigured) adapter.
 """
 from contextlib import nullcontext
+from datetime import datetime, timedelta, timezone
 import hashlib
 import hmac
 import json
 import re
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from uuid import uuid4
 
 from app.db.models import Member
@@ -21,6 +22,7 @@ from app.notifications.outbox import enqueue, insert_ignore
 
 GENERIC_UNVERIFIED = "No pudimos verificar tu número. Acércate a recepción para recibir ayuda."
 HELP_TEXT = "Hola. Puedo ayudarte con: 'adeudo' (saldo pendiente) o 'membresía' (vigencia). Escribe una de las dos."
+MESSAGES_PER_HOUR = 30  # per sender; further messages are stored without a reply
 _E164 = re.compile(r"^\+[1-9][0-9]{7,14}$")
 _ID_OK = re.compile(r"^[A-Za-z0-9._=:+-]{1,128}$")
 
@@ -81,6 +83,13 @@ def _messages(payload: object):
                     yield message
 
 
+def _over_limit(session, sender_hash: str) -> bool:
+    """The message is already stored, so it counts itself."""
+    return session.scalar(select(func.count()).select_from(WhatsappInboxMessage).where(
+        WhatsappInboxMessage.sender_hash == sender_hash,
+        WhatsappInboxMessage.received_at >= datetime.now(timezone.utc) - timedelta(hours=1))) > MESSAGES_PER_HOUR
+
+
 def _process(factory, message: dict, settings: object = None) -> None:
     message_id = message.get("id")
     e164 = normalize_e164(message.get("from"))
@@ -98,7 +107,7 @@ def _process(factory, message: dict, settings: object = None) -> None:
         if not inserted:
             return  # duplicate delivery of the same message id
         inbox = session.get(WhatsappInboxMessage, inbox_id)
-        if kind != "text":
+        if kind != "text" or _over_limit(session, sender_hash):
             return
         member = match_member(session, e164)
         tool, reply, outcome = None, GENERIC_UNVERIFIED, "unverified"
