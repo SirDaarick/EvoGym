@@ -3,13 +3,15 @@ mapping. SQL lives in `app.staff.queries`; HTTP transport in `app.api.staff_rost
 
 Failures are typed `HttpStatusError`s. Every use case takes the session `factory` and owns its transaction.
 """
+from datetime import datetime, timezone
 from typing import Protocol
 from uuid import UUID
 
+from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
 
 from app.auth.authorization import AuthorizationDenied, Permission, authorize
-from app.db.models import Branch, StaffRosterProfile
+from app.db.models import Branch, StaffRosterProfile, StaffSession
 from app.errors import HttpStatusError
 from app.staff import queries as q
 from app.staff.schemas import (
@@ -110,6 +112,11 @@ def update_staff_profile(factory, principal: Principal, profile_id: UUID, payloa
                 setattr(profile, key, value)
             if (profile.expected_entry_time is None) != (profile.grace_tolerance_minutes is None):
                 raise HttpStatusError(422)
+            if changes.get("is_active") is False and profile.staff_user_id is not None:
+                # Signing in needs an active profile, so the sessions already open in this branch end with it.
+                session.execute(update(StaffSession).where(
+                    StaffSession.staff_id == profile.staff_user_id, StaffSession.branch_id == profile.branch_id,
+                    StaffSession.revoked_at.is_(None)).values(revoked_at=datetime.now(timezone.utc)))
             session.flush()
             result = StaffRosterItem.model_validate(profile).model_dump()
             if "monthly_salary_minor" in changes:

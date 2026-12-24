@@ -313,7 +313,9 @@ def record_staff_attendance(
 
             schedule_conflict = False
             covered_profile: StaffRosterProfile | None = None
-            review_required = clock_review_flag
+            # Only today, or yesterday for a shift that crosses midnight, passes without a review.
+            local_date = device_time.astimezone(zone).date()
+            review_required = clock_review_flag or not local_date - timedelta(days=1) <= occ_date <= local_date
             scheduled_start_time: time | None = None
             scheduled_end_time: time | None = None
 
@@ -478,14 +480,14 @@ def record_staff_attendance_correction(factory, principal: Principal, attendance
         if record is None:
             raise HttpStatusError(404)
 
-        # RBAC Check: Receptionist can only correct records in their own branch. Admin can correct any branch.
-        if not principal.is_admin:
-            if principal.branch_id is None or principal.branch_id != record.branch_id:
-                raise HttpStatusError(403)
-            try:
-                authorize(session, principal.staff_id, Permission.STAFF_ATTENDANCE_RECORD, record.branch_id)
-            except AuthorizationDenied:
-                raise HttpStatusError(403) from None
+        # RBAC Check: Receptionist can only correct records in their own branch; an Admin needs roster management there.
+        if not principal.is_admin and (principal.branch_id is None or principal.branch_id != record.branch_id):
+            raise HttpStatusError(403)
+        needed = Permission.STAFF_ROSTER_MANAGE if principal.is_admin else Permission.STAFF_ATTENDANCE_RECORD
+        try:
+            authorize(session, principal.staff_id, needed, record.branch_id)
+        except AuthorizationDenied:
+            raise HttpStatusError(403) from None
 
         reason = payload.reason.strip()
         if len(reason) < 5:

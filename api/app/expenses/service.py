@@ -16,7 +16,7 @@ from app.errors import HttpStatusError
 from app.inventory.service import assert_and_reverse_purchase_inventory
 from app.expenses import queries as q
 from app.finance import queries as fq
-from app.finance.service import authorized_branches
+from app.finance.service import PAYROLL_KEY_PREFIX, authorized_branches, can_read_payroll, is_payroll_expense
 from app.rentals.payments import clean_idempotency_key, fingerprint, staff_display_name
 from app.errors import session_factory
 from app.rentals.service import require_receptionist
@@ -53,6 +53,8 @@ def _clean_key(key):
         clean_idempotency_key(key)
     except ValueError:
         raise HttpStatusError(422) from None
+    if key.startswith(PAYROLL_KEY_PREFIX):
+        raise HttpStatusError(422)  # reserved: these expenses hide the payee and cannot be voided
 
 
 def _validate_evidence(storage, branch_id, key):
@@ -135,6 +137,8 @@ def add_business_expense(session, storage, principal, payload, key):
     _clean_key(key)
     values = payload.model_dump()
     request_hash = fingerprint(values)
+    if not principal.organization_admin:
+        raise HttpStatusError(403)
     authorized_branches(session, principal, payload.branch_id)
     prior = fq.prior_by_key(session, Expense, branch_id=payload.branch_id,
                             staff_id=principal.staff_id, key=key, lock=True)
@@ -168,7 +172,12 @@ def list_admin_expenses(factory, storage, principal, from_date, to_date, branch_
             end = datetime.combine(to_date + timedelta(days=1), time.min, zone).astimezone(timezone.utc)
             rows.extend(q.expenses_between(session, branch.id, start, end))
         rows.sort(key=lambda row: (row.created_at, str(row.id)), reverse=True)
-        return {"items": [_dto(session, row, storage) for row in rows],
+        payroll_visible = {branch.id for branch in branches if can_read_payroll(session, principal, branch.id)}
+        items = [_dto(session, row, storage) for row in rows]
+        for row, item in zip(rows, items):
+            if is_payroll_expense(row) and row.branch_id not in payroll_visible:
+                item["payee_name"] = "Personal"  # who earned it needs the compensation permission
+        return {"items": items,
                 "branches": [{"id": branch.id, "name": branch.name} for branch in branches]}
 
 
@@ -190,6 +199,8 @@ def void_expense(factory, storage, resolve_finance, expense_id, principal, paylo
             raise HttpStatusError(409)
         if row.shift_id is not None and (shift is None or shift.status != "open"):
             raise HttpStatusError(409)
+        if is_payroll_expense(row):
+            raise HttpStatusError(409)  # payroll would still count the payment as made
         purchase = session.scalar(
             select(InventoryPurchase).where(InventoryPurchase.expense_id == expense_id).with_for_update()
         )

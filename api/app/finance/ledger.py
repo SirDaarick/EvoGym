@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 from app.errors import HttpStatusError, session_factory
 from app.expenses.queries import expenses_between
 from app.finance.overview import _utc, branch_money
-from app.finance.service import authorized_branches
+from app.finance.service import authorized_branches, can_read_payroll, is_payroll_expense
 
 
 def owner_finance_ledger(factory, principal, from_date, to_date, branch_id):
@@ -46,9 +46,11 @@ def owner_finance_ledger(factory, principal, from_date, to_date, branch_id):
             for refund in refunds:
                 emit(f"refund:{refund.id}", "product", "Reembolso de producto", refund.payout_method, "refunded",
                      refund.created_at, -refund.amount_minor, "refund")
+            payroll_visible = can_read_payroll(session, principal, branch.id)
             for expense in expenses_between(session, branch.id, start, end):
                 if expense.voided_at is None:
-                    emit(f"expense:{expense.id}", "expense", f"{expense.concept} · {expense.payee_name}",
+                    payee = expense.payee_name if payroll_visible or not is_payroll_expense(expense) else "Personal"
+                    emit(f"expense:{expense.id}", "expense", f"{expense.concept} · {payee}",
                          expense.payment_method, "recorded", expense.created_at, -expense.amount_minor, "expense")
         rows.sort(key=lambda row: (row["recorded_at"], row["id"]))
         return {"period": {"from": first, "to": last, "timezone": str(zone)}, "rows": rows}

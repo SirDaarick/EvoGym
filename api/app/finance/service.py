@@ -134,6 +134,22 @@ def list_pending_money(factory, principal, branch_id) -> PendingMoneyResponse:
 
 # --- payroll ---------------------------------------------------------------------------------
 
+PAYROLL_KEY_PREFIX = "payroll-"
+
+
+def can_read_payroll(session, principal, branch_id) -> bool:
+    try:
+        authorize(session, principal.staff_id, Permission.STAFF_COMPENSATION_READ, branch_id)
+    except AuthorizationDenied:
+        return False
+    return True
+
+
+def is_payroll_expense(expense) -> bool:
+    """Payroll writes its linked expense under this server-made key prefix (see `_expense`)."""
+    return expense.idempotency_key.startswith(PAYROLL_KEY_PREFIX)
+
+
 def _authorize(session, principal, branch_id):
     if not principal.organization_admin:
         raise HttpStatusError(403)
@@ -143,6 +159,8 @@ def _authorize(session, principal, branch_id):
         if exc.status in (403, 404):
             raise HttpStatusError(403) from None
         raise
+    if not can_read_payroll(session, principal, branch_id):
+        raise HttpStatusError(403)
 
 
 def _profile(session, payload):
@@ -177,7 +195,7 @@ def _key(key):
 
 def _expense(session, payload, profile, principal, key, request_hash, amount, method, kind):
     # Namespace the linked expense key independently from user-created expenses.
-    expense_key = "payroll-" + hashlib.sha256(f"{kind}:{key}".encode()).hexdigest()
+    expense_key = PAYROLL_KEY_PREFIX + hashlib.sha256(f"{kind}:{key}".encode()).hexdigest()
     return q.add(session, Expense(
         branch_id=payload.branch_id, shift_id=None, category="general",
         concept="Adelanto de nómina" if kind == "advance" else "Nómina semanal",
@@ -216,6 +234,8 @@ def payroll_history(factory, principal, from_date, to_date, branch_id):
         if not principal.organization_admin:
             raise HttpStatusError(403)
         branches = authorized_branches(session, principal, branch_id)
+        if any(not can_read_payroll(session, principal, branch.id) for branch in branches):
+            raise HttpStatusError(403)
         weeks = []
         for branch in branches:
             advances, payments = q.payroll_activity(session, branch.id, first_week, to_date)

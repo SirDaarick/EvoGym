@@ -23,7 +23,9 @@ from app.db.models import (
     StaffUser,
     StockMovement,
 )
+from app.auth.authorization import AuthorizationDenied, Permission, authorize
 from app.errors import HttpStatusError
+from app.finance.service import authorized_branches
 
 
 def _staff_display_names(session, staff_ids: set[UUID]) -> dict[UUID, str]:
@@ -209,15 +211,16 @@ def list_owner_alerts(factory, principal, branch_id: UUID | None, from_date: dat
         raise HttpStatusError(503)
 
     with factory() as session:
-        branches = {b.id: b.name for b in session.scalars(select(Branch)).all()}
+        branches = {b.id: b.name for b in authorized_branches(session, principal, branch_id)}
+        if not branches:
+            raise HttpStatusError(403)
 
         # 1. Debt override check-ins
         checkin_query = (
             select(MemberCheckIn, Member.full_name, Member.member_number)
             .join(Member, Member.id == MemberCheckIn.member_id)
         )
-        if branch_id is not None:
-            checkin_query = checkin_query.where(MemberCheckIn.branch_id == branch_id)
+        checkin_query = checkin_query.where(MemberCheckIn.branch_id.in_(list(branches)))
         checkin_query = checkin_query.order_by(MemberCheckIn.occurred_at.desc(), MemberCheckIn.id.desc())
 
         checkin_rows = [
@@ -233,8 +236,7 @@ def list_owner_alerts(factory, principal, branch_id: UUID | None, from_date: dat
             .join(StaffAttendanceRecord, StaffAttendanceCorrection.attendance_id == StaffAttendanceRecord.id)
             .join(StaffRosterProfile, StaffAttendanceRecord.profile_id == StaffRosterProfile.id)
         )
-        if branch_id is not None:
-            corr_query = corr_query.where(StaffAttendanceRecord.branch_id == branch_id)
+        corr_query = corr_query.where(StaffAttendanceRecord.branch_id.in_(list(branches)))
         corr_query = corr_query.order_by(StaffAttendanceCorrection.corrected_at.desc(), StaffAttendanceCorrection.id.desc())
         corr_rows = list(session.execute(corr_query))
 
@@ -244,8 +246,7 @@ def list_owner_alerts(factory, principal, branch_id: UUID | None, from_date: dat
             .join(Product, Product.id == StockMovement.product_id)
             .where(StockMovement.kind == "waste")
         )
-        if branch_id is not None:
-            waste_query = waste_query.where(StockMovement.branch_id == branch_id)
+        waste_query = waste_query.where(StockMovement.branch_id.in_(list(branches)))
         waste_query = waste_query.order_by(StockMovement.recorded_at.desc(), StockMovement.id.desc())
         waste_rows = list(session.execute(waste_query))
 
@@ -261,8 +262,7 @@ def list_owner_alerts(factory, principal, branch_id: UUID | None, from_date: dat
             .join(Member, MembershipDebt.member_id == Member.id)
             .outerjoin(MembershipDebtPayment, MembershipDebtPayment.debt_id == MembershipDebt.id)
         )
-        if branch_id is not None:
-            debt_sales_query = debt_sales_query.where(Order.branch_id == branch_id)
+        debt_sales_query = debt_sales_query.where(Order.branch_id.in_(list(branches)))
         debt_sales_query = (
             debt_sales_query
             .group_by(MembershipDebt.id, Order.id, Member.id)
@@ -283,8 +283,7 @@ def list_owner_alerts(factory, principal, branch_id: UUID | None, from_date: dat
                 ),
             )
         )
-        if branch_id is not None:
-            order_payment_query = order_payment_query.where(Order.branch_id == branch_id)
+        order_payment_query = order_payment_query.where(Order.branch_id.in_(list(branches)))
         order_payment_query = order_payment_query.order_by(Payment.received_at.desc(), Payment.id.desc())
         order_payment_rows = list(session.execute(order_payment_query))
 
@@ -294,14 +293,12 @@ def list_owner_alerts(factory, principal, branch_id: UUID | None, from_date: dat
             .join(Order, OrderItem.order_id == Order.id)
             .outerjoin(Member, Order.member_id == Member.id)
         )
-        if branch_id is not None:
-            refund_query = refund_query.where(ProductRefund.branch_id == branch_id)
+        refund_query = refund_query.where(ProductRefund.branch_id.in_(list(branches)))
         refund_query = refund_query.order_by(ProductRefund.created_at.desc(), ProductRefund.id.desc())
         refund_rows = list(session.execute(refund_query))
 
         sale_cancel_query = select(ProductSaleCancellation)
-        if branch_id is not None:
-            sale_cancel_query = sale_cancel_query.where(ProductSaleCancellation.branch_id == branch_id)
+        sale_cancel_query = sale_cancel_query.where(ProductSaleCancellation.branch_id.in_(list(branches)))
         sale_cancel_query = sale_cancel_query.order_by(
             ProductSaleCancellation.created_at.desc(),
             ProductSaleCancellation.idempotency_key.desc(),
@@ -436,6 +433,10 @@ def list_debt_alerts(factory, principal, branch_id: UUID) -> list[dict]:
     if factory is None:
         raise HttpStatusError(503)
     with factory() as session:
+        try:
+            authorize(session, principal.staff_id, Permission.FINANCE_READ, branch_id)
+        except AuthorizationDenied:
+            raise HttpStatusError(403) from None
         rows = [
             (event, name, number)
             for event, name, number in session.execute(
