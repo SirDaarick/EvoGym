@@ -96,8 +96,10 @@ def list_rentals(
     status: Literal["active", "returned", "released", "cancelled"] | None = None,
     kind: Literal["glove", "locker"] | None = None,
     member_id: UUID | None = None,
+    limit: Annotated[int, Query(ge=1, le=500)] = 500,
+    offset: Annotated[int, Query(ge=0, le=1_000_000)] = 0,
 ):
-    return service.list_rentals(factory, principal, branch_id, status, kind, member_id)
+    return service.list_rentals(factory, principal, branch_id, status, kind, member_id, limit, offset)
 
 
 @router.get("/{rental_id}", response_model=RentalDTO)
@@ -127,8 +129,9 @@ def release_locker(rental_id: UUID, principal: Principal, factory: Factory, idem
 
 @router.post("/{rental_id}/receivable-payments", response_model=ReceivablePaymentDTO)
 def record_rental_repayment(rental_id: UUID, payload: ReceivablePaymentInput, response: Response,
-                            principal: Principal, factory: Factory, idempotency_key: IdempotencyKey):
-    dto, replayed = service.record_rental_repayment(factory, principal, rental_id, payload, idempotency_key)
+                            settings: SettingsDep, client: PointClient, principal: Principal, factory: Factory,
+                            idempotency_key: IdempotencyKey):
+    dto, replayed = service.record_rental_repayment(factory, settings, client, principal, rental_id, payload, idempotency_key)
     _status(response, replayed)
     return dto
 
@@ -140,8 +143,9 @@ def preview_rental_cancellation(rental_id: UUID, principal: Principal, factory: 
 
 @router.post("/{rental_id}/cancellation", response_model=RentalCancellationDTO)
 def cancel_locker_rental(rental_id: UUID, payload: CancellationInput, response: Response,
-                         principal: Principal, factory: Factory, idempotency_key: IdempotencyKey):
-    dto, replayed = service.cancel_locker_rental(factory, principal, rental_id, payload, idempotency_key)
+                         settings: SettingsDep, client: PointClient, principal: Principal, factory: Factory,
+                         idempotency_key: IdempotencyKey):
+    dto, replayed = service.cancel_locker_rental(factory, settings, client, principal, rental_id, payload, idempotency_key)
     _status(response, replayed)
     return dto
 

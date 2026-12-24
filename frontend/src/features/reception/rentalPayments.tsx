@@ -2,6 +2,7 @@ import type { AuthenticatedRequest } from '../../api/inventoryApi';
 import {
   beginRentalCardAttempt,
   getRentalCardAttempt,
+  RentalApiError,
   type CardAttemptDTO,
   type RentalDTO,
   type RentalEndInput,
@@ -60,25 +61,31 @@ export async function collectRentalCard(
 ): Promise<CardCollectionResult> {
   const charge = [...(rental.charges ?? [])].reverse().find(c => c.outstanding_minor >= amountMinor);
   if (!charge) throw new Error('La renta no tiene un cargo pendiente para cobrar con tarjeta.');
-  let attempt = await beginRentalCardAttempt(
-    request,
-    rental.id,
-    charge.id,
-    { register_id: registerId, amount_minor: amountMinor },
-    crypto.randomUUID()
-  );
+  const key = crypto.randomUUID();
+  const begin = () => beginRentalCardAttempt(request, rental.id, charge.id, { register_id: registerId, amount_minor: amountMinor }, key);
+  // A lost answer is asked for again with the same key, which cannot charge twice.
+  let attempt = await begin().catch(reason => {
+    if (reason instanceof RentalApiError) throw reason;
+    return begin();
+  }).catch(reason => {
+    if (reason instanceof RentalApiError) throw reason;
+    throw new Error('No se supo si la terminal recibió el cobro. Verifícala antes de cobrar de nuevo.');
+  });
   const pollMs = options.pollMs ?? 1500;
   const maxPolls = options.maxPolls ?? 20;
   for (let i = 0; attempt.status === 'pending' && i < maxPolls; i += 1) {
     await sleep(pollMs);
-    attempt = await getRentalCardAttempt(request, attempt.id);
+    attempt = await getRentalCardAttempt(request, attempt.id).catch(() => attempt);
   }
   return { attempt, confirmed: attempt.status === 'confirmed' };
 }
 
 export function cardPendingMessage(attempt: CardAttemptDTO, amountMinor: number): string {
   const base = `El cobro con tarjeta de ${formatMoney(amountMinor)} MXN no se confirmó`;
-  if (attempt.status === 'pending' || attempt.status === 'unknown') {
+  if (attempt.status === 'pending') {
+    return `${base}. Verifica la terminal antes de cobrar de nuevo: ese saldo queda en espera hasta saber si se cobró.`;
+  }
+  if (attempt.status === 'unknown') {
     return `${base}. Verifica la terminal; la renta quedó con saldo pendiente.`;
   }
   return `${base}${attempt.failure_reason ? ` (${attempt.failure_reason})` : ''}. La renta quedó con saldo pendiente.`;

@@ -4,6 +4,7 @@ SQL lives in `app.rentals.queries`; HTTP transport lives in `app.api.rentals`. F
 `AppError`s (never HTTPException). Use cases take the session `factory` (None when the database is
 not configured -> 503) because each opens its own transaction(s).
 """
+from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
 from pydantic import ValidationError
@@ -11,7 +12,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.auth.authorization import AuthorizationDenied, Permission, authorize
 from app.credit.queries import CreditConflictError
-from app.errors import HttpStatusError, http_errors, session_factory
+from app.errors import HttpStatusError, PublicDomainError, http_errors, session_factory
 from app.rentals import queries as q
 from app.rentals.payments import (
     RentalAccessDenied, RentalConflictError, RentalNotFoundError, RentalProviderUnavailableError,
@@ -21,7 +22,11 @@ from app.rentals.schemas import (
     CardAttemptDTO, MemberReceivablePage, RentalAlertPage, RentalAssetDTO, RentalAssetInput,
     RentalAssetPage, RentalPage, RentalTransferReviewDTO,
 )
-from app.sales.point import MercadoPagoPointHttpClient, PointTerminalClient
+from app.sales.point import MercadoPagoPointHttpClient, PointNotFound, PointRejected, PointTerminalClient
+
+_MAX_ALERTS = 500
+# How long the provider is asked again about a charge it never confirmed, with the key that cannot charge twice.
+_CARD_RETRY_WINDOW = timedelta(hours=20)
 
 _ERRORS = (
     (RentalNotFoundError, 404), (RentalAccessDenied, 403), (RentalConflictError, 409),
@@ -147,8 +152,9 @@ def list_rental_alerts(factory, principal, branch_id: UUID) -> RentalAlertPage:
     _admin(principal)
     with http_errors(*_ERRORS), session_factory(factory)() as session:
         _branch(session, branch_id, principal)
-        rows = q.list_alerts(session, branch_id=branch_id, authorized_branch_id=principal.branch_id)
-        return RentalAlertPage(items=[q.cancellation_dto(session, row) for row in rows], total=len(rows))
+        rows, total = q.list_alerts(
+            session, branch_id=branch_id, authorized_branch_id=principal.branch_id, limit=_MAX_ALERTS)
+        return RentalAlertPage(items=[q.cancellation_dto(session, row) for row in rows], total=total)
 
 
 def review_rental_alert(factory, principal, cancellation_id: UUID):
@@ -159,6 +165,43 @@ def review_rental_alert(factory, principal, cancellation_id: UUID):
         return q.cancellation_dto(session, cancellation)
 
 
+def _send_card_attempt(factory, client, attempt_id: UUID, device_id: str, amount_minor: int, *, first: bool):
+    """Ask the terminal for this attempt, also when an earlier reply was lost: the attempt id is the provider's
+    idempotency key, so repeating it finds the first order. None while the outcome is unknown: a refusal only proves
+    that nothing was charged when it answers the first request."""
+    try:
+        provider = client.create_payment_intent(
+            device_id, amount_minor, f"rental:{attempt_id}", idempotency_key=str(attempt_id))
+    except (PointNotFound, PointRejected):
+        if not first:
+            return None
+        with factory.begin() as session:
+            q.apply_card_attempt(session, attempt_id=attempt_id, provider_status="FAILED")
+        raise HttpStatusError(502) from None
+    except Exception:
+        return None
+    with factory.begin() as session:
+        return q.card_attempt_dto(
+            q.bind_provider_intent(session, attempt_id=attempt_id, provider_intent_id=provider.id)), provider.id
+
+
+def _settle_pending_cards(factory, settings, injected_client, principal, rental_id: UUID, *,
+                          replay_key: str | None = None) -> bool:
+    """Ask about unconfirmed card charges before collecting more. True while one is still in doubt."""
+    with http_errors(*_ERRORS), factory() as session:
+        _require_rental_receptionist(session, rental_id, principal)
+        pending = [attempt.id for attempt in q.pending_card_attempts(session, rental_id)
+                   if not (attempt.created_by == principal.staff_id and attempt.idempotency_key == replay_key)]
+    in_doubt = False
+    for attempt_id in pending:
+        try:
+            in_doubt |= read_card_attempt(
+                factory, settings, injected_client, principal, attempt_id).status == "pending"
+        except HttpStatusError:  # no terminal configured to ask
+            in_doubt = True
+    return in_doubt
+
+
 def read_card_attempt(factory, settings, injected_client, principal, attempt_id: UUID) -> CardAttemptDTO:
     factory = session_factory(factory)
     with http_errors(*_ERRORS), factory() as session:
@@ -167,11 +210,23 @@ def read_card_attempt(factory, settings, injected_client, principal, attempt_id:
         snapshot = q.card_attempt_dto(attempt)
         provider_intent_id = attempt.provider_intent_id
         device_id = _device_id(session, attempt.terminal_id, attempt.branch_id)
-    if snapshot.status != "pending" or not provider_intent_id:
+        created_at = attempt.created_at if attempt.created_at.tzinfo else attempt.created_at.replace(tzinfo=timezone.utc)
+    if snapshot.status != "pending":
         return snapshot
     with http_errors(*_ERRORS):
         client = _point_client(settings, injected_client)
-    provider = client.get_payment_intent_status(device_id, provider_intent_id)
+    if not provider_intent_id:
+        if datetime.now(timezone.utc) - created_at > _CARD_RETRY_WINDOW:
+            with factory.begin() as session:
+                return q.card_attempt_dto(q.expire_unsent_card_attempt(session, attempt_id))
+        sent = _send_card_attempt(factory, client, attempt_id, device_id, snapshot.amount_minor, first=False)
+        if sent is None:
+            return snapshot
+        provider_intent_id = sent[1]
+    try:
+        provider = client.get_payment_intent_status(device_id, provider_intent_id)
+    except Exception:
+        return snapshot  # still unknown; the attempt keeps the debt reserved until the provider answers
     with http_errors(*_ERRORS), factory.begin() as session:
         attempt = q.apply_card_attempt(
             session, attempt_id=attempt_id, provider_status=provider.status,
@@ -212,13 +267,13 @@ def member_rental_receivables(factory, principal, member_id: UUID, branch_id: UU
             items=items, total_outstanding_minor=sum(item.outstanding_minor for item in items))
 
 
-def list_rentals(factory, principal, branch_id: UUID, status, kind, member_id):
+def list_rentals(factory, principal, branch_id: UUID, status, kind, member_id, limit: int, offset: int):
     with http_errors(*_ERRORS), session_factory(factory)() as session:
         require_receptionist(session, branch_id, principal)
-        rows = q.list_rentals(
+        rows, total = q.list_rentals(
             session, branch_id=branch_id, status=status, kind=kind, member_id=member_id,
-            authorized_branch_id=principal.branch_id)
-        return RentalPage(items=[q.rental_dto(session, row) for row in rows], total=len(rows))
+            authorized_branch_id=principal.branch_id, limit=limit, offset=offset)
+        return RentalPage(items=[q.rental_dto(session, row) for row in rows], total=total)
 
 
 def read_rental(factory, principal, rental_id: UUID):
@@ -253,16 +308,23 @@ def end_rental(factory, principal, rental_id: UUID, action: str, payload=None, i
         return q.rental_dto(session, rental)
 
 
-def record_rental_repayment(factory, principal, rental_id: UUID, payload, idempotency_key: str):
-    with http_errors(*_ERRORS), session_factory(factory).begin() as session:
-        rental = _require_rental_receptionist(session, rental_id, principal)
-        receipt, replayed = q.record_receivable_payment(
-            session, rental_id=rental.id, register_id=payload.register_id,
-            actor_id=principal.staff_id, authorized_branch_id=principal.branch_id,
-            method=payload.method, amount_minor=payload.amount_minor,
-            idempotency_key=idempotency_key,
-        )
-        return q.receivable_dto(session, receipt), replayed
+def record_rental_repayment(factory, settings, injected_client, principal, rental_id: UUID, payload,
+                            idempotency_key: str):
+    in_doubt = _settle_pending_cards(session_factory(factory), settings, injected_client, principal, rental_id)
+    try:
+        with http_errors(*_ERRORS), factory.begin() as session:
+            rental = _require_rental_receptionist(session, rental_id, principal)
+            receipt, replayed = q.record_receivable_payment(
+                session, rental_id=rental.id, register_id=payload.register_id,
+                actor_id=principal.staff_id, authorized_branch_id=principal.branch_id,
+                method=payload.method, amount_minor=payload.amount_minor,
+                idempotency_key=idempotency_key,
+            )
+            return q.receivable_dto(session, receipt), replayed
+    except HttpStatusError as exc:
+        if exc.status == 409 and in_doubt:
+            raise PublicDomainError("card_charge_pending") from exc
+        raise
 
 
 def preview_rental_cancellation(factory, principal, rental_id: UUID):
@@ -271,8 +333,10 @@ def preview_rental_cancellation(factory, principal, rental_id: UUID):
         return q.preview_cancellation(session, rental_id=rental_id, authorized_branch_id=principal.branch_id)
 
 
-def cancel_locker_rental(factory, principal, rental_id: UUID, payload, idempotency_key: str):
-    with http_errors(*_ERRORS), session_factory(factory).begin() as session:
+def cancel_locker_rental(factory, settings, injected_client, principal, rental_id: UUID, payload,
+                         idempotency_key: str):
+    _settle_pending_cards(session_factory(factory), settings, injected_client, principal, rental_id)
+    with http_errors(*_ERRORS), factory.begin() as session:
         _require_rental_receptionist(session, rental_id, principal)
         cancellation, replayed = q.confirm_cancellation(
             session, rental_id=rental_id, register_id=payload.register_id,
@@ -290,6 +354,8 @@ def begin_rental_card_attempt(factory, settings, injected_client, principal, ren
     with http_errors(*_ERRORS):
         client = _point_client(settings, injected_client)
     factory = session_factory(factory)
+    if _settle_pending_cards(factory, settings, injected_client, principal, rental_id, replay_key=idempotency_key):
+        raise PublicDomainError("card_charge_pending")
     with http_errors(*_ERRORS), factory() as session:
         _require_rental_receptionist(session, rental_id, principal)
         attempt, replayed = q.begin_card_attempt(
@@ -304,14 +370,8 @@ def begin_rental_card_attempt(factory, settings, injected_client, principal, ren
         already_bound = attempt.provider_intent_id is not None
         snapshot = q.card_attempt_dto(attempt)
         session.commit()
-    if replayed and already_bound:
+    if replayed and (already_bound or snapshot.status != "pending"):
         return snapshot, True
-    try:
-        provider = client.create_payment_intent(device_id, attempted_amount, f"rental:{attempt_id}")
-    except Exception:
-        with factory.begin() as session:
-            q.apply_card_attempt(session, attempt_id=attempt_id, provider_status="FAILED")
-        raise HttpStatusError(502) from None
-    with factory.begin() as session:
-        bound = q.bind_provider_intent(session, attempt_id=attempt_id, provider_intent_id=provider.id)
-        return q.card_attempt_dto(bound), replayed
+    sent = _send_card_attempt(factory, client, attempt_id, device_id, attempted_amount, first=not replayed)
+    # An unknown outcome stays pending: it keeps the debt reserved and reading the attempt asks again.
+    return (snapshot if sent is None else sent[0]), replayed

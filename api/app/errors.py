@@ -12,7 +12,7 @@ from app.observability.logging import request_id
 
 DomainCode = Literal[
     "membership_access_denied", "debt_confirmation_required", "class_sample_already_used", "class_sample_payment_unavailable",
-    "class_sample_payment_not_received", "wrong_branch", "member_phone_exists",
+    "class_sample_payment_not_received", "wrong_branch", "member_phone_exists", "card_charge_pending",
     "sync_device_revoked", "sync_device_expired", "sync_snapshot_required", "sync_batch_too_large",
 ]
 
@@ -163,6 +163,7 @@ _PUBLIC_MESSAGES = {
     "class_sample_payment_not_received": "The class sample payment has not been received.",
     "wrong_branch": "The entitlement belongs to another branch.",
     "member_phone_exists": "Another member already uses this phone number.",
+    "card_charge_pending": "A previous card charge has not been confirmed yet.",
     "sync_device_revoked": "The device was revoked; sync again from a session with internet access.",
     "sync_device_expired": "The device authorization expired; sync again with internet access.",
     "sync_snapshot_required": "A full data download (bootstrap) is required before continuing.",

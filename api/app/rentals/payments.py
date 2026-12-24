@@ -266,12 +266,8 @@ def cancel_pending_card_attempts(session: Session, rental_id: UUID) -> None:
     for attempt in session.scalars(select(RentalCardAttempt).where(
         RentalCardAttempt.rental_id == rental_id, RentalCardAttempt.status == "pending"
     ).with_for_update()).all():
-        if attempt.provider_intent_id is None:
-            attempt.status = "cancelled"
-            attempt.failure_reason = "Rental was cancelled before a card intent was created."
-        else:
-            attempt.status = "unknown"
-            attempt.failure_reason = "Rental was cancelled after the card intent was created; verify the terminal."
+        attempt.status = "unknown"
+        attempt.failure_reason = "Rental was cancelled with a card charge in progress; verify the terminal."
 
 
 def settle_card_attempt(session: Session, attempt: RentalCardAttempt, status: str,

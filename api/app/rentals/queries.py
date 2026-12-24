@@ -502,12 +502,15 @@ def confirm_cancellation(
     return cancellation, False
 
 
-def list_alerts(session: Session, *, branch_id: UUID, authorized_branch_id: UUID | None) -> list[RentalCancellation]:
+def list_alerts(session: Session, *, branch_id: UUID, authorized_branch_id: UUID | None,
+                limit: int) -> tuple[list[RentalCancellation], int]:
     if authorized_branch_id is not None and branch_id != authorized_branch_id:
         raise RentalAccessDenied("Access restricted to staff branch.")
-    return session.scalars(select(RentalCancellation).where(
+    rows = session.scalars(select(RentalCancellation).where(
         RentalCancellation.branch_id == branch_id
-    ).order_by(RentalCancellation.created_at.desc(), RentalCancellation.id.desc())).all()
+    ).order_by(RentalCancellation.created_at.desc(), RentalCancellation.id.desc()).limit(limit)).all()
+    return rows, session.scalar(select(func.count()).select_from(RentalCancellation).where(
+        RentalCancellation.branch_id == branch_id))
 
 
 def review_alert(session: Session, *, cancellation_id: UUID, actor_id: UUID) -> RentalCancellation:
@@ -551,8 +554,8 @@ def begin_card_attempt(
         if existing.request_fingerprint != request_fingerprint:
             raise RentalConflictError("Idempotency key was already used for a different card attempt.")
         return existing, True
-    if amount_minor > charge_outstanding_minor(session, charge):
-        raise RentalConflictError("Card attempt cannot exceed the charge outstanding balance.")
+    if amount_minor > charge_collectable_minor(session, charge):
+        raise RentalConflictError("Card attempt cannot exceed what is left to collect on the charge.")
     attempt = RentalCardAttempt(
         rental_id=rental.id, charge_id=charge.id, branch_id=rental.branch_id,
         member_id=rental.member_id, asset_id=rental.asset_id, register_id=register.id,
@@ -563,6 +566,21 @@ def begin_card_attempt(
     session.add(attempt)
     session.flush()
     return attempt, False
+
+
+def pending_card_attempts(session: Session, rental_id: UUID) -> list[RentalCardAttempt]:
+    return session.scalars(select(RentalCardAttempt).where(
+        RentalCardAttempt.rental_id == rental_id, RentalCardAttempt.status == "pending"
+    ).order_by(RentalCardAttempt.created_at, RentalCardAttempt.id)).all()
+
+
+def expire_unsent_card_attempt(session: Session, attempt_id: UUID) -> RentalCardAttempt:
+    attempt = session.scalar(select(RentalCardAttempt).where(RentalCardAttempt.id == attempt_id).with_for_update())
+    if attempt.status == "pending" and attempt.provider_intent_id is None:
+        attempt.status = "unknown"
+        attempt.failure_reason = "The provider never confirmed this charge; verify it in Mercado Pago."
+        session.flush()
+    return attempt
 
 
 def get_card_attempt(session: Session, *, attempt_id: UUID,
@@ -669,7 +687,7 @@ def review_rental_transfer(
 
 def list_rentals(session: Session, *, branch_id: UUID, status: str | None,
                  kind: str | None, member_id: UUID | None,
-                 authorized_branch_id: UUID | None) -> list[Rental]:
+                 authorized_branch_id: UUID | None, limit: int, offset: int) -> tuple[list[Rental], int]:
     if authorized_branch_id is not None and branch_id != authorized_branch_id:
         raise RentalAccessDenied("Access restricted to staff branch.")
     filters = [Rental.branch_id == branch_id]
@@ -679,8 +697,9 @@ def list_rentals(session: Session, *, branch_id: UUID, status: str | None,
         filters.append(Rental.kind == kind)
     if member_id is not None:
         filters.append(Rental.member_id == member_id)
-    return session.scalars(select(Rental).where(*filters)
-                           .order_by(Rental.created_at.desc(), Rental.id.desc())).all()
+    rows = session.scalars(select(Rental).where(*filters)
+                           .order_by(Rental.created_at.desc(), Rental.id.desc()).offset(offset).limit(limit)).all()
+    return rows, session.scalar(select(func.count()).select_from(Rental).where(*filters))
 
 
 def member_receivables(session: Session, *, member_id: UUID, branch_id: UUID,

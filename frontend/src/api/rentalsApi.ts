@@ -259,6 +259,9 @@ function localizedMessage(status: number, detail: string | null): string | null 
 
 async function extractError(response: Response): Promise<string> {
   const body: unknown = await response.json().catch(() => null);
+  if ((body as { error?: { code?: string } } | null)?.error?.code === 'card_charge_pending') {
+    return 'Hay un cobro con tarjeta de esta renta sin confirmar. Verifica la terminal y espera unos minutos antes de volver a cobrar.';
+  }
   if (response.status === 409 || response.status === 422) {
     const raw = body && typeof body === 'object' ? (body as Record<string, unknown>) : null;
     const detail = raw && typeof raw.detail === 'string' ? raw.detail : raw && typeof raw.message === 'string' ? raw.message : null;
@@ -343,11 +346,17 @@ export async function listRentals(
   if (filters?.kind) params.set('kind', filters.kind);
   if (filters?.memberId) params.set('member_id', filters.memberId);
 
-  const response = await request(`/api/v1/rentals?${params}`);
-  if (!response.ok) {
-    throw new RentalApiError(response.status, await extractError(response));
+  const items: RentalDTO[] = [];
+  for (;;) {
+    if (items.length) params.set('offset', String(items.length));
+    const response = await request(`/api/v1/rentals?${params}`);
+    if (!response.ok) {
+      throw new RentalApiError(response.status, await extractError(response));
+    }
+    const page = await response.json() as RentalPage;
+    items.push(...page.items);
+    if (!page.items.length || !(items.length < page.total)) return { ...page, items };
   }
-  return response.json() as Promise<RentalPage>;
 }
 
 export async function getRental(

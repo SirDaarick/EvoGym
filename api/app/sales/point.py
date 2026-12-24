@@ -29,13 +29,21 @@ class PointPaymentIntentDTO(BaseModel):
     last_four_digits: str | None = None
 
 
+class PointNotFound(ValueError):
+    """The provider answered that the resource does not exist."""
+
+
+class PointRejected(RuntimeError):
+    """The provider refused the request, so nothing was charged. Any other failure leaves the outcome unknown."""
+
+
 class PointTerminalClient(Protocol):
     """Port for Point terminal interactions."""
 
     def create_payment_intent(
-        self, device_id: str, amount_minor: int, external_reference: str
+        self, device_id: str, amount_minor: int, external_reference: str, idempotency_key: str | None = None
     ) -> PointPaymentIntentDTO:
-        """Create a payment intent on the specified device."""
+        """Create a payment intent; repeating a call with the same key returns the first intent."""
         ...
 
     def get_payment_intent_status(
@@ -64,15 +72,19 @@ class MockPointTerminalClient:
 
     def __init__(self, auto_process: bool = True) -> None:
         self._intents: dict[str, PointPaymentIntentDTO] = {}
+        self._by_key: dict[str, str] = {}
         self.auto_process = auto_process
 
     def reset(self) -> None:
         """Clear all stored intents in the emulator."""
         self._intents.clear()
+        self._by_key.clear()
 
     def create_payment_intent(
-        self, device_id: str, amount_minor: int, external_reference: str
+        self, device_id: str, amount_minor: int, external_reference: str, idempotency_key: str | None = None
     ) -> PointPaymentIntentDTO:
+        if idempotency_key in self._by_key:
+            return self._intents[self._by_key[idempotency_key]]
         intent_id = f"mock-intent-{uuid4().hex[:12]}"
         dto = PointPaymentIntentDTO(
             id=intent_id,
@@ -84,6 +96,8 @@ class MockPointTerminalClient:
             last_four_digits=None,
         )
         self._intents[intent_id] = dto
+        if idempotency_key:
+            self._by_key[idempotency_key] = intent_id
         return dto
 
     def get_payment_intent_status(
@@ -183,8 +197,11 @@ class MercadoPagoPointHttpClient:
         except urllib.error.HTTPError as exc:
             err_body = exc.read().decode("utf-8", errors="replace")
             if exc.code == 404:
-                raise ValueError(f"Mercado Pago resource not found: {path}") from exc
-            raise RuntimeError(f"Mercado Pago API error ({exc.code}): {err_body}") from exc
+                raise PointNotFound(f"Mercado Pago resource not found: {path}") from exc
+            # A conflict about the idempotency key says nothing about the first request; the other 4xx are refusals.
+            refused = exc.code in (400, 401, 403, 422) or (exc.code == 409 and "idempotency" not in err_body.lower())
+            raise (PointRejected if refused else RuntimeError)(
+                f"Mercado Pago API error ({exc.code}): {err_body}") from exc
 
     @staticmethod
     def _external_reference(value: str) -> str:
@@ -222,7 +239,7 @@ class MercadoPagoPointHttpClient:
         )
 
     def create_payment_intent(
-        self, device_id: str, amount_minor: int, external_reference: str
+        self, device_id: str, amount_minor: int, external_reference: str, idempotency_key: str | None = None
     ) -> PointPaymentIntentDTO:
         payload = {
             "type": "point",
@@ -232,9 +249,23 @@ class MercadoPagoPointHttpClient:
             "config": {"point": {"terminal_id": device_id, "print_on_terminal": "no_ticket"}},
             "description": "EvoGym",
         }
-        # A fresh key per attempt: a retried cart reuses its external reference, which must not replay a failed order.
-        _status, order = self._call("POST", "/v1/orders", body=payload, headers=self._headers(uuid4().hex))
-        return self._to_dto(order, device_id, fallback_amount_minor=amount_minor)
+        # Without a caller key, use a fresh one: a retried cart reuses its external reference, which must not replay
+        # a failed order. A lost reply is asked for once more with the same key, which cannot charge twice.
+        headers = self._headers(idempotency_key or uuid4().hex)
+        for last in (False, True):
+            try:
+                _status, order = self._call("POST", "/v1/orders", body=payload, headers=headers)
+                if not order.get("id"):
+                    raise RuntimeError("Mercado Pago returned an order without an id.")
+                return self._to_dto(order, device_id, fallback_amount_minor=amount_minor)
+            except (PointNotFound, PointRejected) as exc:
+                if last:  # the first request may still have gone through
+                    raise RuntimeError("Mercado Pago did not confirm the order.") from exc
+                raise
+            except Exception:
+                if last:
+                    raise
+        raise AssertionError("unreachable")
 
     def get_payment_intent_status(
         self, device_id: str, payment_intent_id: str

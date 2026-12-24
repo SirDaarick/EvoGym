@@ -799,7 +799,7 @@ class _MismatchedProvider:
         self.create_calls = 0
         self.intents: dict[str, PointPaymentIntentDTO] = {}
 
-    def create_payment_intent(self, device_id, amount_minor, external_reference):
+    def create_payment_intent(self, device_id, amount_minor, external_reference, idempotency_key=None):
         self.create_calls += 1
         intent = PointPaymentIntentDTO(
             id=f"mismatch-{self.create_calls}", device_id=device_id,
@@ -1287,3 +1287,84 @@ def test_deposit_movements_are_append_only_and_migration_0054_roundtrips(rental_
         assert "deposit_minor" not in {c["name"] for c in inspect(engine).get_columns("rental_assets")}
     finally:
         engine.dispose()
+
+
+class _LostReplies(MockPointTerminalClient):
+    """The provider creates the order, but the first replies never arrive."""
+
+    def __init__(self, lost):
+        super().__init__(auto_process=False)
+        self.lost = lost
+
+    def create_payment_intent(self, *args, **kwargs):
+        intent = super().create_payment_intent(*args, **kwargs)
+        if self.lost:
+            self.lost -= 1
+            raise TimeoutError("lost reply")
+        return intent
+
+
+def test_a_lost_terminal_reply_keeps_the_debt_reserved_and_never_charges_twice(rental_world):
+    client, factory, branch, _other, _actor, token, ids, _admin = rental_world
+    rented = _rent_glove(client, token, branch, ids, components=[{"method": "cash", "amount_minor": 1000}], key="card-lost")
+    rental_id, charge_id = rented.json()["id"], rented.json()["charges"][0]["id"]
+    fake = _LostReplies(3)
+    client.app.state.rental_point_client = fake
+    path = f"/api/v1/rentals/{rental_id}/charges/{charge_id}/card-attempts"
+
+    def begin(key):
+        return client.post(path, headers={"Authorization": f"Bearer {token}", "Idempotency-Key": key},
+                           json={"register_id": str(ids["register"]), "amount_minor": 1500})
+
+    def pay_cash(key):
+        return client.post(f"/api/v1/rentals/{rental_id}/receivable-payments",
+                           headers={"Authorization": f"Bearer {token}", "Idempotency-Key": key},
+                           json={"register_id": str(ids["register"]), "method": "cash", "amount_minor": 1500})
+
+    first = begin("lost-1")
+    assert first.status_code == 201 and first.json()["status"] == "pending"
+    for refused in (begin("lost-2"), pay_cash("lost-cash"), begin("lost-3")):
+        assert refused.status_code == 409
+        assert refused.json()["error"]["code"] == "card_charge_pending"
+    assert len(fake._intents) == 1
+
+    fake.auto_process = True  # the member paid that first order on the terminal
+    settled = client.get(f"/api/v1/rentals/card-attempts/{first.json()['id']}", headers={"Authorization": f"Bearer {token}"})
+    assert settled.json()["status"] == "confirmed"
+    assert pay_cash("lost-cash-2").status_code == 409
+    with factory() as session:
+        assert session.scalar(select(func.sum(Payment.amount_minor)).where(
+            Payment.rental_charge_id == UUID(charge_id), Payment.status == "confirmed")) == 2500
+
+
+def test_a_refused_terminal_order_frees_the_debt(rental_world):
+    from app.sales.point import PointRejected
+
+    client, _factory, branch, _other, _actor, token, ids, _admin = rental_world
+    rented = _rent_glove(client, token, branch, ids, components=[{"method": "cash", "amount_minor": 1000}], key="card-refused")
+    rental_id, charge_id = rented.json()["id"], rented.json()["charges"][0]["id"]
+
+    class Refusing(MockPointTerminalClient):
+        def create_payment_intent(self, *args, **kwargs):
+            raise PointRejected("no")
+
+    client.app.state.rental_point_client = Refusing()
+    headers = {"Authorization": f"Bearer {token}"}
+    refused = client.post(f"/api/v1/rentals/{rental_id}/charges/{charge_id}/card-attempts",
+                          headers={**headers, "Idempotency-Key": "refused-1"},
+                          json={"register_id": str(ids["register"]), "amount_minor": 1500})
+    assert refused.status_code == 502
+    paid = client.post(f"/api/v1/rentals/{rental_id}/receivable-payments", headers={**headers, "Idempotency-Key": "refused-cash"},
+                       json={"register_id": str(ids["register"]), "method": "cash", "amount_minor": 1500})
+    assert paid.status_code == 201, paid.text
+
+
+def test_rental_list_pages_and_reports_the_total(rental_world):
+    client, _factory, branch, _other, _actor, token, ids, _admin = rental_world
+    _rent_glove(client, token, branch, ids, components=[{"method": "cash", "amount_minor": 1000}], key="page-1")
+    _assign_locker(client, token, branch, ids, components=[{"method": "cash", "amount_minor": 3000}])
+    headers = {"Authorization": f"Bearer {token}"}
+    pages = [client.get(f"/api/v1/rentals?branch_id={branch}&limit=1&offset={offset}", headers=headers).json() for offset in (0, 1)]
+    assert [page["total"] for page in pages] == [2, 2]
+    assert len({page["items"][0]["id"] for page in pages}) == 2
+    assert client.get(f"/api/v1/rentals?branch_id={branch}&limit=501", headers=headers).status_code == 422
