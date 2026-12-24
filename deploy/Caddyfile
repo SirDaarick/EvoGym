@@ -4,6 +4,11 @@
 	@direct not header X-Origin-Auth {$ORIGIN_SECRET}
 	respond @direct 403
 
+	# Just above the 10 MiB document limit; the API applies smaller limits per route.
+	request_body {
+		max_size 11MB
+	}
+
 	reverse_proxy api:8000 {
 		header_up X-Forwarded-For {http.request.header.X-Client-IP}
 		header_up -X-Origin-Auth

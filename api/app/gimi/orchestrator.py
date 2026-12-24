@@ -6,11 +6,13 @@ Orchestrates the entire lifecycle:
 3. OpenRouter Generative Synthesis, only for members and for questions answered from the gym's own texts.
    Reception and the owner read the tool's exact text: faster, free, and no figure can be reworded.
 """
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import date, datetime
 import json
 import os
 import re
+from threading import BoundedSemaphore
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -19,6 +21,7 @@ from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from app.db.models import Branch
+from app.errors import HttpStatusError
 from app.gimi.dispatcher import DispatchResult, DispatchStatus, GimiActor, GimiDispatcher
 from app.gimi.extract import extract, required_fields
 from app.gimi.jev_router import JevRouteDecision, JevRouter
@@ -29,6 +32,21 @@ from app.observability.monitor import monitor
 from app.settings import Settings, get_settings
 
 FAQ_TOOL = "gym_faq_and_rules"
+
+# A turn keeps its database connection while the model answers, and the pool has five: leave most of them for the desk.
+_AI_TURNS = BoundedSemaphore(2)
+
+
+@contextmanager
+def ai_turn():
+    """Hold one of the few assistant turns; 503 when the others are still answering."""
+    if not _AI_TURNS.acquire(timeout=5):
+        raise HttpStatusError(503)
+    try:
+        yield
+    finally:
+        _AI_TURNS.release()
+
 
 SYSTEM_PROMPT = """Eres Gimi, el asistente inteligente oficial de EvoGym.
 Tu personalidad es profesional, cálida, concisa y orientada a la solución.

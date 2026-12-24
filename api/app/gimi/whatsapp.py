@@ -2,18 +2,20 @@
 
 No network calls: replies are enqueued into the notification outbox and delivered by the (fake/unconfigured) adapter.
 """
+from contextlib import nullcontext
 import hashlib
 import hmac
 import json
 import re
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from uuid import uuid4
 
 from app.db.models import Member
 from app.db.models.notifications import WhatsappInboxMessage
 from app.errors import HttpStatusError
 from app.gimi import domain_tools
+from app.gimi.orchestrator import ai_turn
 from app.gimi.permissions import ToolDenied
 from app.notifications.outbox import enqueue, insert_ignore
 
@@ -53,8 +55,11 @@ def verify_subscription(settings, mode, token, challenge) -> str:
 
 def match_member(session, e164: str) -> Member | None:
     """Exact match against the stored phone; unknown or ambiguous (more than one member) -> None."""
-    rows = session.scalars(select(Member).where(Member.phone == e164).limit(2)).all()
-    return rows[0] if len(rows) == 1 else None
+    digits = e164.lstrip("+")
+    # The same number may be stored without the country code: that also makes it a shared number.
+    rows = session.scalars(select(Member).where(or_(
+        Member.phone == e164, Member.phone_key.in_({digits, digits[-10:]}))).limit(2)).all()
+    return rows[0] if len(rows) == 1 and rows[0].phone == e164 else None
 
 
 def choose_tool(text: str | None) -> str | None:
@@ -83,7 +88,9 @@ def _process(factory, message: dict, settings: object = None) -> None:
         return
     kind = str(message.get("type") or "unknown")[:24]
     sender_hash = hashlib.sha256(e164.encode()).hexdigest()
-    with factory.begin() as session:
+    uses_ai = kind == "text" and settings is not None and getattr(settings, "openrouter_api_key_configured", False)
+    # When every turn is taken the webhook answers 503 before storing the message, so the provider sends it again.
+    with ai_turn() if uses_ai else nullcontext(), factory.begin() as session:
         inbox_id = uuid4()
         inserted = insert_ignore(session, WhatsappInboxMessage, dict(
             id=inbox_id, provider_message_id=message_id, sender_hash=sender_hash, message_type=kind,
@@ -97,7 +104,7 @@ def _process(factory, message: dict, settings: object = None) -> None:
         tool, reply, outcome = None, GENERIC_UNVERIFIED, "unverified"
         text_body = ((message.get("text") or {}).get("body")) if isinstance(message.get("text"), dict) else None
 
-        if settings is not None and getattr(settings, "openrouter_api_key_configured", False):
+        if uses_ai:
             from app.gimi.orchestrator import GimiOrchestrator
             from app.gimi.dispatcher import GimiActor
             from app.gimi.tool_definitions import GimiRole

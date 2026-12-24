@@ -11,6 +11,7 @@ from sqlalchemy.engine import Engine, make_url
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.settings import Settings, get_settings
+from app.db.models.documents import DOCUMENT_MAX_BYTES
 from app.errors import install_error_handlers
 from app.health import BoundedReadinessProbe, build_health_router
 from app.observability.metrics import RequestMetrics
@@ -73,7 +74,10 @@ class _AuthRateLimiter:
 
 
 class _AuthBodyLimitMiddleware:
-    """Buffer only bounded auth request bodies before JSON parsing or hashing."""
+    """Buffer every request body up to a limit before JSON parsing, authentication or hashing."""
+    # These handlers stream the body and stop at their own limit.
+    _self_bounded = {"/api/v1/documents", "/api/v1/webhooks/whatsapp"}
+    _default = 1024 * 1024
     _paths = {
         "/api/v1/auth/sessions",
         "/api/v1/auth/reception/profiles",
@@ -89,23 +93,32 @@ class _AuthBodyLimitMiddleware:
         "/api/v1/staff/credentials/first-change",
     }
 
-    def __init__(self, app, maximum: int):
+    def __init__(self, app, maximum: int, sync_maximum: int = _default):
         self.app = app
         self.maximum = maximum
+        self.larger = {"/api/v1/sync/contingency-events": sync_maximum,
+                       "/api/v1/owner/gimi/knowledge/upload": DOCUMENT_MAX_BYTES}
+
+    def _limit(self, path: str) -> int:
+        if path in self._paths or path.startswith(("/api/v1/auth/", "/api/v1/admin/totp/")):
+            return self.maximum
+        return self.larger.get(path, self._default)
 
     async def __call__(self, scope, receive, send):
-        if scope.get("type") != "http" or scope.get("method") != "POST" or scope.get("path") not in self._paths:
+        if (scope.get("type") != "http" or scope.get("method") in {"GET", "HEAD", "OPTIONS"}
+                or scope.get("path") in self._self_bounded):
             await self.app(scope, receive, send)
             return
         chunks = []
         total = 0
+        limit = self._limit(scope.get("path") or "")
         while True:
             message = await receive()
             if message["type"] == "http.disconnect":
                 return
             body = message.get("body", b"")
             total += len(body)
-            if total > self.maximum:
+            if total > limit:
                 identifier = scope.get("state", {}).get("request_id", "")
                 payload = __import__("json").dumps({"error": {"code": "request_too_large", "message": "The request is too large.", "request_id": identifier}}, separators=(",", ":")).encode()
                 await send({"type": "http.response.start", "status": 413, "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(payload)).encode())]})
@@ -122,7 +135,7 @@ class _AuthBodyLimitMiddleware:
             if not sent:
                 sent = True
                 return {"type": "http.request", "body": body, "more_body": False}
-            return {"type": "http.disconnect"}
+            return await receive()
 
         await self.app(scope, replay, send)
 
@@ -394,7 +407,8 @@ def create_app(settings: Settings | None = None, *, recovery_delivery=None) -> F
     install_error_handlers(application)
     application.add_middleware(RequestIdMiddleware)
     application.add_middleware(_SecurityHeadersMiddleware)
-    application.add_middleware(_AuthBodyLimitMiddleware, maximum=configuration.auth_request_max_bytes or 4096)
+    application.add_middleware(_AuthBodyLimitMiddleware, maximum=configuration.auth_request_max_bytes or 4096,
+                               sync_maximum=configuration.sync_batch_max_bytes)
     if configuration.cors_origin_allowlist:
         application.add_middleware(
             _AllowlistedCredentialCORSMiddleware,

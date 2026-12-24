@@ -378,7 +378,7 @@ class GimiDispatcher:
             )
         token = settings.mercado_pago_access_token.get_secret_value() if settings.mercado_pago_access_token else None
         client = MercadoPagoCheckoutClient(access_token=token)
-        ext_ref = f"renew_{member.id}_{uuid4().hex[:8]}"
+        ext_ref = f"{'debt' if purpose == 'debt' else 'renew'}_{member.id}_{uuid4().hex[:8]}"
 
         # Payment notices reach the API through the public frontend origin (Pages proxies /api/*).
         public = urlsplit(settings.admin_recovery_base_url or "")

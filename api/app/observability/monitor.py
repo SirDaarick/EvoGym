@@ -100,7 +100,9 @@ class Monitor:
             self._events.append({"occurred_at": self._clock(), "level": level, "kind": kind})
 
     def error(self, source: str, kind: str, location: str, trace: str, request_id: str | None = None) -> None:
-        kind, location, trace = kind[:160], location[:200], trace[:4000]
+        # PostgreSQL text refuses NUL and lone surrogates; one such row would block every later flush.
+        kind, location, trace = (value.replace("\0", "").encode("utf-8", "replace").decode()[:limit]
+                                 for value, limit in ((kind, 160), (location, 200), (trace, 4000)))
         fingerprint = hashlib.sha256("\0".join((source, kind, location, trace)).encode()).hexdigest()
         now = self._clock()
         with self._lock:

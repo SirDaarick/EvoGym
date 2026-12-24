@@ -30,7 +30,7 @@ El navegador solo habla con Pages (mismo origen, sin CORS). La función `fronten
 
 ```bash
 git clone <repo> evogym && cd evogym
-cp deploy/production.env.example .env.production
+install -m 600 deploy/production.env.example .env.production
 nano .env.production   # reemplaza cada change-me con: openssl rand -hex 32
                        # API_DOMAIN=api.tudominio.com
                        # EVOGYM_ADMIN_RECOVERY_BASE_URL=https://app.tudominio.com/admin
