@@ -455,6 +455,11 @@ def refund_movement_amounts(session: Session, branch_id: UUID, movements: list[S
 
 def _read_current_inventory_rows(session: Session, branch_id: UUID):
     """Read source scalar values directly so cached ORM identities cannot mask changes."""
+    on_hand = (StockInitialization.quantity + select(func.coalesce(func.sum(case(
+        (StockMovement.kind.in_(("restock", "return", "open_in")), StockMovement.quantity),
+        (StockMovement.kind.in_(("waste", "sale", "open_out")), -StockMovement.quantity),
+        else_=0)), 0)).where(StockMovement.branch_id == branch_id,
+                             StockMovement.product_id == Product.id).correlate(Product).scalar_subquery())
     return session.execute(
         select(
             Product.id,
@@ -462,11 +467,8 @@ def _read_current_inventory_rows(session: Session, branch_id: UUID):
             Product.name,
             Product.unit,
             StockInitialization.id,
-            (StockInitialization.quantity + select(func.coalesce(func.sum(case(
-                (StockMovement.kind.in_(("restock", "return", "open_in")), StockMovement.quantity),
-                (StockMovement.kind.in_(("waste", "sale", "open_out")), -StockMovement.quantity),
-                else_=0)), 0)).where(StockMovement.branch_id == branch_id,
-                                     StockMovement.product_id == Product.id).correlate(Product).scalar_subquery()).label("quantity"),
+            # An offline sale may oversell; the shelf then holds zero, and the snapshot refuses negative values.
+            case((on_hand < 0, 0), else_=on_hand).label("quantity"),
             StockInitialization.initialized_by,
             StockInitialization.initialized_at,
         )
