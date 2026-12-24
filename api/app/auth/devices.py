@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.auth.admin import _utc, utc_now
 from app.auth.authorization import AuthorizationDenied
 from app.auth.authorization import Permission
-from app.auth.owner import require_organization_permission
+from app.auth.owner import outranks, require_organization_permission
 from app.db.models import AdminAuthEvent, RoleGrant, StaffDevicePairingCode, StaffPairedDevice, StaffSession, StaffUser
 from app.observability.security import SecurityEventType, make_security_event, queue_security_event
 
@@ -92,6 +92,8 @@ def issue_device_pairing_code(
         )
         if target_staff is None or not target_staff.is_active:
             raise ValueError("Target staff user does not exist or is inactive.")
+        if outranks(session, staff_id, admin_id):
+            raise AuthorizationDenied("Authorization denied")
 
         # Revoke any prior unexpired pairing codes for this staff member
         session.execute(

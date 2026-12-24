@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { listMembers, type AuthenticatedRequest, type MemberListItemDTO } from '@/api/membersApi';
+import { listMembers, MemberApiError, type AuthenticatedRequest, type MemberListItemDTO } from '@/api/membersApi';
 import { queryKeys } from '@/api/queryKeys';
 import { openLocalDb } from '@/offline/db';
 import { isOnlineHint } from '@/offline/connectivity';
@@ -99,7 +99,9 @@ export function useMemberSearch(request: AuthenticatedRequest, identityId: strin
       try {
         const res = await listMembers(request, { page: 1, limit: LIMIT, search: debounced });
         return (Array.isArray(res.items) ? res.items : []).slice(0, LIMIT).map(toSearchMember);
-      } catch {
+      } catch (reason) {
+        // The local copy covers an outage, not a server that refused this person.
+        if (reason instanceof MemberApiError && (reason.status === 401 || reason.status === 403)) return NO_MEMBERS;
         return allowOffline ? searchLocalMembers(debounced) : NO_MEMBERS;
       }
     },

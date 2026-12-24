@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.auth.hashing import hash_pin, verify_pin
 from app.auth.authorization import Permission, _permits
-from app.auth.owner import has_organization_permission
+from app.auth.owner import has_organization_permission, outranks
 from app.db.models import AdminPasswordCredential, AdminTrustedDevice, Branch, RoleGrant, SecurityEvent, StaffCredential, StaffSession, StaffUser
 from app.observability.security import SecurityEventType, SecurityOutcome, make_security_event, queue_security_event
 
@@ -153,6 +153,8 @@ def issue_initial_pin(
             raise PermissionError("Authorization denied")
         if staff is None or not staff.is_active or credential is None:
             raise LookupError("Staff credentials unavailable")
+        if outranks(session, staff_id, actor_id):
+            raise PermissionError("Authorization denied")
         credential.secret_hash = digest
         credential.pin_change_required = True
         credential.initial_pin_expires_at = now + timedelta(days=7)
@@ -216,7 +218,7 @@ def change_initial_pin_in_session(
             return False
         credential.failed_attempts = 0
         credential.locked_until = None
-    if current_time >= _utc(credential.initial_pin_expires_at) or verify_pin(new_pin, credential.secret_hash):
+    if current_time >= _utc(credential.initial_pin_expires_at):
         return False
     if not matches:
         credential.failed_attempts += 1
@@ -230,6 +232,8 @@ def change_initial_pin_in_session(
                 SecurityEventType.STAFF_PIN_LOCKED, employee_id=staff_id,
                 outcome=SecurityOutcome.DENIED, occurred_at=current_time,
             ))
+        return False
+    if new_pin == current_pin:
         return False
     credential.secret_hash = hash_pin(new_pin)
     credential.pin_change_required = False

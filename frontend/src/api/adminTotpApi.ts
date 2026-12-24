@@ -39,8 +39,12 @@ export async function getTotpStatus(request: AdminRequest): Promise<AdminTotpSta
   return parse<AdminTotpStatus>(response);
 }
 
-export async function startTotpSetup(request: AdminRequest): Promise<AdminTotpSetup> {
-  const response = await request('/api/v1/admin/totp/setup', { method: 'POST' });
+export async function startTotpSetup(request: AdminRequest, password: string): Promise<AdminTotpSetup> {
+  const response = await request('/api/v1/admin/totp/setup', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ password }),
+  });
   return parse<AdminTotpSetup>(response);
 }
 

@@ -24,6 +24,7 @@ import {
   AdminAuthReauthenticationRequired,
   type AdminSessionCategory,
 } from '../../api/adminAuthApi';
+import { adminEntry } from './adminEntry';
 import { AdminSessionProvider, useAdminSession } from './AdminSessionProvider';
 import { getOwnerStatus, type OwnerStatus } from '../../api/adminRoleManagementApi';
 import { OwnerManagementPage } from './OwnerManagementPage';
@@ -77,16 +78,22 @@ function AdminAccessContent({ category, onCategoryChange, client }: {
   const [logoutFailed, setLogoutFailed] = useState(false);
   const [ownerStatus, setOwnerStatus] = useState<OwnerStatus | null>(null);
 
+  // Same rule as the product: a session restored from the cookie never opens the Admin area without the password.
+  const entered = status === 'authenticated' && adminEntry.isMarked();
+  useEffect(() => {
+    if (status === 'authenticated' && !entered) logout().catch(() => setLogoutFailed(true));
+  }, [entered, logout, status]);
+
   useEffect(() => {
     let active = true;
     setOwnerStatus(null);
-    if (status === 'authenticated') {
+    if (entered) {
       void getOwnerStatus(request).then(value => { if (active) setOwnerStatus(value); }).catch(() => {
         if (active) setOwnerStatus({ staff_id: '', is_owner: false, can_manage_employees: false });
       });
     }
     return () => { active = false; };
-  }, [status, request]);
+  }, [entered, request]);
 
   async function submitCredentials(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -130,7 +137,7 @@ function AdminAccessContent({ category, onCategoryChange, client }: {
     <h1 id="admin-access-title">Acceso de administrador</h1>
     {status === 'restoring' && <p role="status">Revisando tu sesión…</p>}
 
-    {status === 'authenticated' && <section aria-label="Sesión de administrador">
+    {entered && <section aria-label="Sesión de administrador">
       <p role="status">Ya iniciaste sesión.</p>
       {expiresAt !== null && <p>La sesión termina: <time dateTime={new Date(expiresAt).toISOString()}>{new Date(expiresAt).toLocaleString()}</time></p>}
       {ownerStatus?.can_manage_employees && <AdminEmployeePinManager status={status} request={request} computerSession={category === 'computer'} />}

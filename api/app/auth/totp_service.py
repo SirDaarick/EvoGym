@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import timedelta, timezone
 from uuid import UUID
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.auth.admin import _utc, utc_now
@@ -19,7 +19,7 @@ from app.auth.totp import (
     hash_backup_code,
     verify_totp_code,
 )
-from app.db.models import AdminAuthEvent, AdminPasswordCredential, AdminTotpBackupCode, RoleGrant, StaffUser
+from app.db.models import AdminAuthEvent, AdminLoginApproval, AdminPasswordCredential, AdminTotpBackupCode, RoleGrant, StaffUser
 from app.errors import HttpStatusError
 
 
@@ -81,11 +81,37 @@ def get_totp_status(factory: sessionmaker[Session], staff_id: UUID) -> dict:
         }
 
 
-def start_totp_setup(factory: sessionmaker[Session], staff_id: UUID, signing_secret: str) -> dict:
+def start_totp_setup(
+    factory: sessionmaker[Session],
+    staff_id: UUID,
+    password: str,
+    signing_secret: str,
+    *,
+    lockout_attempts: int = 5,
+    lockout_seconds: int = 900,
+    clock=utc_now,
+) -> dict:
+    """Needs the password: a borrowed open session must not bind someone else's second factor."""
+    now = _utc(clock())
     with factory.begin() as session:
         staff, credential = _lock_admin_for_totp(session, staff_id)
         if credential.totp_enabled_at is not None and credential.totp_secret_encrypted is not None:
             raise HttpStatusError(409)
+        if credential.locked_until is not None and now < _utc(credential.locked_until):
+            raise HttpStatusError(403)
+        if credential.locked_until is not None:
+            credential.failed_attempts = 0
+            credential.locked_until = None
+        matches = verify_admin_password(password, credential.password_hash)
+        if not matches:
+            _record_failed_attempt(credential, now, lockout_attempts, lockout_seconds)
+    if not matches:  # outside the transaction, so the failed attempt is kept
+        raise HttpStatusError(403)
+    with factory.begin() as session:
+        staff, credential = _lock_admin_for_totp(session, staff_id)
+        if credential.totp_enabled_at is not None and credential.totp_secret_encrypted is not None:
+            raise HttpStatusError(409)
+        credential.failed_attempts = 0
         secret = generate_secret()
         credential.totp_pending_secret_encrypted = encrypt_secret(secret, signing_secret)
         account_name = staff.login_identifier
@@ -140,6 +166,10 @@ def confirm_totp_setup(
                         credential.totp_pending_secret_encrypted = None
                         credential.totp_enabled_at = now
                         credential.totp_last_used_step = step
+                        # A login that was waiting for an email approval must start again and give a code.
+                        session.execute(update(AdminLoginApproval).where(
+                            AdminLoginApproval.staff_id == staff.id, AdminLoginApproval.consumed_at.is_(None),
+                            AdminLoginApproval.revoked_at.is_(None)).values(revoked_at=now))
 
                         session.execute(delete(AdminTotpBackupCode).where(AdminTotpBackupCode.staff_id == staff.id))
                         backup_codes = generate_backup_codes()

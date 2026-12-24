@@ -2,9 +2,11 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 
 from app.api.deps import FinancePrincipal, RawFactoryDep, SettingsDep, _bearer, _principal
+from app.auth.authorization import AuthorizationDenied, Permission
+from app.auth.owner import admin_scope
 from app.gimi import service
 from app.gimi.schemas import DeliverBatchInput, GimiChatRequest, GimiChatResponse, KnowledgeRuleInput
 
@@ -12,7 +14,17 @@ router = APIRouter(prefix="/api/v1/owner/gimi", tags=["owner-gimi"])
 
 
 def _gimi_principal(request: Request, credentials=Depends(_bearer)) -> FinancePrincipal:
-    return _principal(request, credentials)
+    principal = _principal(request, credentials)
+    if principal.organization_admin:
+        # The assistant acts with owner tools, so the login needs the same role as the screens it replaces.
+        with request.app.state.session_factory() as session:
+            try:
+                unrestricted, _branch = admin_scope(session, principal.staff_id, (Permission.MEMBER_OPERATIONAL_READ,))
+            except AuthorizationDenied:
+                unrestricted = False
+        if not unrestricted:
+            raise HTTPException(403, "Access denied.")
+    return principal
 
 
 Principal = Annotated[FinancePrincipal, Depends(_gimi_principal)]

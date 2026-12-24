@@ -1,8 +1,9 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AdminAuthClient } from '../../api/adminAuthApi';
 import { AdminAccessApp } from './AdminAccessApp';
+import { adminEntry } from './adminEntry';
 
 const branchA = '123e4567-e89b-42d3-a456-426614174000';
 const branchB = '123e4567-e89b-42d3-a456-426614174010';
@@ -74,6 +75,16 @@ function mount(fetchImpl: ReturnType<typeof makeFetch>) {
 }
 
 describe('Admin employee PIN integration', () => {
+  beforeEach(() => adminEntry.mark()); // the password was typed in this tab
+
+  it('closes a session restored from the cookie when the password was not typed in this tab', async () => {
+    adminEntry.clear();
+    const fetchImpl = makeFetch();
+    mount(fetchImpl);
+    await waitFor(() => expect(fetchImpl.mock.calls.some(([url]) => String(url).endsWith('/api/v1/auth/logout'))).toBe(true));
+    expect(screen.queryByRole('region', { name: 'Sesión de administrador' })).toBeNull();
+  });
+
   it('mounts lockout alerts only when the server reports employee-management capability', async () => {
     mount(makeFetch());
     expect(await screen.findByRole('region', { name: 'Personal bloqueado' })).toBeTruthy();
@@ -105,7 +116,7 @@ describe('Admin employee PIN integration', () => {
     expect(screen.getAllByText(/expires after 7 days/)).toHaveLength(2);
     expect(window.location.href).not.toContain('004207');
     expect(window.localStorage.length).toBe(0);
-    expect(window.sessionStorage.length).toBe(0);
+    expect(Object.keys(window.sessionStorage)).toEqual(['evogym.adminEntered']);
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss PIN' }));
     expect(screen.queryByLabelText('Temporary employee PIN')).not.toBeInTheDocument();
   });

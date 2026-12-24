@@ -2,14 +2,10 @@
 from dataclasses import dataclass
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-from sqlalchemy.exc import InterfaceError, OperationalError, TimeoutError
 
-from app.auth.admin import validate_admin_session
-from app.auth.authorization import AuthorizationDenied, Permission
-from app.auth.sessions import validate_session
 from app.catalog import service
 from app.catalog.schemas import (
     CreatePlanDTO,
@@ -20,7 +16,7 @@ from app.catalog.schemas import (
     PublishPlanVersionDTO,
     ServiceDTO,
 )
-from app.api.deps import SessionFactoryDep
+from app.api.deps import resolve_operational_actor, SessionFactoryDep
 
 router = APIRouter(prefix="/api/v1/catalog", tags=["catalog"])
 _bearer = HTTPBearer(auto_error=False)
@@ -40,39 +36,7 @@ def get_catalog_actor_principal(
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
 ) -> CatalogActorPrincipal:
     """Authenticate either an Admin or Staff actor with catalog read access."""
-    factory = request.app.state.session_factory
-    if factory is None or credentials is None or credentials.scheme.lower() != "bearer":
-        raise HTTPException(401, "Authentication failed.")
-
-    token = credentials.credentials
-
-    # 1. Check if Admin Bearer only when token verification is configured.
-    settings = request.app.state.settings
-    if settings.admin_auth_configured and settings.admin_token_signing_configured:
-        try:
-            staff_id, _session_id = validate_admin_session(
-                factory, token, settings.admin_token_signing_secret.get_secret_value()
-            )
-            return CatalogActorPrincipal(staff_id=staff_id, is_admin=True, branch_id=None)
-        except AuthorizationDenied:
-            pass
-        except (OperationalError, InterfaceError, TimeoutError):
-            raise HTTPException(503, "Authentication service unavailable.") from None
-
-    # 2. Check if Staff Bearer with Permission.MEMBER_OPERATIONAL_READ
-    try:
-        principal = validate_session(factory, token, Permission.MEMBER_OPERATIONAL_READ)
-        return CatalogActorPrincipal(
-            staff_id=principal.staff_id,
-            is_admin=False,
-            branch_id=principal.branch_id,
-        )
-    except AuthorizationDenied:
-        pass
-    except (OperationalError, InterfaceError, TimeoutError):
-        raise HTTPException(503, "Authentication service unavailable.") from None
-
-    raise HTTPException(401, "Authentication failed.")
+    return CatalogActorPrincipal(*resolve_operational_actor(request, credentials))
 
 
 @router.get("/services", response_model=list[ServiceDTO])

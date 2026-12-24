@@ -247,6 +247,8 @@ def admin_profile_choices(session_factory: sessionmaker[Session], admin_id: UUID
             is_developer=is_developer(session, actor.id),
             has_business_access=has_business_access(session, actor.id),
         )
+        if not own.has_business_access:
+            return (own,)
         staff_rows = session.scalars(select(StaffUser).where(StaffUser.is_active.is_(True))
                                      .order_by(StaffUser.login_identifier)).all()
         identities = [own]
@@ -474,8 +476,8 @@ def logout_profile_access(session_factory: sessionmaker[Session], credential: st
             StaffPairedDevice.staff_id == probe,
             StaffPairedDevice.profile_access_digest == digest,
         ).execution_options(populate_existing=True).with_for_update())
-        if device is None:
-            return
+        if device is None or device.revoked_at is not None:
+            return  # a phone that was already replaced must not close the sessions of the new one
         device.profile_access_digest = None
         device.profile_access_last_used_at = now
         device.revoked_at = now
@@ -529,14 +531,21 @@ def issue_profile_session(session_factory: sessionmaker[Session], profile_id: UU
         on_station = known_station is not None
         paired_staff_id = session.scalar(select(StaffPairedDevice.staff_id).where(
             StaffPairedDevice.profile_access_digest == paired_digest, StaffPairedDevice.revoked_at.is_(None),
+            StaffPairedDevice.profile_access_expires_at > now,
+            StaffPairedDevice.profile_access_last_used_at > now - PROFILE_ACCESS_IDLE,
         )) if paired_credential is not None and not on_station else None
         # A device may only count PIN failures against employees it could let in.
         if paired_credential is not None and (known_station.branch_id != branch_id if on_station else paired_staff_id is None):
             raise AuthorizationDenied("Authorization denied")
         probe = session.execute(select(StaffRosterProfile.staff_user_id, StaffUser.login_identifier)
                                .join(StaffUser, StaffUser.id == StaffRosterProfile.staff_user_id)
-                               .where(StaffRosterProfile.id == profile_id,
+                               .where(StaffRosterProfile.id == profile_id, StaffRosterProfile.is_active.is_(True),
+                                      StaffUser.is_active.is_(True),
                                       StaffRosterProfile.branch_id == branch_id)).one_or_none()
+        if probe is not None and not _permits(
+                session.get(StaffUser, probe[0]), session.get(Branch, branch_id), _active_grants(session, probe[0]),
+                Permission.MEMBER_OPERATIONAL_READ, branch_id):
+            probe = None
     if probe is None or probe[0] is None or (paired_staff_id is not None and probe[0] != paired_staff_id):
         raise AuthorizationDenied("Authorization denied")
     target_id, login_identifier = probe
@@ -654,6 +663,8 @@ def issue_profile_session(session_factory: sessionmaker[Session], profile_id: UU
             staff_id=target_id, branch_id=branch_id, token_digest=session_digest,
             issued_at=now, expires_at=expiry, absolute_expires_at=expiry,
             last_seen_at=now, employee_purpose=purpose,
+            # Revoking the Admin's phone also ends the employee sessions opened from it.
+            admin_trusted_device_id=source_device.id if purpose == "phone" and source_device is not None else None,
             reception_station_id=station.id if station is not None else None,
         ))
         if paired_device is not None:

@@ -100,6 +100,51 @@ def has_business_access(session: Session, staff_id: UUID) -> bool:
                                               RoleBundleAssignment.is_active.is_(True)).limit(1)) is not None
 
 
+def admin_scope(session: Session, staff_id: UUID, permissions=()) -> tuple[bool, UUID | None]:
+    """(is_admin, branch_id) an Admin login really holds: the owner and organization bundles act on every branch.
+
+    A bundle limited to one branch acts there with a branch principal, never as an unrestricted Admin. An empty
+    `permissions` accepts any assigned role. An Admin grant alone is only a login identity.
+    """
+    record = owner_registry(session)
+    if record is None or record.staff_id in {None, staff_id}:
+        return True, None
+    statement = select(RoleBundleAssignment.scope_kind, RoleBundleAssignment.branch_id).join(
+        RoleBundle, RoleBundle.id == RoleBundleAssignment.bundle_id).where(
+        RoleBundleAssignment.staff_id == staff_id, RoleBundleAssignment.is_active.is_(True),
+        RoleBundle.is_active.is_(True))
+    if permissions:
+        statement = statement.where(RoleBundle.id.in_(select(RoleBundlePermission.bundle_id).where(
+            RoleBundlePermission.permission.in_([Permission(item).value for item in permissions]))))
+    rows = session.execute(statement).all()
+    if any(row.scope_kind == "organization" for row in rows):
+        return True, None
+    branches = {row.branch_id for row in rows}
+    # shortcut: a principal carries one branch, so several branch-only bundles are refused; carry a set when needed.
+    if len(branches) != 1:
+        raise AuthorizationDenied("Authorization denied")
+    return False, branches.pop()
+
+
+def can_operate_reception(session: Session, staff_id: UUID, branch_id: UUID) -> bool:
+    """Writes need the owner or an active receptionist grant; member_operational_read alone only consults."""
+    record = owner_registry(session)
+    return record is None or record.staff_id in {None, staff_id} or session.scalar(select(RoleGrant.id).where(
+        RoleGrant.staff_id == staff_id, RoleGrant.role == "receptionist", RoleGrant.scope_kind == "branch",
+        RoleGrant.branch_id == branch_id, RoleGrant.is_active.is_(True)).limit(1)) is not None
+
+
+def outranks(session: Session, target_id: UUID, actor_id: UUID) -> bool:
+    """True when managing the target's login would hand the actor authority that only the owner may give."""
+    record = owner_registry(session)
+    if record is None or record.staff_id in {None, actor_id} or target_id == actor_id:
+        return False
+    return record.staff_id == target_id or session.scalar(select(RoleGrant.id).where(
+        RoleGrant.staff_id == target_id, RoleGrant.role == "admin", RoleGrant.is_active.is_(True)).limit(1)
+    ) is not None or session.scalar(select(RoleBundleAssignment.id).where(
+        RoleBundleAssignment.staff_id == target_id, RoleBundleAssignment.is_active.is_(True)).limit(1)) is not None
+
+
 def is_developer(session: Session, staff_id: UUID) -> bool:
     return bool(session.scalar(select(AdminPasswordCredential.is_developer)
                                .where(AdminPasswordCredential.staff_id == staff_id)))

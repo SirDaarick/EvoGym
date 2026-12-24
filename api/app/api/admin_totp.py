@@ -16,6 +16,11 @@ router = APIRouter(prefix="/api/v1/admin/totp", tags=["admin totp"])
 _bearer = HTTPBearer(auto_error=False)
 
 
+class TotpSetupBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    password: str = Field(min_length=1, max_length=4096)
+
+
 class TotpConfirmBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     code: str = Field(min_length=6, max_length=16)
@@ -48,17 +53,30 @@ def totp_status(
 
 
 @router.post("/setup")
-def totp_setup(
+async def totp_setup(
     request: Request,
     response: Response,
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
     configured=Depends(_rate_limit),
 ):
-    _settings, factory = configured
+    settings, factory = configured
+    body = await _bounded_body(request, TotpSetupBody)
     admin_id, _ = _admin_principal(request, credentials)
     signing_secret = _require_signing_secret(request)
-    response.headers["Cache-Control"] = "no-store"
-    return service.start_totp_setup(factory, admin_id, signing_secret)
+    semaphore = request.app.state.password_hash_capacity
+    _acquire(semaphore)
+    try:
+        response.headers["Cache-Control"] = "no-store"
+        return service.start_totp_setup(
+            factory,
+            admin_id,
+            body.password,
+            signing_secret,
+            lockout_attempts=settings.admin_lockout_attempts,
+            lockout_seconds=settings.admin_lockout_seconds,
+        )
+    finally:
+        semaphore.release()
 
 
 @router.post("/confirm")

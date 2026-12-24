@@ -17,6 +17,7 @@ export function AdminTotpCard({ request }: { request: Request }) {
   const [unavailable, setUnavailable] = useState(false);
   const [setup, setSetup] = useState<AdminTotpSetup | null>(null);
   const [qrDataUrl, setQrDataUrl] = useState('');
+  const [setupPassword, setSetupPassword] = useState('');
   const [confirmCode, setConfirmCode] = useState('');
   const [backupCodes, setBackupCodes] = useState<string[] | null>(null);
   const [showDisable, setShowDisable] = useState(false);
@@ -44,19 +45,21 @@ export function AdminTotpCard({ request }: { request: Request }) {
     return null;
   }
 
-  async function handleStartSetup() {
-    if (busy) return;
+  async function handleStartSetup(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy || !setupPassword) return;
     setBusy(true);
     setError('');
     setFeedback('');
     try {
-      const next = await startTotpSetup(request);
+      const next = await startTotpSetup(request, setupPassword);
+      setSetupPassword('');
       const dataUrl = await QRCode.toDataURL(next.otpauth_uri, { width: 220, margin: 4, errorCorrectionLevel: 'M' });
       setSetup(next);
       setQrDataUrl(dataUrl);
       setConfirmCode('');
     } catch {
-      setError('No se pudo iniciar la configuración de Google Authenticator.');
+      setError('No se pudo iniciar la configuración. Verifica tu contraseña e inténtalo de nuevo.');
     } finally {
       setBusy(false);
     }
@@ -177,14 +180,27 @@ export function AdminTotpCard({ request }: { request: Request }) {
         )}
 
         {!status.enabled && !setup && (
-          <div className="owner-detail-row">
-            <p className="owner-detail-hint">
+          <form className="owner-assign-form" onSubmit={(event) => void handleStartSetup(event)}>
+            <p className="owner-detail-hint owner-assign-full">
               Compatible con Google Authenticator, Microsoft Authenticator, Authy o 1Password.
             </p>
-            <Button variant="primary" type="button" loading={busy} onClick={() => void handleStartSetup()}>
-              Configurar Google Authenticator
-            </Button>
-          </div>
+            <div className="field">
+              <label htmlFor="totp-setup-password">Contraseña actual</label>
+              <input
+                id="totp-setup-password"
+                type="password"
+                autoComplete="current-password"
+                value={setupPassword}
+                onChange={(event) => setSetupPassword(event.target.value)}
+                disabled={busy}
+              />
+            </div>
+            <div className="owner-assign-full owner-bundle-actions">
+              <Button variant="primary" type="submit" loading={busy} disabled={busy || !setupPassword}>
+                Configurar Google Authenticator
+              </Button>
+            </div>
+          </form>
         )}
 
         {!status.enabled && setup && (

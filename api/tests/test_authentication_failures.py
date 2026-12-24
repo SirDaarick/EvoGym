@@ -38,6 +38,11 @@ def _configured_admin_test_settings():
     )
 
 
+def _resolver(module):
+    """The reception modules share the resolver in deps; the others validate in their own module."""
+    return deps if module in (members, catalog, shifts, inventory) else module
+
+
 def _failure(kind):
     if kind is TimeoutError:
         return TimeoutError(SECRET)
@@ -63,8 +68,8 @@ def test_validator_storage_unavailability_is_503_without_auth_fallback(module, p
     caplog.set_level(logging.INFO, logger="evogym.api")
     admin = Mock(side_effect=_failure(kind) if stage == "admin" else AuthorizationDenied("invalid"))
     staff = Mock(side_effect=_failure(kind) if stage == "staff" else AuthorizationDenied("invalid"))
-    monkeypatch.setattr(module, "validate_admin_session", admin)
-    monkeypatch.setattr(module, "validate_session", staff)
+    monkeypatch.setattr(_resolver(module), "validate_admin_session", admin)
+    monkeypatch.setattr(_resolver(module), "validate_session", staff)
     with TestClient(create_app(Settings(environment="test", _env_file=None))) as client:
         client.app.state.settings = _configured_admin_test_settings()
         factory = Mock(name="must_not_open_a_database")
@@ -84,8 +89,8 @@ def test_unexpected_validator_errors_are_500_and_never_select_another_authentica
     caplog.set_level(logging.INFO, logger="evogym.api")
     admin = Mock(side_effect=_failure(kind) if stage == "admin" else AuthorizationDenied("invalid"))
     staff = Mock(side_effect=_failure(kind) if stage == "staff" else AuthorizationDenied("invalid"))
-    monkeypatch.setattr(module, "validate_admin_session", admin)
-    monkeypatch.setattr(module, "validate_session", staff)
+    monkeypatch.setattr(_resolver(module), "validate_admin_session", admin)
+    monkeypatch.setattr(_resolver(module), "validate_session", staff)
     with TestClient(create_app(Settings(environment="test", _env_file=None))) as client:
         client.app.state.settings = _configured_admin_test_settings()
         factory = Mock(name="must_not_open_a_database")
@@ -102,8 +107,8 @@ def test_expected_admin_credential_failure_allows_a_valid_staff_business_read(mo
     url, engine, factory = _setup_db(tmp_path)
     admin = Mock(side_effect=AuthorizationDenied("not an admin token"))
     staff = Mock(return_value=SessionPrincipal(uuid4(), uuid4()))
-    monkeypatch.setattr(module, "validate_admin_session", admin)
-    monkeypatch.setattr(module, "validate_session", staff)
+    monkeypatch.setattr(_resolver(module), "validate_admin_session", admin)
+    monkeypatch.setattr(_resolver(module), "validate_session", staff)
     try:
         with TestClient(create_app(Settings(environment="test", _env_file=None))) as client:
             client.app.state.settings = _configured_admin_test_settings()
@@ -112,7 +117,7 @@ def test_expected_admin_credential_failure_allows_a_valid_staff_business_read(mo
         assert response.status_code == 200, response.text
         assert response.json() == ({"items": [], "total": 0, "page": 1, "limit": 20, "pages": 1} if module is members else [])
         admin.assert_called_once_with(factory, "synthetic-staff-token", ADMIN_SIGNING_SECRET)
-        staff.assert_called_once_with(factory, "synthetic-staff-token", module.Permission.MEMBER_OPERATIONAL_READ)
+        staff.assert_called_once_with(factory, "synthetic-staff-token", deps.Permission.MEMBER_OPERATIONAL_READ)
     finally:
         engine.dispose()
 
@@ -193,7 +198,8 @@ def test_configured_admin_secret_is_passed_to_every_consumer(module, consumer, m
     request = Request({"type": "http", "method": "GET", "path": "/", "headers": [], "app": app})
     credentials = HTTPAuthorizationCredentials(scheme="Bearer", credentials="synthetic-admin-token")
     validator = Mock(return_value=(staff_id, session_id))
-    monkeypatch.setattr(module, "validate_admin_session", validator)
+    monkeypatch.setattr(_resolver(module), "validate_admin_session", validator)
+    monkeypatch.setattr(deps, "admin_scope", lambda *_args: (True, None))
     if consumer is membership_access.record_access_decision:
         factory.begin.return_value.__enter__.return_value.execute.return_value.one_or_none.return_value = None
         with pytest.raises(Exception) as error:
@@ -231,8 +237,8 @@ def test_missing_admin_signing_secret_preserves_staff_fallback(module, consumer,
     credentials = HTTPAuthorizationCredentials(scheme="Bearer", credentials="synthetic-staff-token")
     admin_validator = Mock(side_effect=AssertionError("Admin validation must be skipped without a usable secret"))
     staff_validator = Mock(return_value=staff_principal)
-    monkeypatch.setattr(module, "validate_admin_session", admin_validator)
-    monkeypatch.setattr(module, "validate_session", staff_validator)
+    monkeypatch.setattr(_resolver(module), "validate_admin_session", admin_validator)
+    monkeypatch.setattr(_resolver(module), "validate_session", staff_validator)
     if consumer is membership_access.record_access_decision:
         factory.begin.return_value.__enter__.return_value.execute.return_value.one_or_none.return_value = None
         with pytest.raises(Exception) as error:
@@ -263,9 +269,9 @@ def test_missing_admin_signing_secret_fails_closed_for_admin_only_consumers(modu
     request = Request({"type": "http", "method": "GET", "path": "/", "headers": [], "app": app})
     credentials = HTTPAuthorizationCredentials(scheme="Bearer", credentials="synthetic-token")
     validator = Mock(side_effect=AssertionError("Admin validation must be skipped without a usable secret"))
-    monkeypatch.setattr(module, "validate_admin_session", validator)
+    monkeypatch.setattr(_resolver(module), "validate_admin_session", validator)
     if module is inventory:
-        monkeypatch.setattr(module, "validate_session", Mock(side_effect=AuthorizationDenied("invalid")))
+        monkeypatch.setattr(_resolver(module), "validate_session", Mock(side_effect=AuthorizationDenied("invalid")))
     with pytest.raises(HTTPException) as error:
         if module is inventory:
             consumer(inventory._actor(request, credentials))

@@ -90,7 +90,7 @@ def test_admin_totp_enrollment_login_backup_and_disable_lifecycle(tmp_path):
         assert st.json() == {"enabled": False, "enabled_at": None, "backup_codes_remaining": 0}
 
         # 3. Start setup -> returns secret + otpauth_uri
-        setup = client.post("/api/v1/admin/totp/setup", headers=headers)
+        setup = client.post("/api/v1/admin/totp/setup", headers=headers, json={"password": "synthetic-admin-password"})
         assert setup.status_code == 200
         secret = setup.json()["secret"]
         assert setup.json()["otpauth_uri"].startswith("otpauth://totp/")
@@ -204,7 +204,7 @@ def test_admin_totp_rate_limit_body_limit_and_lockout(tmp_path):
         oversized = client.post("/api/v1/admin/totp/confirm", headers=headers, json={"code": "1" * 9000})
         assert oversized.status_code == 413
 
-        setup = client.post("/api/v1/admin/totp/setup", headers=headers)
+        setup = client.post("/api/v1/admin/totp/setup", headers=headers, json={"password": "synthetic-admin-password"})
         secret = setup.json()["secret"]
         code = totp_code(secret, current_step(datetime.now(timezone.utc)))
         assert client.post("/api/v1/admin/totp/confirm", headers=headers, json={"code": code}).status_code == 200

@@ -45,10 +45,13 @@ describe('AdminTotpCard', () => {
     render(<AdminTotpCard request={request} />);
 
     await screen.findByRole('button', { name: 'Configurar Google Authenticator' });
+    fireEvent.change(screen.getByLabelText('Contraseña actual'), { target: { value: 'secret-pass' } });
     fireEvent.click(screen.getByRole('button', { name: 'Configurar Google Authenticator' }));
 
     await screen.findByAltText('Código QR para Google Authenticator');
     expect(screen.getByText('JBSWY3DPEHPK3PXP')).toBeInTheDocument();
+    expect(request).toHaveBeenCalledWith('/api/v1/admin/totp/setup',
+      expect.objectContaining({ body: JSON.stringify({ password: 'secret-pass' }) }));
 
     fireEvent.change(screen.getByLabelText('2. Código de 6 dígitos para confirmar'), { target: { value: '123456' } });
     fireEvent.click(screen.getByRole('button', { name: 'Confirmar y activar' }));

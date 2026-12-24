@@ -315,6 +315,9 @@ def poll_admin_login_approval(session_factory: sessionmaker[Session], approval_i
         ):
             attempt.revoked_at = now
             return None
+        if credential.totp_enabled_at is not None:
+            attempt.revoked_at = now  # an email approval does not replace the code
+            return None
         notice = getattr(delivery, "enqueue_admin_security_notice", None)
         if active_rows and not callable(notice):
             return None

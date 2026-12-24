@@ -17,7 +17,8 @@ from app.auth.profile_access import (ProfilePinSetupRequired, bind_profile_acces
 from app.auth.sessions import validate_session
 from app.db.base import Base
 from app.db.models import (
-    AdminTrustedDevice, Branch, OrganizationOwner, ReceptionStation, RoleGrant, StaffCredential,
+    AdminTrustedDevice, Branch, OrganizationOwner, ReceptionStation, RoleBundle, RoleBundleAssignment,
+    RoleBundlePermission, RoleGrant, StaffCredential,
     StaffDevicePairingCode, StaffPairedDevice, StaffRosterProfile, StaffSession, StaffUser,
 )
 from app.main import create_app
@@ -626,6 +627,11 @@ def test_non_owner_admin_can_read_selector_without_employee_management_capabilit
         manager_id = seed_admin(factory, "manager@example.invalid", "manager-password")
         with factory.begin() as session:
             session.add(OrganizationOwner(id=1, staff_id=owner_id))
+            bundle = RoleBundle(name="Finance", normalized_name="finance")
+            session.add(bundle)
+            session.flush()
+            session.add_all([RoleBundlePermission(bundle_id=bundle.id, permission=Permission.FINANCE_READ.value),
+                             RoleBundleAssignment(staff_id=manager_id, bundle_id=bundle.id, scope_kind="organization")])
         employee_id, branch_id = _seed_employee(factory, "employee@example.invalid", "employee")
         profile_id = _add_profile(factory, employee_id, branch_id, "Employee")
         delivery = FakeRecoveryDelivery()

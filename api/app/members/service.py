@@ -214,10 +214,10 @@ def update_member(factory, principal: Principal, member_id: UUID, payload) -> Me
         return _to_member_detail_dto(member, principal.is_admin, pending_balance_minor)
 
 
-def list_notes(factory, member_id: UUID, include_voided: bool) -> list[MemberNoteDTO]:
+def list_notes(factory, principal: Principal, member_id: UUID, include_voided: bool) -> list[MemberNoteDTO]:
     with factory() as session:
         _require_member(session, member_id)
-        return [_to_note_dto(n) for n in q.list_member_notes(session, member_id, include_voided=include_voided)]
+        return [_to_note_dto(n) for n in q.list_member_notes(session, member_id, include_voided=include_voided and principal.is_admin)]
 
 
 def create_note(factory, principal: Principal, member_id: UUID, payload) -> MemberNoteDTO:

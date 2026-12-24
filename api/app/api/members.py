@@ -3,13 +3,10 @@ from dataclasses import dataclass
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy.exc import InterfaceError, OperationalError, TimeoutError
 
-from app.auth.admin import validate_admin_session
-from app.auth.authorization import AuthorizationDenied, Permission
-from app.auth.sessions import validate_session
+from app.auth.authorization import Permission
 from app.members import service
 from app.members.schemas import (
     CreateMemberDTO,
@@ -21,7 +18,7 @@ from app.members.schemas import (
     MemberNoteDTO,
     UpdateMemberDTO,
 )
-from app.api.deps import SessionFactoryDep
+from app.api.deps import resolve_operational_actor, SessionFactoryDep
 
 router = APIRouter(prefix="/api/v1/members", tags=["members"])
 _bearer = HTTPBearer(auto_error=False)
@@ -41,43 +38,8 @@ def get_member_actor_principal(
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
 ) -> MemberActorPrincipal:
     """Authenticate either an Admin or Staff actor with member read permission."""
-    factory = request.app.state.session_factory
-    if factory is None or credentials is None or credentials.scheme.lower() != "bearer":
-        raise HTTPException(401, "Authentication failed.")
-
-    token = credentials.credentials
-
-    # Admin sessions require the configured signed-token contract; never fall back to an unsigned admin token.
-    settings = getattr(request.app.state, "settings", None)
-    if (
-        settings
-        and getattr(settings, "admin_auth_configured", False)
-        and getattr(settings, "admin_token_signing_configured", False)
-    ):
-        try:
-            staff_id, _session_id = validate_admin_session(
-                factory, token, settings.admin_token_signing_secret.get_secret_value()
-            )
-            return MemberActorPrincipal(staff_id=staff_id, is_admin=True, branch_id=None)
-        except AuthorizationDenied:
-            pass
-        except (OperationalError, InterfaceError, TimeoutError):
-            raise HTTPException(503, "Authentication service unavailable.") from None
-
-    # 2. Check if Staff Bearer with Permission.MEMBER_OPERATIONAL_READ
-    try:
-        principal = validate_session(factory, token, Permission.MEMBER_OPERATIONAL_READ)
-        return MemberActorPrincipal(
-            staff_id=principal.staff_id,
-            is_admin=False,
-            branch_id=principal.branch_id,
-        )
-    except AuthorizationDenied:
-        pass
-    except (OperationalError, InterfaceError, TimeoutError):
-        raise HTTPException(503, "Authentication service unavailable.") from None
-
-    raise HTTPException(401, "Authentication failed.")
+    return MemberActorPrincipal(*resolve_operational_actor(request, credentials,
+        admin_reads=(Permission.MEMBER_OPERATIONAL_READ,)))
 
 
 Principal = Annotated[MemberActorPrincipal, Depends(get_member_actor_principal)]
@@ -141,7 +103,7 @@ def list_member_notes_endpoint(
     member_id: UUID, principal: Principal, include_voided: bool = Query(False), *, factory: SessionFactoryDep,
 ) -> list[MemberNoteDTO]:
     """List member notes for authenticated member-service staff and admins."""
-    return service.list_notes(factory, member_id, include_voided)
+    return service.list_notes(factory, principal, member_id, include_voided)
 
 
 @router.post("/{member_id}/notes", response_model=MemberNoteDTO, status_code=201)

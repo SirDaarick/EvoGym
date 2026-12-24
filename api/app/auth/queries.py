@@ -267,6 +267,10 @@ def deactivate_admin_access(session, staff_id: UUID, now) -> None:
     session.query(StaffSession).filter(StaffSession.staff_id == staff_id, StaffSession.scope_kind == "organization",
                                         StaffSession.auth_method == "admin_password", StaffSession.revoked_at.is_(None)).update(
         {"revoked_at": now}, synchronize_session=False)
+    session.query(StaffSession).filter(
+        StaffSession.admin_trusted_device_id.in_(
+            select(AdminTrustedDevice.id).where(AdminTrustedDevice.staff_id == staff_id)),
+        StaffSession.revoked_at.is_(None)).update({"revoked_at": now}, synchronize_session=False)
     session.query(AdminTrustedDevice).filter(AdminTrustedDevice.staff_id == staff_id,
                                               AdminTrustedDevice.revoked_at.is_(None)).update(
         {"revoked_at": now}, synchronize_session=False)

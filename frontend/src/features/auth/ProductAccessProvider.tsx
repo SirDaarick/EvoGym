@@ -150,8 +150,9 @@ function ProductAccessState({ children, apiOrigin, fetchImpl, queryClient }: { c
     }
     if (principal.kind === 'admin') return admin.request(path, init);
     const { apiOrigin: origin } = getReceptionConfig();
+    let response: Response;
     try {
-      return await (fetchImpl ?? globalThis.fetch.bind(globalThis))(`${origin}${path}`, {
+      response = await (fetchImpl ?? globalThis.fetch.bind(globalThis))(`${origin}${path}`, {
         ...init,
         headers: {
           ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
@@ -162,6 +163,12 @@ function ProductAccessState({ children, apiOrigin, fetchImpl, queryClient }: { c
     } catch {
       throw new Error('No se pudo completar la solicitud. Revisa tu conexión e intenta de nuevo.');
     }
+    if (response.status === 401 && principal.session.accessToken.startsWith(OFFLINE_SESSION_PREFIX)) {
+      // The connection is back and this session only existed on this device: the server must check the PIN.
+      setPrincipal(null);
+      setError('Volvió la conexión. Ingresa tu PIN de nuevo para continuar.');
+    }
+    return response;
   }, [admin.request, fetchImpl, principal]);
 
   useEffect(() => {

@@ -108,8 +108,10 @@ def complete_recovery(session_factory: sessionmaker[Session], raw: str, new_pass
         if not eligible:
             return False
         credential.password_hash = new_hash
-        credential.failed_attempts = 0
-        credential.locked_until = None
+        # Mailbox control must not refill the second factor's guesses: only a valid code clears them.
+        if credential.totp_enabled_at is None:
+            credential.failed_attempts = 0
+            credential.locked_until = None
         token.used_at = now
         for recovery_token in recovery_tokens:
             if recovery_token.id != token.id:

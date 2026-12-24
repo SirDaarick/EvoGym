@@ -5,7 +5,8 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request, Response
 
-from app.api.deps import AdminDep, FinancePrincipal, RawFactoryDep, _principal
+from app.api.deps import AdminDep, AdminPrincipal, FinancePrincipal, RawFactoryDep, _principal
+from app.auth.owner import has_business_access
 from app.db.models.documents import DOCUMENT_MAX_BYTES
 from app.documents import service
 from app.errors import HttpStatusError
@@ -14,7 +15,18 @@ router = APIRouter(prefix="/api/v1/documents", tags=["documents"])
 ReaderDep = Annotated[FinancePrincipal, Depends(_principal)]
 
 
-async def _bounded_body(request: Request, _principal: AdminDep) -> bytes:
+def _document_manager(request: Request, principal: AdminDep) -> AdminPrincipal:
+    """An Admin login that holds no role from the owner may read the shared documents but not change them."""
+    with request.app.state.session_factory() as session:
+        if not has_business_access(session, principal.staff_id):
+            raise HttpStatusError(403)
+    return principal
+
+
+ManagerDep = Annotated[AdminPrincipal, Depends(_document_manager)]
+
+
+async def _bounded_body(request: Request, _principal: ManagerDep) -> bytes:
     content = bytearray()
     async for chunk in request.stream():
         content += chunk
@@ -38,7 +50,7 @@ def read_document(document_id: UUID, factory: RawFactoryDep, _reader: ReaderDep)
 @router.post("", status_code=201)
 def create_document(
     factory: RawFactoryDep,
-    principal: AdminDep,
+    principal: ManagerDep,
     content: Annotated[bytes, Depends(_bounded_body)],
     title: str = Query(min_length=1, max_length=120),
     category: str = Query(max_length=40),
@@ -49,5 +61,5 @@ def create_document(
 
 
 @router.delete("/{document_id}", status_code=204)
-def delete_document(document_id: UUID, factory: RawFactoryDep, _principal: AdminDep):
+def delete_document(document_id: UUID, factory: RawFactoryDep, _principal: ManagerDep):
     service.delete_document(factory, document_id)

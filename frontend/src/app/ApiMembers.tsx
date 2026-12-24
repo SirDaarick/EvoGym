@@ -461,6 +461,8 @@ export function ApiMemberDetail({ role, request, isAdmin }: { role: Role; reques
       }
     } catch (reason) {
       try {
+        const status = (reason as { status?: unknown } | null)?.status;
+        if (status === 401 || status === 403) throw reason; // refused by the server: no local copy
         const db = openLocalDb();
         const local = await db.members.get(memberId);
         if (local) {

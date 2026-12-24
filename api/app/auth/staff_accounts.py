@@ -14,7 +14,7 @@ from sqlalchemy.exc import IntegrityError
 from app.auth import queries as q
 from app.auth.admin import ADMIN_IDLE_SECONDS
 from app.auth.authorization import AuthorizationDenied, Permission, authorize
-from app.auth.owner import has_organization_permission
+from app.auth.owner import has_organization_permission, is_owner, outranks, owner_configured
 from app.auth.schemas import (
     AdminBranchItem, AdminBranchPage, AdminRosterProfileItem, AdminRosterProfilePage, ReceptionStationCreateRequest,
     ReceptionStationIssued, ReceptionStationItem, ReceptionStationPage, ResolveProductSaleIntentRequest,
@@ -85,6 +85,8 @@ def deactivate_staff_account(factory, principal: Principal, staff_id: UUID) -> N
         legacy_owner = q.lock_legacy_owner(session, staff_id)
         if owner is not None or legacy_owner is not None:
             raise HttpStatusError(409)
+        if outranks(session, staff_id, principal.staff_id):
+            raise HttpStatusError(403)
         if session.get(ProductSaleIntent, staff_id) is not None:
             raise HttpStatusError(409)
         target.is_active = False
@@ -94,6 +96,8 @@ def deactivate_staff_account(factory, principal: Principal, staff_id: UUID) -> N
             row.revoked_at = now
         for row in q.lock_open_pairing_codes(session, staff_id):
             row.revoked_at = now
+        # An Admin's computers also hold employee sessions that were opened there.
+        q.deactivate_admin_access(session, staff_id, now)
         queue_security_event(session, make_security_event(
             SecurityEventType.STAFF_DEACTIVATED,
             employee_id=staff_id,
@@ -205,8 +209,11 @@ def list_staff_accounts(factory, principal: Principal, branch_id: UUID) -> Staff
 def get_staff_branches(factory, principal: Principal, staff_id: UUID) -> StaffBranchesPage:
     with factory.begin() as session:
         _require_live_admin(session, principal, target_id=staff_id)
-        return StaffBranchesPage(branch_ids=sorted(
-            {row.branch_id for row in q.lock_profiles_of_staff(session, staff_id) if row.is_active}, key=str))
+        branch_ids = {row.branch_id for row in q.lock_profiles_of_staff(session, staff_id) if row.is_active}
+        # The form sends this list back: a revoked branch in it would be granted again.
+        revoked = {branch_id for branch_id in branch_ids
+                   if (grant := q.lock_reception_grant(session, staff_id, branch_id)) is not None and not grant.is_active}
+        return StaffBranchesPage(branch_ids=sorted(branch_ids - revoked, key=str))
 
 
 def set_staff_branches(factory, principal: Principal, staff_id: UUID, payload: StaffBranchesRequest) -> StaffBranchesPage:
@@ -219,6 +226,10 @@ def set_staff_branches(factory, principal: Principal, staff_id: UUID, payload: S
     try:
         with factory.begin() as session:
             _require_live_admin(session, principal, target_id=staff_id)
+            # Only the owner gives access to another Admin, or lets a manager give it to themselves.
+            if outranks(session, staff_id, principal.staff_id) or (
+                    staff_id == principal.staff_id and owner_configured(session) and not is_owner(session, staff_id)):
+                raise HttpStatusError(403)
             if q.lock_pin_credential(session, staff_id) is None:
                 raise HttpStatusError(404)
             profiles = q.lock_profiles_of_staff(session, staff_id)

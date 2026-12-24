@@ -7,10 +7,12 @@ from uuid import UUID
 
 from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy.exc import InterfaceError, OperationalError, TimeoutError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.auth.admin import validate_admin_session
 from app.auth.authorization import AuthorizationDenied, Permission
+from app.auth.owner import admin_scope, can_operate_reception
 from app.auth.sessions import validate_session
 from app.db.session import get_session as _session_lifecycle
 from app.settings import Settings
@@ -78,6 +80,49 @@ SettingsDep = Annotated[Settings | None, Depends(get_app_settings)]
 
 
 OptionalBearerDep = Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)]
+
+
+def resolve_operational_actor(
+    request: Request, credentials: HTTPAuthorizationCredentials | None, *, admin_reads=(),
+) -> tuple[UUID, bool, UUID | None]:
+    """(staff_id, is_admin, branch_id) for the reception modules (members, sales, shifts, stock, catalog).
+
+    Admin writes need member_operational_read from the owner; reads need one of `admin_reads` (empty: any role).
+    Staff sessions need member_operational_read to read and a receptionist grant to write.
+    """
+    factory = request.app.state.session_factory
+    if factory is None or credentials is None or credentials.scheme.lower() != "bearer":
+        raise HTTPException(401, "Authentication failed.")
+    token = credentials.credentials
+    reading = request.method in {"GET", "HEAD"}
+    settings = getattr(request.app.state, "settings", None)
+    try:
+        # An unsigned token is never tried as an Admin one: signing must be configured.
+        if (settings and getattr(settings, "admin_auth_configured", False)
+                and getattr(settings, "admin_token_signing_configured", False)):
+            try:
+                staff_id, _session_id = validate_admin_session(
+                    factory, token, settings.admin_token_signing_secret.get_secret_value())
+            except AuthorizationDenied:
+                pass
+            else:
+                with factory() as session:
+                    try:
+                        return staff_id, *admin_scope(
+                            session, staff_id, admin_reads if reading else (Permission.MEMBER_OPERATIONAL_READ,))
+                    except AuthorizationDenied:
+                        raise HTTPException(403, "Access denied.") from None
+        try:
+            principal = validate_session(factory, token, Permission.MEMBER_OPERATIONAL_READ)
+        except AuthorizationDenied:
+            raise HTTPException(401, "Authentication failed.") from None
+        if not reading:
+            with factory() as session:
+                if not can_operate_reception(session, principal.staff_id, principal.branch_id):
+                    raise HTTPException(403, "Access denied.")
+        return principal.staff_id, False, principal.branch_id
+    except (OperationalError, InterfaceError, TimeoutError):
+        raise HTTPException(503, "Authentication service unavailable.") from None
 
 
 @dataclass(frozen=True, slots=True)

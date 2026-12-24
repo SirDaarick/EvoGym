@@ -3,14 +3,11 @@ from dataclasses import dataclass
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy.exc import InterfaceError, OperationalError, TimeoutError
 
-from app.api.deps import SessionDep
-from app.auth.admin import validate_admin_session
-from app.auth.authorization import AuthorizationDenied, Permission
-from app.auth.sessions import validate_session
+from app.api.deps import resolve_operational_actor, SessionDep
+from app.auth.authorization import Permission
 from app.inventory.schemas import RegisterInventorySnapshotDTO
 from app.shifts import service
 from app.shifts.schemas import (
@@ -36,39 +33,8 @@ def get_shift_actor_principal(
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
 ) -> ShiftActorPrincipal:
     """Authenticate Admin or Staff actor for shift operations."""
-    factory = request.app.state.session_factory
-    if factory is None or credentials is None or credentials.scheme.lower() != "bearer":
-        raise HTTPException(401, "Authentication failed.")
-
-    token = credentials.credentials
-
-    # 1. Admin Bearer, only when token verification is configured.
-    settings = request.app.state.settings
-    if settings.admin_auth_configured and settings.admin_token_signing_configured:
-        try:
-            staff_id, _session_id = validate_admin_session(
-                factory, token, settings.admin_token_signing_secret.get_secret_value()
-            )
-            return ShiftActorPrincipal(staff_id=staff_id, is_admin=True, branch_id=None)
-        except AuthorizationDenied:
-            pass
-        except (OperationalError, InterfaceError, TimeoutError):
-            raise HTTPException(503, "Authentication service unavailable.") from None
-
-    # 2. Staff Bearer with operational permission
-    try:
-        principal = validate_session(factory, token, Permission.MEMBER_OPERATIONAL_READ)
-        return ShiftActorPrincipal(
-            staff_id=principal.staff_id,
-            is_admin=False,
-            branch_id=principal.branch_id,
-        )
-    except AuthorizationDenied:
-        pass
-    except (OperationalError, InterfaceError, TimeoutError):
-        raise HTTPException(503, "Authentication service unavailable.") from None
-
-    raise HTTPException(401, "Authentication failed.")
+    return ShiftActorPrincipal(*resolve_operational_actor(request, credentials,
+        admin_reads=(Permission.MEMBER_OPERATIONAL_READ, Permission.FINANCE_READ)))
 
 
 Principal = Annotated[ShiftActorPrincipal, Depends(get_shift_actor_principal)]

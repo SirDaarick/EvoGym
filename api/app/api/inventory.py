@@ -4,11 +4,8 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy.exc import InterfaceError, OperationalError
 
-from app.auth.admin import validate_admin_session
-from app.auth.authorization import AuthorizationDenied, Permission
-from app.auth.sessions import validate_session
+from app.api.deps import resolve_operational_actor
 from app.inventory import service
 from app.inventory.schemas import (
     BranchDTO,
@@ -43,39 +40,7 @@ def _actor(
     request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
 ) -> InventoryActorPrincipal:
-    factory = request.app.state.session_factory
-    settings = request.app.state.settings
-    if factory is None or credentials is None or credentials.scheme.lower() != "bearer":
-        raise HTTPException(401, "Authentication failed.")
-
-    token = credentials.credentials
-
-    # 1. Admin session
-    if settings.admin_auth_configured and settings.admin_token_signing_configured:
-        try:
-            actor_id, _session_id = validate_admin_session(
-                factory, token, settings.admin_token_signing_secret.get_secret_value()
-            )
-            return InventoryActorPrincipal(staff_id=actor_id, is_admin=True, branch_id=None)
-        except AuthorizationDenied:
-            pass
-        except (OperationalError, InterfaceError, TimeoutError):
-            raise HTTPException(503, "Authentication service unavailable.") from None
-
-    # 2. Staff session with MEMBER_OPERATIONAL_READ
-    try:
-        principal = validate_session(factory, token, Permission.MEMBER_OPERATIONAL_READ)
-        return InventoryActorPrincipal(
-            staff_id=principal.staff_id,
-            is_admin=False,
-            branch_id=principal.branch_id,
-        )
-    except AuthorizationDenied:
-        pass
-    except (OperationalError, InterfaceError, TimeoutError):
-        raise HTTPException(503, "Authentication service unavailable.") from None
-
-    raise HTTPException(401, "Authentication failed.")
+    return InventoryActorPrincipal(*resolve_operational_actor(request, credentials))
 
 
 def _admin(
