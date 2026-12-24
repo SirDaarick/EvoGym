@@ -9,11 +9,11 @@ from uuid import UUID
 
 from fastapi import Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import SessionDep
-from app.db.models import Branch, ReceptionStation, RoleGrant, StaffUser
+from app.db.models import Branch, ReceptionStation, RoleGrant, StaffSession, StaffUser
 from app.db.models.sync import SyncDevice
 from app.errors import PublicDomainError
 
@@ -109,6 +109,16 @@ def check_staff_branch_authorization(session: Session, staff_id: UUID, branch_id
         if g.scope_kind == "organization" or g.branch_id == branch_id:
             return True
     return False
+
+
+def signed_in_around(session: Session, staff_id: UUID, branch_id: UUID, moment: datetime) -> bool:
+    """Offline work needs an online sign-in in the previous 24 hours, so the server must know a session for it."""
+    earliest = moment - timedelta(hours=24)
+    return session.scalar(select(StaffSession.id).where(
+        StaffSession.staff_id == staff_id,
+        or_(StaffSession.branch_id == branch_id, StaffSession.scope_kind == "organization"),
+        StaffSession.issued_at <= moment, StaffSession.expires_at >= earliest,
+        or_(StaffSession.revoked_at.is_(None), StaffSession.revoked_at >= earliest)).limit(1)) is not None
 
 
 def first_issued_at(session: Session, device: SyncDevice) -> datetime:

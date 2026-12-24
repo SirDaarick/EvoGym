@@ -98,6 +98,7 @@ def update_staff_profile(factory, principal: Principal, profile_id: UUID, payloa
                     raise HttpStatusError(403)
                 try:
                     authorize(session, principal.staff_id, Permission.FINANCE_READ, profile.branch_id)
+                    authorize(session, principal.staff_id, Permission.STAFF_COMPENSATION_READ, profile.branch_id)
                 except AuthorizationDenied:
                     raise HttpStatusError(403) from None
                 profile = q.lock_profile_fresh(session, profile_id)

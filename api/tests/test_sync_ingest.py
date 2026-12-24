@@ -1,6 +1,6 @@
 """Tests for Phase 5 B3: POST /api/v1/sync/contingency-events (T5.7)."""
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 import pytest
@@ -25,6 +25,7 @@ from app.db.models import (
     Product,
     RoleGrant,
     Shift,
+    StaffSession,
     StaffUser,
     SyncDevice,
 )
@@ -77,6 +78,9 @@ def ingest_env(tmp_path):
             is_active=True,
         )
         session.add(grant)
+        session.add(StaffSession(staff_id=staff_id, branch_id=branch_id, employee_purpose="phone", token_digest="0" * 64,
+                                 issued_at=datetime.now(timezone.utc) - timedelta(hours=2),
+                                 expires_at=datetime.now(timezone.utc) + timedelta(hours=8)))
 
         # Cash Register
         reg = CashRegister(branch_id=branch_id, name="Caja 1", code="caja-1", status="active")

@@ -16,7 +16,7 @@ from app.sales.schemas import ProductCartLineRequest
 from app.settings import Settings
 from app.shifts.queries import ShiftCloseConflictError, close_shift, open_shift
 from app.sync.clock import classify_clock
-from app.sync.devices import _aware, check_staff_branch_authorization, first_issued_at
+from app.sync.devices import _aware, check_staff_branch_authorization, first_issued_at, signed_in_around
 from app.sync.envelope import (
     ArqueoClosePayload,
     CashSalePayload,
@@ -85,6 +85,19 @@ def reconcile_event(
                 shift_id=None,
                 kind="actor_not_authorized",
                 details={"actor_staff_id": str(event_row.actor_staff_id), "branch_id": str(device.branch_id)},
+                now=current_time,
+            )
+        )
+    elif not signed_in_around(session, event_row.actor_staff_id, device.branch_id, recorded_at + tolerance):
+        # The station chooses the actor, so tell the owner when that employee had not signed in here.
+        flags.append(
+            raise_flag(
+                session,
+                event_row_id=event_row.id,
+                branch_id=device.branch_id,
+                shift_id=None,
+                kind="actor_not_authorized",
+                details={"actor_staff_id": str(event_row.actor_staff_id), "reason": "no_recent_sign_in"},
                 now=current_time,
             )
         )
