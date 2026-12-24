@@ -87,7 +87,7 @@ export async function registerOfflinePin(
 }
 
 export type VerifyPinResult =
-  | { success: true }
+  | { success: true; expiresAt: number }
   | { success: false; error: 'not_enrolled' | 'expired' | 'locked' | 'invalid_pin'; remainingAttempts?: number };
 
 export async function verifyOfflinePin(
@@ -96,7 +96,14 @@ export async function verifyOfflinePin(
   pin: string,
   now: Date = new Date(),
 ): Promise<VerifyPinResult> {
-  const cred = await db.offline_credentials.get(staffId);
+  // Count the attempt before checking the PIN: two tabs at once must not get extra tries.
+  const cred = await db.transaction('rw', db.offline_credentials, async () => {
+    const row = await db.offline_credentials.get(staffId);
+    if (row && !(row.lockedUntil && new Date(row.lockedUntil) > now) && new Date(row.grantExpiresAt) >= now) {
+      await db.offline_credentials.update(staffId, { failedAttempts: (row.failedAttempts || 0) + 1 });
+    }
+    return row;
+  });
   if (!cred) {
     return { success: false, error: 'not_enrolled' };
   }
@@ -122,28 +129,22 @@ export async function verifyOfflinePin(
   );
 
   if (isMatch) {
-    // Reset failed attempts
-    if (cred.failedAttempts > 0 || cred.lockedUntil !== null) {
-      cred.failedAttempts = 0;
-      cred.lockedUntil = null;
-      await db.offline_credentials.put(cred);
-    }
-    return { success: true };
+    await db.offline_credentials.update(staffId, { failedAttempts: 0, lockedUntil: null });
+    return { success: true, expiresAt: new Date(cred.grantExpiresAt).getTime() };
   }
 
   // Failed attempt
   const failed = (cred.failedAttempts || 0) + 1;
   const remaining = Math.max(0, MAX_FAILED_ATTEMPTS - failed);
-  cred.failedAttempts = failed;
 
   if (failed >= MAX_FAILED_ATTEMPTS) {
     // Lock out permanently until online re-authentication
-    cred.hash = ''; // a six-digit PIN can be guessed from its hash, so keep it only while it is useful
-    cred.lockedUntil = new Date(now.getTime() + 365 * 24 * 3600 * 1000).toISOString();
-    await db.offline_credentials.put(cred);
+    await db.offline_credentials.update(staffId, {
+      hash: '', // a six-digit PIN can be guessed from its hash, so keep it only while it is useful
+      lockedUntil: new Date(now.getTime() + 365 * 24 * 3600 * 1000).toISOString(),
+    });
     return { success: false, error: 'locked', remainingAttempts: 0 };
   }
 
-  await db.offline_credentials.put(cred);
   return { success: false, error: 'invalid_pin', remainingAttempts: remaining };
 }

@@ -5,8 +5,10 @@ SQL lives in `app.members.queries` / `read_queries`; HTTP transport lives in `ap
 """
 from datetime import datetime, timezone
 from typing import Protocol
-from uuid import UUID
+from uuid import UUID, uuid4
 
+from app.audit import AuditAction
+from app.db.models.audit import AuditEvent
 from app.errors import HttpStatusError, PublicDomainError
 from app.memberships.eligibility import evaluate_membership_access
 from app.members import queries as q, read_queries as rq
@@ -209,6 +211,9 @@ def update_member(factory, principal: Principal, member_id: UUID, payload) -> Me
         member = q.update_member(session, member_id, payload)
         if member is None:
             raise _not_found()
+        if principal.branch_id is not None:
+            session.add(AuditEvent(actor_id=principal.staff_id, branch_id=principal.branch_id,
+                                   action=AuditAction.MEMBER_WRITE.value, request_id=uuid4()))
         session.commit()
         pending_balance_minor = q.get_member_pending_balance_minor(session, member.id)
         return _to_member_detail_dto(member, principal.is_admin, pending_balance_minor)
@@ -240,10 +245,11 @@ def void_note(factory, principal: Principal, member_id: UUID, note_id: UUID) -> 
         return _to_note_dto(voided_note)
 
 
-def list_eligibility(factory, member_id: UUID, only_active: bool) -> list[MemberEligibilityDTO]:
+def list_eligibility(factory, principal: Principal, member_id: UUID, only_active: bool) -> list[MemberEligibilityDTO]:
     with factory() as session:
         _require_member(session, member_id)
-        return [_to_eligibility_dto(r) for r in q.list_member_eligibility(session, member_id, only_active=only_active)]
+        items = [_to_eligibility_dto(r) for r in q.list_member_eligibility(session, member_id, only_active=only_active)]
+        return items if principal.is_admin else [item.model_copy(update={"notes": None}) for item in items]
 
 
 def create_eligibility(factory, principal: Principal, member_id: UUID, payload) -> MemberEligibilityDTO:

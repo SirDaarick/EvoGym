@@ -179,7 +179,7 @@ export interface SyncAuditFlag { id: string; branch_id: string; shift_id?: strin
 
 /** Open (unresolved) discrepancies raised while reconciling offline work. */
 export async function listOpenSyncFlags(request: AuthenticatedRequest, branchId: string): Promise<SyncAuditFlag[]> {
-  const response = await request(`/api/v1/sync/audit-flags?branch_id=${encodeURIComponent(branchId)}`);
+  const response = await request(`/api/v1/sync/audit-flags?branch_id=${encodeURIComponent(branchId)}&limit=500`);
   if (!response.ok) throw new Error('No se pudieron cargar los registros hechos sin internet.');
   const data = await response.json() as unknown;
   return Array.isArray(data) ? data as SyncAuditFlag[] : [];

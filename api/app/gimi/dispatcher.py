@@ -285,7 +285,7 @@ class GimiDispatcher:
             channel="whatsapp",
             kind="staff_human_handoff",
             recipient="reception_desk",
-            body=f"SOLICITUD DE ATENCIÓN HUMANA (Ticket #{ticket_code})\nSocio: {member_desc}\nMotivo: {reason}",
+            body=f"SOLICITUD DE ATENCIÓN HUMANA (Ticket #{ticket_code})\nSocio: {member_desc}\nMotivo: {' '.join(reason.split())}",
             status="pending",
         )
         session.add(outbox_entry)

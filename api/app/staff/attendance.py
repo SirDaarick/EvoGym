@@ -453,7 +453,7 @@ def record_staff_checkout(factory, principal: Principal, attendance_id: UUID,
             entry_at = record.occurred_at
             if entry_at.tzinfo is None:
                 entry_at = entry_at.replace(tzinfo=timezone.utc)
-            if occurred_at < entry_at:
+            if occurred_at < entry_at or occurred_at > _utc(utc_now()) + timedelta(seconds=300):
                 raise HttpStatusError(422)
 
             checkout = StaffAttendanceCheckout(

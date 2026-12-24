@@ -85,4 +85,13 @@ describe('offlinePin authentication', () => {
     }
     expect(await db.offline_credentials.count()).toBe(0);
   });
+
+  it('ends the offline session with the grant and counts attempts made at the same time', async () => {
+    const db = open();
+    await registerOfflinePin(db, 'staff-9', '1234');
+    const grant = (await db.offline_credentials.get('staff-9'))!.grantExpiresAt;
+    expect(await verifyOfflinePin(db, 'staff-9', '1234')).toEqual({ success: true, expiresAt: new Date(grant).getTime() });
+    await Promise.all([1, 2, 3].map(() => verifyOfflinePin(db, 'staff-9', '0000')));
+    expect((await db.offline_credentials.get('staff-9'))!.failedAttempts).toBe(3);
+  });
 });

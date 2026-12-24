@@ -106,6 +106,18 @@ const PERIOD_OPTIONS: { id: 'today' | 'week' | 'month' | 'all'; label: string }[
 ];
 
 /** Date window sent to the alerts endpoint; 'all' sends none. */
+async function listAllSecurityAlerts(request: Parameters<typeof listAdminSecurityAlerts>[0]) {
+  const first = await listAdminSecurityAlerts(request);
+  const alerts = [...(first?.alerts ?? [])];
+  // shortcut: stops at 1,000 events; page the table if a gym ever has more unreviewed lockouts.
+  for (let cursor = first?.next_cursor; cursor && alerts.length < 1000;) {
+    const page = await listAdminSecurityAlerts(request, { limit: 100, cursor });
+    alerts.push(...page.alerts);
+    cursor = page.next_cursor;
+  }
+  return { alerts };
+}
+
 function alertWindow(period: AlertPeriod): { from?: string; to?: string } {
   if (period === 'all') return {};
   if (typeof period === 'object') return period;
@@ -314,8 +326,9 @@ export function AlertCenter({ apiRequest: explicitRequest, branchId: explicitBra
   const [countDiscrepancies, setCountDiscrepancies] = useState<{ shift_id: string; product: string; expected_quantity: number | null; physical_quantity: number }[]>([]);
   const [pendingTransferMinor, setPendingTransferMinor] = useState(0);
   const [overviewDiscrepanciesError, setOverviewDiscrepanciesError] = useState('');
-  const linkedFrom = typeof period === 'object' ? period.from : undefined;
-  const linkedTo = typeof period === 'object' ? period.to : undefined;
+  // Without dates the API answers with 30 days; a year is the longest range it accepts.
+  const linkedFrom = typeof period === 'object' ? period.from : period === 'all' ? localDateKey(new Date(Date.now() - 364 * 86_400_000)) : undefined;
+  const linkedTo = typeof period === 'object' ? period.to : period === 'all' ? localDateKey(new Date()) : undefined;
 
   useEffect(() => {
     if (!effectiveRequest || !selectedBranchId) return;
@@ -425,7 +438,7 @@ export function AlertCenter({ apiRequest: explicitRequest, branchId: explicitBra
     setSecurityLoading(true);
     setSecurityError('');
     try {
-      const page = await listAdminSecurityAlerts(adminSession.request);
+      const page = await listAllSecurityAlerts(adminSession.request);
       if (operation.current !== current) return;
       setSecurityAlerts(Array.isArray(page?.alerts) ? page.alerts : []);
     } catch (reason) {
@@ -453,7 +466,7 @@ export function AlertCenter({ apiRequest: explicitRequest, branchId: explicitBra
     try {
       await acknowledgeAdminSecurityAlert(adminSession.request, alertId);
       if (operation.current !== current) return;
-      const page = await listAdminSecurityAlerts(adminSession.request);
+      const page = await listAllSecurityAlerts(adminSession.request);
       if (operation.current !== current) return;
       setSecurityAlerts(Array.isArray(page?.alerts) ? page.alerts : []);
     } catch {

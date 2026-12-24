@@ -259,7 +259,7 @@ function ProductAccessState({ children, apiOrigin, fetchImpl, queryClient }: { c
               && principal.branch.profile_id === branch.profile_id ? principal.session : null;
             const offlineSession: ProfileEntrySession = held ?? {
               accessToken: `${OFFLINE_SESSION_PREFIX}${identity.id}`,
-              expiresAt: Date.now() + 24 * 3600 * 1000,
+              expiresAt: offlineRes.expiresAt,
               purpose: 'employee_profile',
               identityId: identity.id,
               profileId: branch.profile_id,
@@ -286,6 +286,8 @@ function ProductAccessState({ children, apiOrigin, fetchImpl, queryClient }: { c
           throw offlineErr;
         }
       }
+      // The server refused this PIN, so the copy for outages must not accept it either.
+      if (reason instanceof ProfileAccessApiError && reason.status === 401) openLocalDb().offline_credentials.delete(identity.id).catch(() => {});
       if (mounted.current && generation.current === current) setError(safeMessage(reason));
       throw reason;
     } finally {
@@ -352,6 +354,7 @@ function ProductAccessState({ children, apiOrigin, fetchImpl, queryClient }: { c
     const flight = (async () => {
       try {
         await logoutProfileAccess({ apiOrigin, fetchImpl });
+        openLocalDb().offline_credentials.clear().catch(() => {});
         if (!mounted.current) return;
         // Invalidate any choice discovery started while the revocation was in flight.
         ++generation.current;

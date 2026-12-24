@@ -61,6 +61,9 @@ def trace_locations(exc: BaseException) -> str:
     return "\n".join(f"{'/'.join(Path(frame.filename).parts[-3:])}:{frame.lineno} {frame.name}" for frame in frames)
 
 
+_MAX_REJECTED = 200
+
+
 class Monitor:
     def __init__(self, *, clock=utc_now) -> None:
         self._clock = clock
@@ -90,6 +93,8 @@ class Monitor:
             # 401/404 are routine (expired session, no open shift); only refused or broken work is worth a line.
             kind = "failed" if status >= 500 else "rejected" if status in {403, 409, 413, 415, 422, 429} \
                 else "slow" if duration_ms > SLOW_MS else None
+            if kind == "rejected" and sum(event["kind"] == kind for event in self._events) >= _MAX_REJECTED:
+                return  # anybody can cause these: keep room for real failures
             if kind:
                 self._events.append({"occurred_at": now, "level": "error" if status >= 500 else "warning", "kind": kind,
                                      "method": name, "route": path, "status": status,

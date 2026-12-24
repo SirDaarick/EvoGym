@@ -327,6 +327,8 @@ def record_stock_movement(
                 )
         else:
             raise InsufficientStockError("Stock has not been initialized for this product.")
+    if kind == "restock" and get_on_hand_stock(session, branch_id=branch_id, product_id=product_id) + quantity > MAX_BIGINT:
+        raise ValueError("Stock is too large.")
 
     current_on_hand = get_on_hand_stock(session, branch_id=branch_id, product_id=product_id)
     if kind == "waste":
