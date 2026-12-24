@@ -11,8 +11,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from app.auth.authorization import AuthorizationDenied
-from app.auth.owner import require_owner_or_legacy_admin
+from app.auth.owner import owner_registry
 from app.db.models import Expense, InventoryPurchase, ShiftCashContribution
 from app.errors import HttpStatusError
 from app.inventory.service import assert_and_reverse_purchase_inventory
@@ -191,10 +190,9 @@ def void_expense(factory, storage, resolve_finance, expense_id, principal, paylo
         if not principal.is_admin:
             raise HttpStatusError(403)
         authorized_branches(session, resolve_finance(), row.branch_id)
-        try:
-            require_owner_or_legacy_admin(session, principal.staff_id)
-        except AuthorizationDenied:
-            raise HttpStatusError(403) from None
+        owner = owner_registry(session)
+        if owner is not None and owner.staff_id not in {None, principal.staff_id}:
+            raise HttpStatusError(403)  # once the business has an owner, only the owner voids expenses
         if row.shift_id is not None:
             q.get_register(session, q.shift_register_id(session, row.shift_id), lock=True)
             shift = q.lock_shift(session, row.shift_id)
