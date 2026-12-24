@@ -1290,16 +1290,16 @@ export function AlertCenter({ apiRequest: explicitRequest, branchId: explicitBra
               Nadie ha entrado debiendo dinero.
             </EmptyState>
           ) : (
-            <TableRegion label="Entradas con adeudo autorizadas">
+            <TableRegion label="Entradas con adeudo">
               <table className="alert-table">
                 <caption>
-                  Socios que recepción dejó entrar aunque debían dinero.
+                  Socios que entraron aunque debían dinero.
                 </caption>
                 <thead>
                   <tr>
                     <th scope="col">Socio</th>
                     <th scope="col">Sucursal</th>
-                    <th scope="col">Autorizado por</th>
+                    <th scope="col">Registrado por</th>
                     <th scope="col">Fecha y hora</th>
                     <th scope="col">Detalle</th>
                   </tr>

@@ -717,7 +717,7 @@ describe('AlertCenter live alerts integration', () => {
     expect(await screen.findByText('Sin cancelaciones de casilleros')).toBeVisible();
 
     await user.click(within(filterGroup).getByRole('button', { name: /Entradas con adeudo/ }));
-    expect(await screen.findByRole('region', { name: 'Entradas con adeudo autorizadas' })).toBeVisible();
+    expect(await screen.findByRole('region', { name: 'Entradas con adeudo' })).toBeVisible();
 
     await user.click(within(filterGroup).getByRole('button', { name: /Correcciones de asistencia/ }));
     expect(await screen.findByRole('region', { name: 'Correcciones de asistencia' })).toBeVisible();

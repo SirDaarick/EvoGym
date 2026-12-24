@@ -218,7 +218,6 @@ def owner_overview(factory, principal, from_date, to_date, branch_id):
             1 for c in checkins
             if getattr(c, "access_warnings", None)
             and "outstanding_balance" in c.access_warnings
-            and "outstanding_balance_confirmed" in c.access_warnings
         )
         corrections_count = q.attendance_corrections_count(session, branch.id, start, end)
         waste_count = q.waste_movements_count(session, branch.id, start, end)

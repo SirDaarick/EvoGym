@@ -226,8 +226,7 @@ def list_owner_alerts(factory, principal, branch_id: UUID | None, from_date: dat
         checkin_rows = [
             (event, name, number)
             for event, name, number in session.execute(checkin_query)
-            if "outstanding_balance_confirmed" in (event.access_warnings or ())
-            and "outstanding_balance" in (event.access_warnings or ())
+            if "outstanding_balance" in (event.access_warnings or ())
         ]
 
         # 2. Staff attendance corrections
@@ -338,7 +337,9 @@ def list_owner_alerts(factory, principal, branch_id: UUID | None, from_date: dat
                 "authorized_by_user_id": str(event.recorded_by),
                 "authorized_by_name": staff_names.get(event.recorded_by, str(event.recorded_by)),
                 "occurred_at": event.occurred_at.isoformat(),
-                "notes": "Excepción autorizada con adeudo de mensualidad",
+                "notes": ("Excepción autorizada con adeudo de mensualidad"
+                          if "outstanding_balance_confirmed" in event.access_warnings
+                          else "Entrada con adeudo que recepción no confirmó"),
                 "reason_codes": event.access_warnings or [],
             }
             for event, name, number in checkin_rows
@@ -427,7 +428,7 @@ def list_owner_alerts(factory, principal, branch_id: UUID | None, from_date: dat
 
 
 def list_debt_alerts(factory, principal, branch_id: UUID) -> list[dict]:
-    """Check-ins where staff confirmed entry despite an outstanding balance."""
+    """Check-ins with an outstanding balance: confirmed by staff, or recorded offline without confirming it."""
     if not principal.is_admin:
         raise HttpStatusError(403)
     if factory is None:
@@ -445,8 +446,7 @@ def list_debt_alerts(factory, principal, branch_id: UUID) -> list[dict]:
                 .where(MemberCheckIn.branch_id == branch_id)
                 .order_by(MemberCheckIn.occurred_at.desc(), MemberCheckIn.id.desc())
             )
-            if "outstanding_balance_confirmed" in event.access_warnings
-            and "outstanding_balance" in event.access_warnings
+            if "outstanding_balance" in event.access_warnings
         ]
         staff_names = _staff_display_names(session, {event.recorded_by for event, _, _ in rows})
         return [

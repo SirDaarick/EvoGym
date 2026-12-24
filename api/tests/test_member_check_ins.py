@@ -312,7 +312,7 @@ def test_checkin_without_debt_even_with_confirmation_does_not_alert_admin(tmp_pa
         engine.dispose()
 
 
-def test_debt_alerts_include_reconciled_offline_confirmed_checkins_only(tmp_path):
+def test_debt_alerts_include_offline_checkins_with_or_without_confirmation(tmp_path):
     from hashlib import sha256
     from datetime import timezone
     from app.sync.reconcile import reconcile_event
@@ -373,7 +373,11 @@ def test_debt_alerts_include_reconciled_offline_confirmed_checkins_only(tmp_path
             alert_path = f"/api/v1/member-check-ins/branches/{branch_id}/debt-alerts"
             alerts = client.get(alert_path, headers=admin_headers)
             assert alerts.status_code == 200
-            assert alerts.json() == []
+            assert len(alerts.json()) == 1
+            assert "outstanding_balance_confirmed" not in alerts.json()[0]["reason_codes"]
+            overview = client.get("/api/v1/owner/overview/alerts", headers=admin_headers).json()["alerts"]
+            assert [a["notes"] for a in overview if a["category"] == "debt_override_checkin"] == [
+                "Entrada con adeudo que recepción no confirmó"]
 
             with factory.begin() as session:
                 d = session.get(SyncDevice, device_id)
@@ -402,8 +406,8 @@ def test_debt_alerts_include_reconciled_offline_confirmed_checkins_only(tmp_path
 
             alerts2 = client.get(alert_path, headers=admin_headers)
             assert alerts2.status_code == 200
-            assert len(alerts2.json()) == 1
-            assert alerts2.json()[0]["id"] == confirmed_check_in_id
+            assert len(alerts2.json()) == 2
+            assert confirmed_check_in_id in {alert["id"] for alert in alerts2.json()}
     finally:
         engine.dispose()
 
