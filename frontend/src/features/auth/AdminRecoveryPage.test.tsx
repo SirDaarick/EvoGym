@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import type { AdminAuthClient } from '../../api/adminAuthApi';
+import { AdminAuthHttpError, AdminAuthNetworkError, type AdminAuthClient } from '../../api/adminAuthApi';
 import { AdminRecoveryPage } from './AdminRecoveryPage';
 
 function client(startRecovery: ReturnType<typeof vi.fn>, completeRecovery: ReturnType<typeof vi.fn>) {
@@ -14,7 +14,11 @@ describe('AdminRecoveryPage', () => {
     expect(startRecovery).not.toHaveBeenCalled();
     fireEvent.change(screen.getByLabelText('Correo o usuario'), { target: { value: 'admin@example.test' } });
     fireEvent.click(screen.getByRole('button', { name: 'Enviar correo' }));
-    expect(await screen.findByRole('status')).toHaveTextContent('If the account is eligible');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Revisa tu correo' })).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Si la cuenta existe');
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Volver a iniciar sesión' })).toHaveAttribute('href', '/');
+    expect(screen.getByText('EvoGym')).toBeInTheDocument();
     expect(startRecovery).toHaveBeenCalledWith('admin@example.test');
   });
 
@@ -26,18 +30,37 @@ describe('AdminRecoveryPage', () => {
     fireEvent.change(screen.getByLabelText('Repite la contraseña nueva'), { target: { value: 'different password' } });
     fireEvent.click(screen.getByRole('button', { name: 'Guardar contraseña' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Las contraseñas no coinciden');
+    expect(screen.getByLabelText('Repite la contraseña nueva')).toBeInvalid();
+    expect(screen.getByLabelText('Repite la contraseña nueva')).toHaveFocus();
+    expect(screen.getByLabelText('Contraseña nueva')).toBeValid();
     for (const label of ['Contraseña nueva', 'Repite la contraseña nueva']) fireEvent.change(screen.getByLabelText(label), { target: { value: 'short' } });
     fireEvent.click(screen.getByRole('button', { name: 'Guardar contraseña' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('al menos 14 caracteres');
+    expect(screen.getByLabelText('Contraseña nueva')).toBeInvalid();
+    expect(screen.getByLabelText('Contraseña nueva')).toHaveFocus();
     expect(completeRecovery).not.toHaveBeenCalled();
     fireEvent.change(screen.getByLabelText('Contraseña nueva'), { target: { value: 'new synthetic password' } });
     fireEvent.change(screen.getByLabelText('Repite la contraseña nueva'), { target: { value: 'new synthetic password' } });
     fireEvent.click(screen.getByRole('button', { name: 'Guardar contraseña' }));
-    expect(await screen.findByRole('status')).toHaveTextContent('All Admin sessions have been revoked');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Contraseña actualizada' })).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Se cerraron todas tus sesiones');
+    expect(screen.getByRole('link', { name: 'Iniciar sesión' })).toHaveAttribute('href', '/');
     expect(completeRecovery).toHaveBeenCalledWith(token, 'new synthetic password');
-    expect(screen.getByLabelText('Contraseña nueva')).toHaveValue('');
-    expect(screen.getByLabelText('Repite la contraseña nueva')).toHaveValue('');
+    expect(document.querySelector('input')).toBeNull();
     expect(document.body).not.toHaveTextContent(token);
+  });
+
+  it.each([
+    [new AdminAuthHttpError(400, 'x'), /Este enlace ya no sirve/],
+    [new AdminAuthHttpError(429, 'x'), /Demasiados intentos/],
+    [new AdminAuthHttpError(500, 'x'), /No se pudo guardar/],
+    [new AdminAuthNetworkError(), /No se pudo guardar/],
+  ])('explains a failed password change (%s) and lets the person retry', async (reason, message) => {
+    render(<AdminRecoveryPage token={'e'.repeat(43)} client={client(vi.fn(), vi.fn().mockRejectedValue(reason))} />);
+    for (const label of ['Contraseña nueva', 'Repite la contraseña nueva']) fireEvent.change(screen.getByLabelText(label), { target: { value: 'new synthetic password' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar contraseña' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(message);
+    expect(screen.getByRole('button', { name: 'Guardar contraseña' })).toBeEnabled();
   });
 
   it('does not send arbitrary server details to the page', async () => {

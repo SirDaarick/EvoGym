@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { AdminAuthClient, AdminAuthHttpError } from '../../api/adminAuthApi';
+import { Button } from '../../shared/ui';
+import { ProfileEntryLayout } from '../staff/ProfileEntryLayout';
 
 export function AdminDeviceApprovalPage({ token, client }: { token: string; client: AdminAuthClient }) {
   const [code, setCode] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [message, setMessage] = useState('');
+  const [approved, setApproved] = useState(false);
   const [error, setError] = useState('');
+  const [codeRejected, setCodeRejected] = useState(false);
   const active = useRef(true);
   const inFlight = useRef(false);
   const tokenRef = useRef(token);
@@ -17,21 +20,27 @@ export function AdminDeviceApprovalPage({ token, client }: { token: string; clie
   }, []);
 
   async function approve() {
-    if (inFlight.current || message) return;
+    if (inFlight.current || approved) return;
     inFlight.current = true;
     setSubmitting(true);
     setError('');
+    setCodeRejected(false);
     const submittedToken = token;
     try {
       await client.approveDevice(submittedToken, code.trim());
       if (active.current && tokenRef.current === submittedToken) {
-        setMessage('Device approved. Return to the original browser and check approval status; this page will not sign you in.');
+        setApproved(true);
       }
     } catch (reason) {
       if (active.current && tokenRef.current === submittedToken) {
-        setError(reason instanceof AdminAuthHttpError && reason.status === 429
+        const status = reason instanceof AdminAuthHttpError ? reason.status : 0;
+        const rejected = status >= 400 && status < 500 && status !== 429;
+        setCodeRejected(rejected);
+        setError(status === 429
           ? 'Demasiados intentos. Espera unos minutos.'
-          : 'El código no coincide o el enlace ya no sirve. Regresa al otro equipo y pide uno nuevo.');
+          : rejected
+            ? 'El código no coincide o el enlace ya no sirve. Revisa el código o pide un enlace nuevo desde el otro equipo.'
+            : 'No se pudo autorizar. Revisa tu conexión e intenta de nuevo.');
       }
     } finally {
       inFlight.current = false;
@@ -39,15 +48,24 @@ export function AdminDeviceApprovalPage({ token, client }: { token: string; clie
     }
   }
 
-  return <main aria-labelledby="device-approval-title" style={{ maxWidth: 480, margin: '3rem auto', padding: '1.5rem' }}>
-    <h1 id="device-approval-title">Autorizar equipo</h1>
-    <p>¿Eres tú quien quiere entrar? Si no lo pediste, no lo autorices.</p>
-    {error && <p role="alert">{error}</p>}
-    {message ? <p role="status">{message}</p> : <form onSubmit={event => { event.preventDefault(); void approve(); }}>
-      <label>Código que aparece en el otro equipo<input autoComplete="off" autoCapitalize="characters" maxLength={8} value={code} onChange={event => setCode(event.target.value)} disabled={submitting} /></label>
-      <button type="submit" disabled={submitting || code.trim().length < 4}>
-        {submitting ? 'Autorizando…' : 'Autorizar'}
-      </button>
-    </form>}
-  </main>;
+  return <ProfileEntryLayout>
+    <main className="staff-selection-main" id="main-content" tabIndex={-1}>
+      <div className="staff-selection-heading">
+        <h1>{approved ? 'Equipo autorizado' : 'Autorizar equipo'}</h1>
+        {/* Always mounted, so screen readers announce the change once approved. */}
+        <p role="status">{approved
+          ? 'Vuelve al otro equipo para terminar de entrar. Ya puedes cerrar esta página.'
+          : '¿Eres tú quien quiere entrar? Si no lo pediste, no lo autorices.'}</p>
+        {!approved && <form className="staff-access-panel" aria-label="Autorizar equipo" onSubmit={event => { event.preventDefault(); void approve(); }}>
+          <label className="staff-access-field">
+            <span>Código que aparece en el otro equipo</span>
+            <input autoComplete="off" autoCapitalize="characters" spellCheck={false} maxLength={8} value={code} onChange={event => setCode(event.target.value)} disabled={submitting}
+              aria-invalid={codeRejected || undefined} aria-describedby={codeRejected ? 'device-approval-error' : undefined} />
+          </label>
+          {error && <p id="device-approval-error" className="staff-pin-error" role="alert">{error}</p>}
+          <Button variant="primary" type="submit" disabled={submitting || code.trim().length < 4}>{submitting ? 'Autorizando…' : 'Autorizar'}</Button>
+        </form>}
+      </div>
+    </main>
+  </ProfileEntryLayout>;
 }

@@ -221,7 +221,7 @@ Este documento centraliza **todas las tareas pendientes, correcciones de segurid
 > **Objetivo:** Cerrar lo que quedó abierto al levantar el VPS de producción el 2026-12-09.
 > **Estado del VPS:** firewall, Docker, repo en `/opt/evogym`, base migrada a `0072`, API sana, respaldo diario local y cuenta de dueño de prueba creada. Caddy aún apagado (sin dominio).
 
-- [ ] **T7.1 — Rediseñar la página de aprobación de dispositivo del Admin**
+- [x] **T7.1 — Rediseñar la página de aprobación de dispositivo del Admin**
   - **Archivos:** `frontend/src/features/auth/AdminDeviceApprovalPage.tsx`.
   - **Detalle:** Hoy es HTML sin estilos, en inglés y con un carácter roto (`Approvingâ€¦`). Debe usar el diseño de EvoGym (mismo layout que el login), textos en español y estados claros de aprobado, enlace inválido o vencido.
 

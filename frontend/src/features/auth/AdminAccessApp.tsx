@@ -29,6 +29,7 @@ import { getOwnerStatus, type OwnerStatus } from '../../api/adminRoleManagementA
 import { OwnerManagementPage } from './OwnerManagementPage';
 import { AdminSecurityAlerts } from './AdminSecurityAlerts';
 import { AdminDeviceApprovalPage } from './AdminDeviceApprovalPage';
+import { ProfileEntryLayout } from '../staff/ProfileEntryLayout';
 import { AdminRecoveryPage } from './AdminRecoveryPage';
 
 interface AdminAccessAppProps {
@@ -488,12 +489,17 @@ export function AdminAccessApp({ client: injectedClient, apiOrigin }: AdminAcces
     }, { replace: true });
   };
 
-  if (emailAction.kind === 'invalid') return <main aria-labelledby="admin-email-link-title" style={{ maxWidth: 480, margin: '3rem auto', padding: '1.5rem' }}>
-    <h1 id="admin-email-link-title">Enlace del correo</h1>
-    <p role="alert">Este enlace ya no sirve. Pide uno nuevo.</p>
-  </main>;
+  if (emailAction.kind === 'invalid') return <ProfileEntryLayout>
+    <main className="staff-selection-main" id="main-content" tabIndex={-1}>
+      <div className="staff-selection-heading">
+        <h1>Enlace no válido</h1>
+        <p role="alert">Este enlace ya no sirve. Pide uno nuevo.</p>
+      </div>
+    </main>
+  </ProfileEntryLayout>;
   if (emailAction.kind === 'approve' && client) return <AdminDeviceApprovalPage key={emailAction.token} token={emailAction.token} client={client} />;
   if (emailAction.kind === 'recover' && client) return <AdminRecoveryPage key={emailAction.token} token={emailAction.token} client={client} />;
+  if (location.pathname === '/admin/recovery' && client) return <AdminRecoveryPage client={client} />;
 
   if (!client) return <main aria-labelledby="admin-access-title" style={{ maxWidth: 480, margin: '3rem auto', padding: '1.5rem' }}>
     <h1 id="admin-access-title">Acceso de administrador</h1>

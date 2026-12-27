@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { AdminAuthClient, AdminAuthHttpError } from '../../api/adminAuthApi';
+import { Button } from '../../shared/ui';
+import { ProfileEntryLayout } from '../staff/ProfileEntryLayout';
 
 const MIN_PASSWORD_LENGTH = 14;
 
@@ -13,8 +15,11 @@ export function AdminRecoveryPage({ client, token, onCancel, embedded = false }:
   const [password, setPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [message, setMessage] = useState('');
+  const [done, setDone] = useState(false);
   const [error, setError] = useState('');
+  const [invalidField, setInvalidField] = useState<'password' | 'confirmation' | null>(null);
+  const passwordRef = useRef<HTMLInputElement>(null);
+  const confirmationRef = useRef<HTMLInputElement>(null);
   const active = useRef(true);
   const inFlight = useRef(false);
   const tokenRef = useRef(token);
@@ -26,13 +31,13 @@ export function AdminRecoveryPage({ client, token, onCancel, embedded = false }:
   }, []);
 
   async function start() {
-    if (inFlight.current || message) return;
+    if (inFlight.current || done) return;
     inFlight.current = true;
     setSubmitting(true);
     setError('');
     try {
       await client.startRecovery(loginIdentifier);
-      if (active.current) setMessage('If the account is eligible, recovery instructions have been sent to its verified email address.');
+      if (active.current) setDone(true);
     } catch (reason) {
       if (active.current) setError(reason instanceof AdminAuthHttpError && reason.status === 429
         ? 'Demasiados intentos. Espera unos minutos.'
@@ -44,19 +49,24 @@ export function AdminRecoveryPage({ client, token, onCancel, embedded = false }:
   }
 
   async function complete() {
-    if (inFlight.current || message) return;
+    if (inFlight.current || done) return;
     if (password !== confirmation) {
       setError('Las contraseñas no coinciden.');
+      setInvalidField('confirmation');
+      confirmationRef.current?.focus();
       return;
     }
     if (password.length < MIN_PASSWORD_LENGTH) {
       setError(`La contraseña debe tener al menos ${MIN_PASSWORD_LENGTH} caracteres.`);
+      setInvalidField('password');
+      passwordRef.current?.focus();
       return;
     }
     if (!token) return;
     inFlight.current = true;
     setSubmitting(true);
     setError('');
+    setInvalidField(null);
     const submittedToken = token;
     const submittedPassword = password;
     try {
@@ -64,13 +74,16 @@ export function AdminRecoveryPage({ client, token, onCancel, embedded = false }:
       if (active.current && tokenRef.current === submittedToken) {
         setPassword('');
         setConfirmation('');
-        setMessage('Password changed. All Admin sessions have been revoked. Sign in again.');
+        setDone(true);
       }
     } catch (reason) {
       if (active.current && tokenRef.current === submittedToken) {
-        setError(reason instanceof AdminAuthHttpError && reason.status === 429
+        const status = reason instanceof AdminAuthHttpError ? reason.status : 0;
+        setError(status === 429
           ? 'Demasiados intentos. Espera unos minutos.'
-          : 'Este enlace ya no sirve. Pide uno nuevo.');
+          : status >= 400 && status < 500
+            ? 'Este enlace ya no sirve. Pide uno nuevo.'
+            : 'No se pudo guardar. Revisa tu conexión e intenta de nuevo.');
       }
     } finally {
       inFlight.current = false;
@@ -78,25 +91,47 @@ export function AdminRecoveryPage({ client, token, onCancel, embedded = false }:
     }
   }
 
-  const Container = embedded ? 'section' : 'main';
-  return <Container aria-labelledby="admin-recovery-title" style={{ maxWidth: 480, margin: '3rem auto', padding: '1.5rem' }}>
-    <h1 id="admin-recovery-title">Recuperar acceso</h1>
-    {message && <p role="status">{message}</p>}
-    {token ? <>
-      <p>Elige una contraseña nueva de al menos {MIN_PASSWORD_LENGTH} caracteres. Se cerrarán tus otras sesiones.</p>
-      <label>Contraseña nueva<input type="password" autoComplete="new-password" value={password} onChange={event => setPassword(event.target.value)} disabled={submitting} /></label>
-      <label>Repite la contraseña nueva<input type="password" autoComplete="new-password" value={confirmation} onChange={event => setConfirmation(event.target.value)} disabled={submitting} /></label>
-      {!message && <button type="button" onClick={() => void complete()} disabled={submitting || !password || !confirmation}>
-        {submitting ? 'Guardando…' : 'Guardar contraseña'}
-      </button>}
-    </> : <>
-      <p>Escribe tu correo o usuario. Si la cuenta existe, te enviaremos un correo con los pasos.</p>
-      <label>Correo o usuario<input autoComplete="username" value={loginIdentifier} onChange={event => setLoginIdentifier(event.target.value)} disabled={submitting} /></label>
-      {!message && <button type="button" onClick={() => void start()} disabled={submitting || !loginIdentifier.trim()}>
-        {submitting ? 'Enviando…' : 'Enviar correo'}
-      </button>}
-      {onCancel && <button type="button" onClick={onCancel}>Volver</button>}
-    </>}
-    {error && <p role="alert">{error}</p>}
-  </Container>;
+  const title = token
+    ? (done ? 'Contraseña actualizada' : 'Crea una contraseña nueva')
+    : (done ? 'Revisa tu correo' : 'Recuperar contraseña');
+  const description = token
+    ? (done
+      ? 'Se cerraron todas tus sesiones. Entra de nuevo con tu contraseña nueva.'
+      : `Usa al menos ${MIN_PASSWORD_LENGTH} caracteres. Se cerrarán todas tus sesiones.`)
+    : (done
+      ? 'Si la cuenta existe, te enviamos un correo con los pasos. Revisa también el correo no deseado.'
+      : 'Escribe tu correo o usuario. Si la cuenta existe, te enviaremos un correo con los pasos.');
+  const errorMessage = error && <p id="admin-recovery-error" className="staff-pin-error" role="alert">{error}</p>;
+  const fieldError = (field: 'password' | 'confirmation') => invalidField === field
+    ? { 'aria-invalid': true, 'aria-describedby': 'admin-recovery-error' }
+    : {};
+  const Heading = embedded ? 'h2' : 'h1';
+
+  const content = <div className="staff-selection-heading">
+    <Heading>{title}</Heading>
+    {/* Always mounted, so screen readers announce the change once done. */}
+    <p role="status">{description}</p>
+    {!done && (token
+      ? <form className="staff-access-panel" aria-label={title} noValidate onSubmit={event => { event.preventDefault(); void complete(); }}>
+        <label className="staff-access-field"><span>Contraseña nueva</span>
+          <input ref={passwordRef} type="password" autoComplete="new-password" value={password} onChange={event => setPassword(event.target.value)} disabled={submitting} {...fieldError('password')} /></label>
+        <label className="staff-access-field"><span>Repite la contraseña nueva</span>
+          <input ref={confirmationRef} type="password" autoComplete="new-password" value={confirmation} onChange={event => setConfirmation(event.target.value)} disabled={submitting} {...fieldError('confirmation')} /></label>
+        {errorMessage}
+        <Button variant="primary" type="submit" disabled={submitting || !password || !confirmation}>{submitting ? 'Guardando…' : 'Guardar contraseña'}</Button>
+      </form>
+      : <form className="staff-access-panel" aria-label={title} onSubmit={event => { event.preventDefault(); void start(); }}>
+        <label className="staff-access-field"><span>Correo o usuario</span>
+          <input autoComplete="username" autoCapitalize="none" spellCheck={false} value={loginIdentifier} onChange={event => setLoginIdentifier(event.target.value)} disabled={submitting} /></label>
+        {errorMessage}
+        <Button variant="primary" type="submit" disabled={submitting || !loginIdentifier.trim()}>{submitting ? 'Enviando…' : 'Enviar correo'}</Button>
+      </form>)}
+    <div className="staff-login-link-container">{onCancel
+      ? <Button variant="secondary" onClick={onCancel}>Volver</Button>
+      : <a href="/">{token && done ? 'Iniciar sesión' : 'Volver a iniciar sesión'}</a>}</div>
+  </div>;
+
+  return embedded ? <section>{content}</section> : <ProfileEntryLayout>
+    <main className="staff-selection-main" id="main-content" tabIndex={-1}>{content}</main>
+  </ProfileEntryLayout>;
 }

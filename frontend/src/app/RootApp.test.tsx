@@ -229,6 +229,14 @@ describe('RootApp product access boundary', () => {
     expect(document.body).not.toHaveTextContent(token);
   });
 
+  it('opens password recovery directly from its link, without asking for a session', async () => {
+    const fetchImpl = vi.fn(); vi.stubGlobal('fetch', fetchImpl);
+    render(<MemoryRouter initialEntries={['/admin/recovery']}><RootApp /></MemoryRouter>);
+    expect(await screen.findByRole('heading', { name: 'Recuperar contraseña' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Enviar correo' })).toBeDisabled();
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
   it('keeps the public first-PIN-change flow outside the product shell', async () => {
     const fetchImpl = vi.fn(); vi.stubGlobal('fetch', fetchImpl);
     render(<MemoryRouter initialEntries={['/staff/first-pin-change']}><RootApp /></MemoryRouter>);

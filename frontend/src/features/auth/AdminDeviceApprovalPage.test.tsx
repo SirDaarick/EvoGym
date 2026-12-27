@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import type { AdminAuthClient } from '../../api/adminAuthApi';
+import { AdminAuthHttpError, AdminAuthNetworkError, type AdminAuthClient } from '../../api/adminAuthApi';
 import { AdminDeviceApprovalPage } from './AdminDeviceApprovalPage';
 
 function client(approveDevice: ReturnType<typeof vi.fn>) {
@@ -30,8 +30,34 @@ describe('AdminDeviceApprovalPage', () => {
     expect(approveDevice).toHaveBeenCalledTimes(1);
     expect(approveDevice).toHaveBeenCalledWith('b'.repeat(43), 'AB12');
     finish();
-    expect(await screen.findByRole('status')).toHaveTextContent('Return to the original browser');
-    expect(document.body).not.toHaveTextContent('signed in');
+    expect(await screen.findByRole('heading', { name: 'Equipo autorizado' })).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Vuelve al otro equipo');
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+  });
+
+  it('uses the sign-in layout', () => {
+    render(<AdminDeviceApprovalPage token={'d'.repeat(43)} client={client(vi.fn())} />);
+    expect(screen.getByText('EvoGym')).toBeInTheDocument();
+    expect(screen.getByRole('main')).toContainElement(screen.getByRole('heading', { level: 1, name: 'Autorizar equipo' }));
+  });
+
+  it.each([
+    [new AdminAuthHttpError(400, 'x'), /El código no coincide o el enlace ya no sirve/, true],
+    [new AdminAuthHttpError(429, 'x'), /Demasiados intentos/, false],
+    [new AdminAuthHttpError(500, 'x'), /No se pudo autorizar/, false],
+    [new AdminAuthNetworkError(), /No se pudo autorizar/, false],
+  ])('explains a failed approval (%s) and lets the person retry', async (reason, message, invalid) => {
+    render(<AdminDeviceApprovalPage token={'e'.repeat(43)} client={client(vi.fn().mockRejectedValue(reason))} />);
+    const input = screen.getByLabelText('Código que aparece en el otro equipo');
+    fireEvent.change(input, { target: { value: 'AB12' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Autorizar' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(message);
+    // Only a rejected code marks the field itself as wrong.
+    if (invalid) {
+      expect(input).toBeInvalid();
+      expect(input).toHaveAccessibleDescription(message);
+    } else expect(input).toBeValid();
+    expect(screen.getByRole('button', { name: 'Autorizar' })).toBeEnabled();
   });
 
   it('ignores a completion that arrives after unmount', async () => {
