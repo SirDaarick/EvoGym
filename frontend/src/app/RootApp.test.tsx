@@ -237,6 +237,14 @@ describe('RootApp product access boundary', () => {
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
+  it('rejects a malformed Admin email link without calling the server', async () => {
+    const fetchImpl = vi.fn(); vi.stubGlobal('fetch', fetchImpl);
+    render(<MemoryRouter initialEntries={['/admin?token=short']}><RootApp /></MemoryRouter>);
+    expect(await screen.findByRole('heading', { name: 'Enlace no válido' })).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('Pide uno nuevo');
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
   it('keeps the public first-PIN-change flow outside the product shell', async () => {
     const fetchImpl = vi.fn(); vi.stubGlobal('fetch', fetchImpl);
     render(<MemoryRouter initialEntries={['/staff/first-pin-change']}><RootApp /></MemoryRouter>);

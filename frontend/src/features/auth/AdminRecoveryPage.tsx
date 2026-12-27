@@ -5,11 +5,9 @@ import { ProfileEntryLayout } from '../staff/ProfileEntryLayout';
 
 const MIN_PASSWORD_LENGTH = 14;
 
-export function AdminRecoveryPage({ client, token, onCancel, embedded = false }: {
+export function AdminRecoveryPage({ client, token }: {
   client: AdminAuthClient;
   token?: string;
-  onCancel?: () => void;
-  embedded?: boolean;
 }) {
   const [loginIdentifier, setLoginIdentifier] = useState('');
   const [password, setPassword] = useState('');
@@ -105,10 +103,9 @@ export function AdminRecoveryPage({ client, token, onCancel, embedded = false }:
   const fieldError = (field: 'password' | 'confirmation') => invalidField === field
     ? { 'aria-invalid': true, 'aria-describedby': 'admin-recovery-error' }
     : {};
-  const Heading = embedded ? 'h2' : 'h1';
 
   const content = <div className="staff-selection-heading">
-    <Heading>{title}</Heading>
+    <h1>{title}</h1>
     {/* Always mounted, so screen readers announce the change once done. */}
     <p role="status">{description}</p>
     {!done && (token
@@ -126,12 +123,10 @@ export function AdminRecoveryPage({ client, token, onCancel, embedded = false }:
         {errorMessage}
         <Button variant="primary" type="submit" disabled={submitting || !loginIdentifier.trim()}>{submitting ? 'Enviando…' : 'Enviar correo'}</Button>
       </form>)}
-    <div className="staff-login-link-container">{onCancel
-      ? <Button variant="secondary" onClick={onCancel}>Volver</Button>
-      : <a href="/">{token && done ? 'Iniciar sesión' : 'Volver a iniciar sesión'}</a>}</div>
+    <div className="staff-login-link-container"><a href="/">{token && done ? 'Iniciar sesión' : 'Volver a iniciar sesión'}</a></div>
   </div>;
 
-  return embedded ? <section>{content}</section> : <ProfileEntryLayout>
+  return <ProfileEntryLayout>
     <main className="staff-selection-main" id="main-content" tabIndex={-1}>{content}</main>
   </ProfileEntryLayout>;
 }

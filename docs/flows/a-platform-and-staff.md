@@ -31,7 +31,7 @@ Status values used below: **Live**, **Partial** (mixed live/demo), **Demo-only**
   1. Admin enters email + password.
   2. On a new device, the API sends an approval email link; the login screen polls until approved.
   3. A session with refresh tokens is issued; logout revokes it.
-- **Code:** `features/auth/AdminAccessApp.tsx`, `AdminSessionProvider.tsx` — `api/app/api/admin_auth.py:112-183`.
+- **Code:** `features/staff/StaffProfileSelection.tsx`, `features/auth/AdminSessionProvider.tsx`; `AdminAccessApp.tsx` only serves the approval and recovery pages — `api/app/api/admin_auth.py:112-183`.
 
 ### 1.2 Admin recovery
 - **Actor:** admin. **Status:** Live.
@@ -59,7 +59,7 @@ Status values used below: **Live**, **Partial** (mixed live/demo), **Demo-only**
   1. Admin issues a 6-digit code valid for 15 minutes (server default 900 s, accepted range 60 s to 24 h; the frontend sends no TTL).
   2. Employee scans the QR or opens the WhatsApp link and confirms, or types the code on their phone. The link carries the code in the URL fragment, so it never reaches a server log, and the page removes it from the address.
   3. One phone per receptionist; admin can revoke, the employee can unlink their own.
-- **Code:** `features/staff/DevicePairingView.tsx`, `features/auth/AdminStaffDevices.tsx` — `device_pairing.py:58-117`.
+- **Code:** `features/staff/DevicePairingView.tsx`, `features/staff/DevicePairingModal.tsx` — `device_pairing.py:58-117`.
 
 ### 1.6 Reception stations, enrollment codes, admin sessions
 - **Status:** stations/sessions — API only; enrollment codes — **Missing UI** (no frontend calls them).
@@ -72,9 +72,9 @@ Status values used below: **Live**, **Partial** (mixed live/demo), **Demo-only**
 
 ## 2. Security and operational alerts
 - **Actor:** admin with `can_manage_employees` / organization admin. **Status:** Live.
-- **Ideal flow:** alerts (PIN lockouts, access overrides with debt, and receptionist attendance corrections) appear in `AlertCenter` and `AdminSecurityAlerts`; admin reviews them with full actor attribution.
+- **Ideal flow:** alerts (PIN lockouts, access overrides with debt, and receptionist attendance corrections) appear in `AlertCenter`; admin reviews them with full actor attribution.
 - **Current behavior (verified in `feat/flow-a-decisions`):**
-  - PIN lockouts are surfaced via `admin_security_alerts.py` (`features/auth/AdminSecurityAlerts.tsx` and `AlertCenter.tsx`).
+  - PIN lockouts are surfaced via `admin_security_alerts.py` (`features/owner/AlertCenter.tsx`).
   - Exceptional member entry overrides with debt (`outstanding_balance` + `outstanding_balance_confirmed`) record the authorizing staff member (`recorded_by`) and surface `debt_override_checkin` alerts in `GET /api/v1/owner/overview/alerts` and `GET /api/v1/member-check-ins/branches/{branch_id}/debt-alerts`, rendered live in `features/owner/AlertCenter.tsx` (D-A2).
   - Staff attendance corrections remain append-only and surface `attendance_correction` alerts in `GET /api/v1/owner/overview/alerts` with corrector identity, staff member name, and reason/details, rendered live in `features/owner/AlertCenter.tsx` (D-A3).
 
@@ -120,7 +120,6 @@ Status values used below: **Live**, **Partial** (mixed live/demo), **Demo-only**
 
 | # | Gap | Where |
 | --- | --- | --- |
-| 1 | Two alert systems (demo AlertCenter vs live security alerts) | `features/owner/AlertCenter.tsx`, `features/auth/AdminSecurityAlerts.tsx` |
 | 3 | No UI for enrollment codes, registers/terminals, eligibility records, access decisions, sync audit flags | `admin_enrollment.py`, `shifts.py:77-100`, `members.py:146-162`, `membership_access.py:16`, `sync/audit.py` |
 | 4 | Offline renewal / quick registration not supported (D-027) | `offline/capabilities.ts:14,50`, `db/models/sync.py:12` |
 | 5 | Staff clock-in has no offline event (D-032) | `db/models/sync.py:12` |
