@@ -7,6 +7,7 @@ import { Button, FormField, Notice, useFieldErrors } from '../../shared/ui';
 import { counted } from '../../shared/formatters/count';
 import SwipeToast from '../catalog/react-bits/SwipeToast';
 import { CurrentPurchaseCard, type CheckoutPaymentBreakdown } from './CurrentPurchaseCard';
+import { ReceptionDialog } from './ReceptionDialog';
 import { LiveMemberPicker } from './home/LiveMemberPicker';
 import type { SearchMember } from './home/useMemberSearch';
 import type { AuthenticatedRequest } from '../../api/inventoryApi';
@@ -220,21 +221,6 @@ export function CasillerosModal({
       void refreshLive();
     }
   }, [isOpen, refreshLive]);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') {
-        if (isCancellationOpen) {
-          setIsCancellationOpen(false);
-        } else {
-          onClose();
-        }
-      }
-    }
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, isCancellationOpen, onClose]);
 
   useEffect(() => {
     if (isOpen) {
@@ -712,17 +698,33 @@ export function CasillerosModal({
 
   const today = businessDate();
   const projectedExpiry = calculateNextMonthExpiry(today);
+  const cancellationOpen = isCancellationOpen && cancellationPreview && selectedLocker;
+  // Shown in the topmost dialog: anything outside it is inert and painted underneath.
+  const toastContent = toast && (
+    <div className="reception-toast-wrapper">
+      <SwipeToast
+        open={toast.open}
+        title={toast.title}
+        description={toast.description}
+        duration={3200}
+        fuse={toast.type === 'error' ? 'none' : 'bottom'}
+        tone={toast.type === 'error' ? 'error' : 'default'}
+        closeButton
+        closeLabel="Cerrar notificación"
+        background="var(--color-surface)"
+        color="var(--color-ink)"
+        fuseColor={
+          toast.type === 'error'
+            ? 'var(--catalog-field-error, #A32222)'
+            : 'var(--color-primary)'
+        }
+        onClose={() => setToast(null)}
+      />
+    </div>
+  );
 
   return (
-    <div
-      className="staff-modal-overlay"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="casilleros-modal-title"
-      onClick={e => {
-        if (e.target === e.currentTarget && !isCancellationOpen) onClose();
-      }}
-    >
+    <ReceptionDialog labelledBy="casilleros-modal-title" onClose={onClose}>
       <div className="staff-modal-card casilleros-modal-card">
         {/* Header */}
         <div className="guantes-modal-header">
@@ -1237,16 +1239,8 @@ export function CasillerosModal({
       </div>
 
       {/* Cancellation Confirmation Dialog (S3, S5, S6) */}
-      {isCancellationOpen && cancellationPreview && selectedLocker && (
-        <div
-          className="staff-modal-overlay op-confirm-overlay"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="cancel-locker-modal-title"
-          onClick={e => {
-            if (e.target === e.currentTarget && !cancellingSubmitting) setIsCancellationOpen(false);
-          }}
-        >
+      {cancellationOpen && (
+        <ReceptionDialog labelledBy="cancel-locker-modal-title" onClose={() => setIsCancellationOpen(false)} dismissible={!cancellingSubmitting}>
           <div className="staff-modal-card op-confirm-card op-confirm-card--scroll">
             <div className="guantes-modal-header">
               <div className="guantes-modal-title-group">
@@ -1377,32 +1371,11 @@ export function CasillerosModal({
               </div>
             </form>
           </div>
-        </div>
+          {toastContent}
+        </ReceptionDialog>
       )}
 
-      {/* SwipeToast interactive notification */}
-      {toast && (
-        <div className="reception-toast-wrapper">
-          <SwipeToast
-            open={toast.open}
-            title={toast.title}
-            description={toast.description}
-            duration={3200}
-            fuse={toast.type === 'error' ? 'none' : 'bottom'}
-            tone={toast.type === 'error' ? 'error' : 'default'}
-            closeButton
-            closeLabel="Cerrar notificación"
-            background="var(--color-surface)"
-            color="var(--color-ink)"
-            fuseColor={
-              toast.type === 'error'
-                ? 'var(--catalog-field-error, #A32222)'
-                : 'var(--color-primary)'
-            }
-            onClose={() => setToast(null)}
-          />
-        </div>
-      )}
-    </div>
+      {!cancellationOpen && toastContent}
+    </ReceptionDialog>
   );
 }

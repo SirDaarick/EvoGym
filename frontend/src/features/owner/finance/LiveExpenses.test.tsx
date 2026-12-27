@@ -120,7 +120,9 @@ it('displays review warning when voiding a purchase expense whose products were 
   await userEvent.click(voidButton);
 
   expect(screen.getByRole('heading', { name: 'Anular gasto' })).toBeInTheDocument();
+  expect(screen.getByRole('dialog', { name: 'Anular gasto' })).toHaveAttribute('open');
   const reasonInput = screen.getByLabelText(/Motivo/);
+  expect(reasonInput).toHaveFocus();
   await userEvent.type(reasonInput, 'Error en captura');
 
   const confirmButton = screen.getByRole('button', { name: 'Confirmar anulación' });

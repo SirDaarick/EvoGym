@@ -20,6 +20,7 @@ import { Badge, Button, EmptyState, Notice, PageHeader, Panel, SkeletonStatGrid,
 import { StatTile } from '../../shared/StatTile';
 import './PlanCatalog.css';
 import { PlanEditor } from './PlanEditor';
+import { ReceptionDialog } from '../reception/ReceptionDialog';
 import { listCatalogPlans, listCatalogServices, saveCatalogPlan, toOwnerPlan, updateCatalogPlanStatus, type CatalogPlan, type CatalogRequest, type CatalogService } from '../../api/catalogApi';
 
 type FilterPillOption = 'all' | 'active' | 'membership' | 'visit' | 'inactive';
@@ -86,19 +87,6 @@ function CatalogView({ plans, loading = false, loadError, refreshNotice, onSave,
   const toggleInFlight = useRef(false);
 
   const [confirmTogglePlan, setConfirmTogglePlan] = useState<Plan | null>(null);
-
-  // Keyboard accessibility: Close modals on Escape key
-  useEffect(() => {
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') {
-        if (isNewModalOpen) setIsNewModalOpen(false);
-        if (editingPlan) setEditingPlan(null);
-        if (confirmTogglePlan) setConfirmTogglePlan(null);
-      }
-    }
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isNewModalOpen, editingPlan, confirmTogglePlan]);
 
   // Pill counts & KPIs
   const counts = useMemo(() => {
@@ -436,18 +424,8 @@ function CatalogView({ plans, loading = false, loadError, refreshNotice, onSave,
       {editingPlan ? <PlanEditor key={editingPlan.id} plan={editingPlan} onClose={() => setEditingPlan(null)} onSave={input => onSave(input, editingPlan)} /> : null}
       {/* Modal: Confirmar Activar / Desactivar */}
       {confirmTogglePlan && (
-        <div
-          className="plan-modal-backdrop"
-          role="presentation"
-          onClick={() => setConfirmTogglePlan(null)}
-        >
-          <div
-            className="plan-modal-card"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="toggle-modal-title"
-            onClick={e => e.stopPropagation()}
-          >
+        <ReceptionDialog labelledBy="toggle-modal-title" onClose={() => setConfirmTogglePlan(null)}>
+          <div className="plan-modal-card">
             <div className="plan-modal-header">
               <h2 id="toggle-modal-title" className="plan-modal-title">
                 {confirmTogglePlan.active !== false ? '¿Desactivar plan?' : '¿Activar plan?'}
@@ -486,7 +464,7 @@ function CatalogView({ plans, loading = false, loadError, refreshNotice, onSave,
               </Button>
             </div>
           </div>
-        </div>
+        </ReceptionDialog>
       )}
     </div>
   );

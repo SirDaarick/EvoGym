@@ -43,6 +43,7 @@ import { createEmptyState } from '../../domain/emptyState';
 import type { DemoState } from '../../domain/models';
 import { Badge, Button, EmptyState, Notice, PageHeader, Panel, SkeletonStatGrid, SkeletonTable, TableRegion } from '../../shared/ui';
 import { GuantesModal } from '../reception/GuantesModal';
+import { ReceptionDialog } from '../reception/ReceptionDialog';
 import { CasillerosModal } from '../reception/CasillerosModal';
 import './InventoryAnalytics.css';
 
@@ -599,19 +600,6 @@ function LiveInventoryAnalytics({ apiRequest }: { apiRequest: AuthenticatedReque
     }
   }
 
-  // Close modals on Escape key
-  useEffect(() => {
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') {
-        if (isNewModalOpen) setIsNewModalOpen(false);
-        if (editingProduct) setEditingProduct(null);
-        if (confirmToggleProduct) setConfirmToggleProduct(null);
-      }
-    }
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isNewModalOpen, editingProduct, confirmToggleProduct]);
-
   return (
     <div className="inventory-analytics-root">
       {loadError && <div role="alert"><Notice tone="error">{loadError}</Notice></div>}
@@ -963,15 +951,7 @@ function LiveInventoryAnalytics({ apiRequest }: { apiRequest: AuthenticatedReque
       )}
       {/* MODAL 1: Nuevo Producto */}
       {isNewModalOpen && (
-        <div
-          className="inventory-modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="modal-new-title"
-          onClick={e => {
-            if (e.target === e.currentTarget) setIsNewModalOpen(false);
-          }}
-        >
+        <ReceptionDialog labelledBy="modal-new-title" onClose={() => setIsNewModalOpen(false)}>
           <div className="inventory-modal-dialog">
             <div className="inventory-modal-header">
               <div>
@@ -1008,7 +988,7 @@ function LiveInventoryAnalytics({ apiRequest }: { apiRequest: AuthenticatedReque
                   placeholder="Ej. Bebida Isotónica 600ml"
                   value={newProductName}
                   onChange={e => setNewProductName(e.target.value)}
-                  autoFocus
+                  data-initial-focus
                 />
               </div>
 
@@ -1081,20 +1061,12 @@ function LiveInventoryAnalytics({ apiRequest }: { apiRequest: AuthenticatedReque
               </div>
             </form>
           </div>
-        </div>
+        </ReceptionDialog>
       )}
 
       {/* MODAL 2: Editar Producto */}
       {editingProduct && (
-        <div
-          className="inventory-modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="modal-edit-title"
-          onClick={e => {
-            if (e.target === e.currentTarget) setEditingProduct(null);
-          }}
-        >
+        <ReceptionDialog labelledBy="modal-edit-title" onClose={() => setEditingProduct(null)}>
           <div className="inventory-modal-dialog">
             <div className="inventory-modal-header">
               <div>
@@ -1130,7 +1102,7 @@ function LiveInventoryAnalytics({ apiRequest }: { apiRequest: AuthenticatedReque
                   required
                   value={editName}
                   onChange={e => setEditName(e.target.value)}
-                  autoFocus
+                  data-initial-focus
                 />
               </div>
 
@@ -1184,20 +1156,12 @@ function LiveInventoryAnalytics({ apiRequest }: { apiRequest: AuthenticatedReque
               </div>
             </form>
           </div>
-        </div>
+        </ReceptionDialog>
       )}
 
       {/* MODAL 3: Confirmación Activar / Desactivar */}
       {confirmToggleProduct && (
-        <div
-          className="inventory-modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="modal-toggle-title"
-          onClick={e => {
-            if (e.target === e.currentTarget) setConfirmToggleProduct(null);
-          }}
-        >
+        <ReceptionDialog labelledBy="modal-toggle-title" onClose={() => setConfirmToggleProduct(null)}>
           <div className="inventory-modal-dialog">
             <div className="inventory-modal-header">
               <div>
@@ -1228,7 +1192,7 @@ function LiveInventoryAnalytics({ apiRequest }: { apiRequest: AuthenticatedReque
               </Button>
             </div>
           </div>
-        </div>
+        </ReceptionDialog>
       )}
 
       {(selectedBranchId || branches[0]?.id) && (

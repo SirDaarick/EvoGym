@@ -9,6 +9,7 @@ import {
   type AdminPairedDevice,
 } from '../../api/staffDevicesApi';
 import { Button } from '../../shared/ui';
+import { ReceptionDialog } from '../reception/ReceptionDialog';
 import './DevicePairingModal.css';
 
 export interface DevicePairingModalProps {
@@ -203,15 +204,7 @@ export function DevicePairingModal({
   }));
 
   return (
-    <div
-      className="device-pairing-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="pairing-modal-title"
-      onClick={e => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
+    <ReceptionDialog labelledBy="pairing-modal-title" onClose={onClose}>
       <div className="device-pairing-card">
         {/* Header */}
         <div className="device-pairing-header">
@@ -379,6 +372,6 @@ export function DevicePairingModal({
           </Button>
         </div>
       </div>
-    </div>
+    </ReceptionDialog>
   );
 }

@@ -6,6 +6,7 @@ import { Chart } from '@tanstack/charts/react';
 import { scaleBand } from '@tanstack/charts/scales/band';
 import { scaleLinear } from '@tanstack/charts/scales/linear';
 import { Badge, Button, EmptyState, Field, FormField, Panel, SkeletonTable } from '../../../shared/ui';
+import { ReceptionDialog } from '../../reception/ReceptionDialog';
 import { FinanceTable } from './FinanceTable';
 import type { ExpenseFilters, ExpenseReportItem, TableState } from './types';
 import type { ColumnDef } from '@tanstack/react-table';
@@ -192,11 +193,11 @@ export function ExpensesView({ items, loading = false, filters, onFiltersChange,
         </ul>
       )}
     </Panel>
-    {voidTarget && <div className="staff-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="owner-void-title"><div className="staff-modal-card">
+    {voidTarget && <ReceptionDialog labelledBy="owner-void-title" onClose={() => setVoidTarget(null)} dismissOnBackdrop={false}><div className="staff-modal-card">
       <h2 id="owner-void-title">Anular gasto</h2><p>{voidTarget.concept} · {mxn(voidTarget.amountMinor)}</p>
       <form noValidate onSubmit={async event => { event.preventDefault(); if (!onVoid) return; if (!voidReason.trim()) { setVoidReasonError('Escribe el motivo de la anulación.'); document.getElementById('owner-void-reason')?.focus(); return; } try { await onVoid(voidTarget.id, voidReason.trim()); setVoidTarget(null); } catch (error) { setVoidError(error instanceof Error ? error.message : 'No se pudo anular el gasto.'); } }}>
-        <FormField label="Motivo *" id="owner-void-reason" error={voidReasonError}><textarea value={voidReason} onChange={event => { setVoidReason(event.target.value); setVoidReasonError(''); }} required /></FormField>
+        <FormField label="Motivo *" id="owner-void-reason" error={voidReasonError}><textarea data-initial-focus value={voidReason} onChange={event => { setVoidReason(event.target.value); setVoidReasonError(''); }} required /></FormField>
         {voidError && <p role="alert">{voidError}</p>}<Button type="submit">Confirmar anulación</Button><Button variant="secondary" onClick={() => setVoidTarget(null)}>Cancelar</Button>
-      </form></div></div>}
+      </form></div></ReceptionDialog>}
   </div>;
 }

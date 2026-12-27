@@ -1,6 +1,7 @@
 import { formatMoney } from '@/shared/formatters/money';
 import React, { useEffect, useState } from 'react';
 import { LiveMemberPicker } from './home/LiveMemberPicker';
+import { ReceptionDialog } from './ReceptionDialog';
 import type { SearchMember } from './home/useMemberSearch';
 import { Badge, Button, FormField, Notice, type Tone } from '../../shared/ui';
 import { useIsDarkMode } from '../../shared/theme';
@@ -87,17 +88,6 @@ export function DevolucionesModal({
       setLiveEligibleItems([]);
     }
   }, [isOpen, initialMemberId]);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') {
-        onClose();
-      }
-    }
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
 
   // Live member lookup when initialMemberId is provided
   useEffect(() => {
@@ -245,15 +235,7 @@ export function DevolucionesModal({
   }
 
   return (
-    <div
-      className="staff-modal-overlay"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="modal-devoluciones-title"
-      onClick={e => {
-        if (e.target === e.currentTarget && !submitting) onClose();
-      }}
-    >
+    <ReceptionDialog labelledBy="modal-devoluciones-title" onClose={onClose} dismissible={!submitting}>
       <div className="staff-modal-card devoluciones-modal-card">
         <div className="guantes-modal-header">
           <div className="guantes-modal-title-group">
@@ -472,6 +454,6 @@ export function DevolucionesModal({
           </div>
         </form>
       </div>
-    </div>
+    </ReceptionDialog>
   );
 }

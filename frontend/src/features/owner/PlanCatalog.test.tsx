@@ -183,6 +183,7 @@ describe('PlanCatalog owner screen', () => {
 
     // Confirm dialog appears
     const confirmBtn = await screen.findByRole('button', { name: 'Confirmar desactivación' });
+    expect(screen.getByRole('dialog', { name: '¿Desactivar plan?' })).toHaveAttribute('open');
     await user.click(confirmBtn);
 
     await waitFor(() => {

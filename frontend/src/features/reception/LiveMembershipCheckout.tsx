@@ -28,6 +28,7 @@ import { planDuration } from '../../shared/formatters/count';
 import AnimatedList, { type AnimatedListEntry } from '../catalog/react-bits/AnimatedList';
 import { CurrentPurchaseCard } from './CurrentPurchaseCard';
 import { MemberAssignmentField } from './home/MemberAssignmentField';
+import { ReceptionDialog } from './ReceptionDialog';
 import type { SearchMember } from './home/useMemberSearch';
 import './LiveMembershipCheckout.css';
 
@@ -210,15 +211,6 @@ export function LiveMembershipCheckout({
   }
 
   const dark = useIsDarkMode();
-
-  // Handle escape key
-  useEffect(() => {
-    function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === 'Escape') onClose();
-    }
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose]);
 
   const selectedPlan = plans.find(plan => plan.id === planId);
   const version = selectedPlan ? currentVersion(selectedPlan) : null;
@@ -632,13 +624,7 @@ export function LiveMembershipCheckout({
   // Debt repayment receipt dialog
   if (receipt) {
     return (
-      <div
-        className="membership-checkout-modal-overlay"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="checkout-title"
-        onClick={e => { if (e.target === e.currentTarget) onClose(); }}
-      >
+      <ReceptionDialog labelledBy="checkout-title" onClose={onClose}>
         <div className="membership-checkout-modal-card" style={{ maxWidth: '580px', textAlign: 'center', alignItems: 'center' }}>
           <div style={{ width: '56px', height: '56px', borderRadius: '50%', background: '#DCFCE7', color: '#166534', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '28px', margin: '0 auto' }}>
             ✓
@@ -661,20 +647,14 @@ export function LiveMembershipCheckout({
           </p>
           <Button onClick={onClose} style={{ marginTop: '16px' }}>Cerrar</Button>
         </div>
-      </div>
+      </ReceptionDialog>
     );
   }
 
   // Result dialog
   if (result) {
     return (
-      <div
-        className="membership-checkout-modal-overlay"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="checkout-title"
-        onClick={e => { if (e.target === e.currentTarget) onClose(); }}
-      >
+      <ReceptionDialog labelledBy="checkout-title" onClose={onClose}>
         <div className="membership-checkout-modal-card" style={{ maxWidth: '580px', textAlign: 'center', alignItems: 'center' }}>
           <div style={{ width: '56px', height: '56px', borderRadius: '50%', background: '#DCFCE7', color: '#166534', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '28px', margin: '0 auto' }}>
             ✓
@@ -700,18 +680,12 @@ export function LiveMembershipCheckout({
           {creditWarning && <p role="alert">{creditWarning}</p>}
           <Button onClick={onClose} style={{ marginTop: '16px' }}>Cerrar</Button>
         </div>
-      </div>
+      </ReceptionDialog>
     );
   }
 
   return (
-    <div
-      className="membership-checkout-modal-overlay"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="checkout-title"
-      onClick={e => { if (e.target === e.currentTarget) onClose(); }}
-    >
+    <ReceptionDialog labelledBy="checkout-title" onClose={onClose}>
       <div className="membership-checkout-modal-card">
         {/* Modal Header */}
         <div className="membership-checkout-modal-header">
@@ -1152,6 +1126,6 @@ export function LiveMembershipCheckout({
           </>
         )}
       </div>
-    </div>
+    </ReceptionDialog>
   );
 }

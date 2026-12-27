@@ -341,7 +341,10 @@ describe('live StaffProfileSelection', () => {
     const cancel = screen.getByRole('button', { name: 'Cancelar' });
     expect(cancel).toBeDisabled();
     fireEvent.click(cancel);
-    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    const dialog = screen.getByRole('dialog');
+    fireEvent(dialog, new Event('cancel', { cancelable: true }));
+    expect(dialog).toHaveAttribute('open');
+    expect(dialog).toHaveAttribute('closedby', 'none');
 
     resolveChange(new Response(null, { status: 204 }));
     expect(await screen.findByText(/PIN se actualizó, pero no se pudo iniciar la sesión/i)).toBeInTheDocument();

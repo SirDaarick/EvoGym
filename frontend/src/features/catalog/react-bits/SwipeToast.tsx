@@ -348,6 +348,8 @@ const SwipeToast: React.FC<SwipeToastProps> = ({
               if (e.key === 'Enter' || e.key === ' ') lastInput.current = 'keyboard';
               if (e.key === 'Escape' && dismissible) {
                 e.stopPropagation();
+                // Keep a surrounding native dialog open.
+                e.preventDefault();
                 close('escape');
               }
             }}

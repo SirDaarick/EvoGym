@@ -17,7 +17,7 @@ export function OfflineKeyEntry({ name, busy, error, onSubmit }: { name: string;
   }
   return <form className="offline-key-form" onSubmit={event => void submit(event)}>
     <label className="staff-access-field"><span>Clave sin internet de {name}</span>
-      <input type="password" autoComplete="off" value={key} disabled={busy} autoFocus aria-invalid={error ? true : undefined} onChange={event => setKey(event.target.value)} /></label>
+      <input type="password" autoComplete="off" value={key} disabled={busy} autoFocus data-initial-focus aria-invalid={error ? true : undefined} onChange={event => setKey(event.target.value)} /></label>
     {error && <p className="staff-pin-error" role="alert">{error}</p>}
     <Button variant="primary" type="submit" disabled={busy || !key.trim()}>{busy ? 'Verificando…' : 'Entrar sin internet'}</Button>
   </form>;

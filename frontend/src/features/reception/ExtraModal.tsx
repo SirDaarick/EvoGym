@@ -4,6 +4,7 @@ import { Button, FormField, focusFirstInvalid, useFieldErrors } from '../../shar
 import SwipeToast from '../catalog/react-bits/SwipeToast';
 import { createCashContribution, listCashContributions, ExpenseApiError, type CashContributionDTO, type CashContributionInput } from '../../api/expensesApi';
 import type { ApiRequest } from '../../api/shiftsApi';
+import { ReceptionDialog } from './ReceptionDialog';
 
 export interface ExtraModalProps {
   isOpen: boolean;
@@ -34,17 +35,6 @@ export function ExtraModal({ isOpen, onClose, apiRequest, registerId }: ExtraMod
     description: string;
     type: 'success' | 'error' | 'warning';
   } | null>(null);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') {
-        onClose();
-      }
-    }
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
 
   useEffect(() => {
     if (isOpen) setView('form');
@@ -121,15 +111,7 @@ export function ExtraModal({ isOpen, onClose, apiRequest, registerId }: ExtraMod
   }
 
   return (
-    <div
-      className="staff-modal-overlay"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="extra-modal-title"
-      onClick={e => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
+    <ReceptionDialog labelledBy="extra-modal-title" onClose={onClose}>
       <div className="staff-modal-card op-flow-modal-card">
         <div className="guantes-modal-header">
           <div className="guantes-modal-title-group">
@@ -154,7 +136,7 @@ export function ExtraModal({ isOpen, onClose, apiRequest, registerId }: ExtraMod
               type="text"
               placeholder="Ej. Cambio para cliente, feria propia en caja"
               value={concept}
-              autoFocus
+              data-initial-focus
               onChange={e => { setConcept(e.target.value); clearError('concept'); }}
               required
             />
@@ -249,6 +231,6 @@ export function ExtraModal({ isOpen, onClose, apiRequest, registerId }: ExtraMod
           />
         </div>
       )}
-    </div>
+    </ReceptionDialog>
   );
 }

@@ -9,6 +9,7 @@ import SwipeToast from '../catalog/react-bits/SwipeToast';
 import { useAdminSession } from '../auth/AdminSessionProvider';
 import { OfflineKeyEntry } from '../auth/OfflineKey';
 import { useProductAccess } from '../auth/ProductAccessProvider';
+import { ReceptionDialog } from '../reception/ReceptionDialog';
 import { useOnlineHint } from '../../offline/connectivity';
 import { AdminAuthHttpError, approvalCode } from '../../api/adminAuthApi';
 import type { ProfileBranchChoice, ProfileIdentityChoice } from '../../api/profileAccessApi';
@@ -269,7 +270,7 @@ export function StaffProfileSelection() {
         </>}
       </main>
 
-    {activeIdentity && <div className="staff-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="modal-staff-title">
+    {activeIdentity && <ReceptionDialog labelledBy="modal-staff-title" onClose={clearPinFlow} dismissible={!submitting} dismissOnBackdrop={false}>
       <div className="staff-modal-card"><div className="staff-modal-header"><div className="staff-avatar staff-avatar-modal" aria-hidden="true">{initials(activeIdentity.display_name)}</div><h2 id="modal-staff-title">{activeIdentity.display_name}</h2><p className="muted">{changedButNotEntered ? 'PIN actualizado' : setupRequired ? 'Configura tu nuevo PIN de seis dígitos' : online ? 'Ingresa tu PIN de seis dígitos' : 'No hay internet: entra con tu clave sin internet'}</p></div>
         {activeBranches.length > 1 && !setupRequired && <label className="staff-access-field"><span>Sucursal</span><select disabled={submitting} value={branch?.profile_id ?? ''} onChange={event => { flowEpoch.current += 1; setBranch(activeBranches.find(item => item.profile_id === event.target.value) ?? null); setPin(''); setSetupPin(''); setConfirmSetupPin(''); setTemporaryPin(''); setSetupRequired(false); setChangedButNotEntered(false); setPinStatus('idle'); }}><option value="">Selecciona una sucursal</option>{activeBranches.map(item => <option key={item.profile_id} value={item.profile_id}>{item.branch_name}</option>)}</select></label>}
         {branch && !online && !setupRequired && !changedButNotEntered && <OfflineKeyEntry name={activeIdentity.display_name} busy={submitting} error={pinStatus === 'error' ? access.error || 'La clave no pudo verificarse.' : ''} onSubmit={submitPin} />}
@@ -286,7 +287,7 @@ export function StaffProfileSelection() {
             ? <Button variant="primary" disabled={submitting || setupPin.length !== 6 || confirmSetupPin.length !== 6} onClick={() => void saveInitialPin()}>{submitting ? 'Guardando…' : 'Guardar nuevo PIN'}</Button>
             : branch && online && <Button variant="primary" disabled={pin.length !== 6 || submitting} onClick={() => void submitPin(pin)}>{submitting ? 'Verificando…' : 'Entrar'}</Button>}</div>
       </div>
-    </div>}
+    </ReceptionDialog>}
     {toast && <div className="staff-toast-wrapper"><SwipeToast open={toast.open} title={toast.title} description={toast.description} duration={3200} fuse={toast.type === 'error' ? 'none' : 'bottom'} closeButton closeLabel="Cerrar notificación" background="var(--color-surface)" color="var(--color-ink)" fuseColor={toast.type === 'error' ? 'var(--catalog-field-error, #A32222)' : 'var(--color-primary)'} onClose={() => setToast(null)} /></div>}
     </>
   </ProfileEntryLayout>;

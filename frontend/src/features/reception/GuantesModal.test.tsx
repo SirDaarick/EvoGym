@@ -89,7 +89,7 @@ describe('GuantesModal (live only)', () => {
     );
     await userEvent.click(screen.getByRole('button', { name: 'Cerrar ventana de guantes' }));
     expect(onClose).toHaveBeenCalledTimes(1);
-    await userEvent.keyboard('{Escape}');
+    fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }));
     expect(onClose).toHaveBeenCalledTimes(2);
     rerender(<GuantesModal isOpen={false} onClose={onClose} apiRequest={request} branchId={branchId} registerId={registerId} />);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -373,12 +373,12 @@ describe('GuantesModal shared member picker', () => {
 
     await userEvent.type(screen.getByRole('combobox', { name: 'Buscar socio activo' }), 'Mariana');
     await screen.findByText('Mariana López');
-    await userEvent.keyboard('{Escape}');
-    expect(onClose).not.toHaveBeenCalled();
+    // The browser closes the dialog only for an Escape nobody prevented.
+    const search = screen.getByRole('combobox', { name: 'Buscar socio activo' });
+    expect(fireEvent.keyDown(search, { key: 'Escape' })).toBe(false);
     expect(screen.queryByText('Mariana López')).not.toBeInTheDocument();
-
-    await userEvent.keyboard('{Escape}');
-    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(fireEvent.keyDown(search, { key: 'Escape' })).toBe(true);
   });
 
   it('keeps the initial member assigned and reads the authoritative credit detail', async () => {

@@ -84,7 +84,11 @@ export function MemberAssignmentField({ member, query, results = EMPTY_RESULTS, 
           onKeyDown={event => {
             if (isComposing(event.nativeEvent)) return;
             if (event.key === 'Escape' && open) {
-              if (showResults || showEmpty) event.stopPropagation();
+              if (showResults || showEmpty) {
+                event.stopPropagation();
+                // A native dialog closes on any Escape whose default was not prevented.
+                event.preventDefault();
+              }
               setOpen(false);
               setHighlightedId(null);
             } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {

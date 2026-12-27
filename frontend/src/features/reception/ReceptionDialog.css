@@ -14,15 +14,17 @@
 
 .reception-dialog[open] {
   display: grid;
+  /* Keeps cards sized in vw centered when they are wider than the padded area. */
+  grid-template-columns: minmax(0, 1fr);
   place-items: center;
 }
 
 .reception-dialog:modal,
-.reception-dialog > :is(.staff-modal-card, .modal-card, .point-modal-card) {
+.reception-dialog > * {
   overscroll-behavior: contain;
 }
 
-.reception-dialog > .modal-card {
+.reception-dialog > :is(.modal-card, .inventory-modal-dialog) {
   max-height: calc(100dvh - 32px);
   overflow-y: auto;
 }

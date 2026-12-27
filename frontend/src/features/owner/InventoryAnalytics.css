@@ -465,18 +465,6 @@
 }
 
 /* Modals */
-.inventory-modal-backdrop {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.5);
-  backdrop-filter: blur(2px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 100;
-  padding: 16px;
-}
-
 .inventory-modal-dialog {
   background: var(--color-surface);
   border: 1px solid var(--color-divider);

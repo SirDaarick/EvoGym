@@ -4,6 +4,7 @@ import type { GloveItem } from '../../domain/models';
 import { Button, FormField, Notice, useFieldErrors } from '../../shared/ui';
 import SwipeToast from '../catalog/react-bits/SwipeToast';
 import { CurrentPurchaseCard, type CheckoutPaymentBreakdown } from './CurrentPurchaseCard';
+import { ReceptionDialog } from './ReceptionDialog';
 import { LiveMemberPicker } from './home/LiveMemberPicker';
 import type { SearchMember } from './home/useMemberSearch';
 import type { AuthenticatedRequest } from '../../api/inventoryApi';
@@ -133,18 +134,6 @@ export function GuantesModal({
       void refreshLive();
     }
   }, [isOpen, refreshLive]);
-
-  // Handle escape key
-  useEffect(() => {
-    if (!isOpen) return;
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') {
-        onClose();
-      }
-    }
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
 
   // Reset state when opening
   useEffect(() => {
@@ -424,15 +413,7 @@ export function GuantesModal({
   }
 
   return (
-    <div
-      className="staff-modal-overlay"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="guantes-modal-title"
-      onClick={e => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
+    <ReceptionDialog labelledBy="guantes-modal-title" onClose={onClose}>
       <div className="staff-modal-card guantes-modal-card">
         {/* Header */}
         <div className="guantes-modal-header">
@@ -810,6 +791,6 @@ export function GuantesModal({
           />
         </div>
       )}
-    </div>
+    </ReceptionDialog>
   );
 }

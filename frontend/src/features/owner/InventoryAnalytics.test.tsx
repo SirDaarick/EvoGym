@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
@@ -137,7 +137,8 @@ describe('InventoryAnalytics owner screen', () => {
     await renderInventoryAnalytics();
 
     await userEvent.click(screen.getByRole('button', { name: 'Nuevo producto' }));
-    expect(screen.getByRole('dialog', { name: 'Nuevo producto' })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Nuevo producto' })).toHaveAttribute('open');
+    expect(screen.getByLabelText(/Nombre del producto/)).toHaveFocus();
 
     await userEvent.clear(screen.getByLabelText(/Nombre del producto/));
     await userEvent.type(screen.getByLabelText(/Precio de venta MXN/), '45');
@@ -270,6 +271,9 @@ describe('InventoryAnalytics owner screen', () => {
 
     // Modal 3: Deactivate product
     const toggleBtn = screen.getByLabelText('Desactivar Suero 500ml');
+    await userEvent.click(toggleBtn);
+    fireEvent(screen.getByRole('dialog', { name: '¿Desactivar producto?' }), new Event('cancel', { cancelable: true }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     await userEvent.click(toggleBtn);
     await userEvent.click(screen.getByRole('button', { name: 'Confirmar desactivación' }));
     await waitFor(() => {
