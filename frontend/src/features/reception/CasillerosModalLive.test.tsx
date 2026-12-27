@@ -439,6 +439,23 @@ describe('CasillerosModal deposits and card (live)', () => {
     expect(await screen.findByText(/Ana Karen \(Vencido\)/)).toBeVisible();
   });
 
+  // Same rule as the server: one calendar month from the later of ends_on and today.
+  it.each([
+    ['clamps to a shorter month', '2027-01-31', '2027-01-20T18:00:00Z', 'active', '28 de febrero de 2027'],
+    ['keeps the first day of the month', '2027-03-01', '2027-02-20T18:00:00Z', 'active', '1 de abril de 2027'],
+    ['starts an expired rental from today', '2027-03-01', '2027-03-06T18:00:00Z', 'expired', '6 de abril de 2027'],
+    ['takes today from the gym time zone', '2027-03-01', '2027-03-07T03:00:00Z', 'expired', '6 de abril de 2027'],
+  ])('projects the renewal date: %s', async (_case, endsOn, now, lifecycle, expected) => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(now) });
+    try {
+      open(makeRequest([asset({ active_rental_id: 'rental-lock-1' })],
+        [lockerRental({ ends_on: endsOn, lifecycle_status: lifecycle, overdue_days: 5 })]));
+      await userEvent.click(await screen.findByRole('button', { name: /^renovar (mensualidad|casillero)/i }));
+      expect(screen.getByText('Nueva vigencia proyectada:').parentElement).toHaveTextContent(expected);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it('collects the card portion through a terminal attempt', async () => {
     const charge = { id: 'charge-9', charge_kind: 'initial', amount_minor: 18000, outstanding_minor: 18000, starts_on: '2026-11-04', ends_on: '2026-11-30' };
     const request = makeRequest([asset({ deposit_minor: 0 })], [], (url, init) => {

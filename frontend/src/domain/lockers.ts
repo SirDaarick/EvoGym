@@ -1,22 +1,9 @@
 /**
- * Calculates 1 calendar month expiry, clamping to the last day of next month if day overflows.
+ * Adds 1 calendar month to a YYYY-MM-DD day, clamping to the last day of a shorter month.
  */
-export function calculateNextMonthExpiry(fromDate: Date = new Date()): string {
-  const year = fromDate.getFullYear();
-  const month = fromDate.getMonth();
-  const day = fromDate.getDate();
-  const hours = fromDate.getHours();
-  const minutes = fromDate.getMinutes();
-  const seconds = fromDate.getSeconds();
-
-  const nextMonth = month + 1;
-  const targetYear = year + Math.floor(nextMonth / 12);
-  const targetMonth = nextMonth % 12;
-
-  // Find last day of target month
-  const lastDayOfTargetMonth = new Date(targetYear, targetMonth + 1, 0).getDate();
-  const clampedDay = Math.min(day, lastDayOfTargetMonth);
-
-  const expiry = new Date(targetYear, targetMonth, clampedDay, hours, minutes, seconds);
-  return expiry.toISOString();
+export function calculateNextMonthExpiry(isoDay: string): string {
+  const [year, month, day] = isoDay.split('-').map(Number);
+  // `month` is 1-based, so as a Date index it already points to the next month.
+  const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(year, month, Math.min(day, lastDay))).toISOString().slice(0, 10);
 }

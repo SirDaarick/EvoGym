@@ -1,3 +1,4 @@
+import { businessDate } from '@/shared/formatters/date';
 import { formatMoney } from '@/shared/formatters/money';
 import { calculateNextMonthExpiry } from '@/domain/lockers';
 import React, { useCallback, useEffect, useState } from 'react';
@@ -709,7 +710,8 @@ export function CasillerosModal({
     }
   }
 
-  const projectedExpiry = calculateNextMonthExpiry(new Date());
+  const today = businessDate();
+  const projectedExpiry = calculateNextMonthExpiry(today);
 
   return (
     <div
@@ -1017,7 +1019,7 @@ export function CasillerosModal({
                                   month: 'long',
                                   day: 'numeric',
                                 })
-                              : new Date(projectedExpiry).toLocaleDateString('es-MX', {
+                              : formatLocalDate(projectedExpiry, {
                                   year: 'numeric',
                                   month: 'long',
                                   day: 'numeric',
@@ -1095,7 +1097,7 @@ export function CasillerosModal({
                           <span className="muted">Nueva vigencia proyectada:</span>
                           <strong style={{ color: 'var(--brand-primary, #FC6C06)' }}>
                             {selectedLocker.expiresAt
-                              ? formatLocalDate(calculateNextMonthExpiry(new Date(selectedLocker.expiresAt)), {
+                              ? formatLocalDate(calculateNextMonthExpiry(selectedLocker.expiresAt > today ? selectedLocker.expiresAt : today), {
                                   year: 'numeric',
                                   month: 'long',
                                   day: 'numeric',
