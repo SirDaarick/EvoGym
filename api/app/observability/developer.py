@@ -11,6 +11,7 @@ from app.db.models.monitoring import (
     AiUsage, ErrorGroup, ProblemReport, RequestStat, SystemEvent, SystemSample,
 )
 from app.errors import HttpStatusError, session_factory
+from app.observability.developer_access import BACKUP_EVENT
 from app.observability.monitor import BUCKETS_MS, utc_now
 
 _HISTOGRAM = tuple(getattr(RequestStat, f"le_{limit}") for limit in BUCKETS_MS)
@@ -146,7 +147,8 @@ def status(factory, settings, hours: int, *, now: datetime | None = None) -> dic
 
 
 def events(factory, level: str | None, before: int | None) -> dict:
-    statement = select(SystemEvent).order_by(SystemEvent.id.desc()).limit(101)
+    # Hourly backups would bury everything else; the access section shows the last one.
+    statement = select(SystemEvent).where(SystemEvent.kind != BACKUP_EVENT).order_by(SystemEvent.id.desc()).limit(101)
     if level:
         statement = statement.where(SystemEvent.level == level)
     if before:

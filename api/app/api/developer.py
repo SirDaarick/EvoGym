@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from app.api.deps import AdminDep, FinancePrincipal, RawFactoryDep, _principal
 from app.errors import HttpStatusError
-from app.observability import developer as service
+from app.observability import developer as service, developer_access
 from app.observability.monitor import monitor
 
 reports_router = APIRouter(prefix="/api/v1/problems", tags=["problems"])
@@ -73,6 +73,28 @@ def browser_error(body: BrowserErrorBody, request: Request, person: PersonDep):
 @router.get("/status", dependencies=[DeveloperOnly])
 def status(request: Request, factory: RawFactoryDep, hours: int = Query(24, ge=1, le=720)):
     return service.status(factory, request.app.state.settings, hours)
+
+
+@router.get("/access", dependencies=[DeveloperOnly])
+def access(request: Request, factory: RawFactoryDep):
+    return developer_access.access(factory, request.app.state.settings)
+
+
+def _limit_messages(request: Request, principal: AdminDep) -> None:
+    if not request.app.state.auth_rate_limiter.allow(f"developer-message:{principal.staff_id}", 10, 3600):
+        raise HttpStatusError(429)
+
+
+@router.post("/access/email-test", dependencies=[DeveloperOnly, Depends(_limit_messages)])
+def email_test(request: Request, factory: RawFactoryDep, principal: AdminDep):
+    state = request.app.state
+    return developer_access.send_test_email(factory, state.settings, state.recovery_delivery, principal.staff_id)
+
+
+@router.post("/access/{staff_id}/recovery", dependencies=[DeveloperOnly, Depends(_limit_messages)])
+def send_recovery(staff_id: UUID, request: Request, factory: RawFactoryDep):
+    state = request.app.state
+    return developer_access.send_recovery(factory, state.settings, state.recovery_delivery, staff_id)
 
 
 @router.get("/events", dependencies=[DeveloperOnly])

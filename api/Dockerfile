@@ -14,6 +14,10 @@ RUN pip install --no-cache-dir . tzdata
 COPY alembic.ini ./
 COPY migrations ./migrations
 
+# Shown in the developer profile. Last, so a new commit does not rebuild the layers above.
+ARG EVOGYM_VERSION=""
+ENV EVOGYM_VERSION=$EVOGYM_VERSION
+
 RUN useradd --system --no-create-home evogym
 USER evogym
 

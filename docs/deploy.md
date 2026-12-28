@@ -35,7 +35,7 @@ nano .env.production   # reemplaza cada change-me con: openssl rand -hex 32
                        # API_DOMAIN=api.tudominio.com
                        # EVOGYM_ADMIN_RECOVERY_BASE_URL=https://app.tudominio.com/admin
                        # (debe terminar en /admin: ahí vive la página de aprobación y recuperación)
-docker compose -f docker-compose.prod.yml --env-file .env.production build api
+EVOGYM_VERSION=$(git rev-parse --short HEAD) docker compose -f docker-compose.prod.yml --env-file .env.production build api
 docker compose -f docker-compose.prod.yml --env-file .env.production up -d postgres_prod
 docker compose -f docker-compose.prod.yml --env-file .env.production run --rm migrate
 sh deploy/create-app-role.sh
@@ -103,11 +103,13 @@ Después: Custom domains → `app.tudominio.com`.
 ```bash
 /usr/local/bin/evogym-backup   # respaldo antes de migrar
 git pull
-docker compose -f docker-compose.prod.yml --env-file .env.production build api
+EVOGYM_VERSION=$(git rev-parse --short HEAD) docker compose -f docker-compose.prod.yml --env-file .env.production build api
 docker compose -f docker-compose.prod.yml --env-file .env.production run --rm migrate
 sh deploy/create-app-role.sh   # da permisos a la API sobre las tablas nuevas
 docker compose -f docker-compose.prod.yml --env-file .env.production up -d
 ```
+
+`EVOGYM_VERSION` es la versión que muestra **Desarrollador → Accesos y entrega**.
 
 ### Dar acceso al monitor del desarrollador
 
@@ -128,6 +130,8 @@ install -m 700 deploy/evogym-backup.sh /usr/local/bin/evogym-backup
 echo '7 * * * * root /usr/local/bin/evogym-backup >> /var/log/evogym-backup.log 2>&1' > /etc/cron.d/evogym-backup
 /usr/local/bin/evogym-backup   # primer respaldo y prueba
 ```
+
+Cada respaldo correcto queda anotado en la base, y **Desarrollador → Accesos y entrega** muestra el último. Si actualizas el script, repite el `install` de arriba.
 
 Restaurar en una base nueva para comprobar un respaldo:
 

@@ -20,7 +20,10 @@ services:
       retries: 5
 
   api:
-    build: ./api
+    build:
+      context: ./api
+      args:
+        EVOGYM_VERSION: ${EVOGYM_VERSION:-}
     image: evogym-api:latest
     container_name: evogym-api
     restart: always

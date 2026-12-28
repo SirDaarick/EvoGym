@@ -279,6 +279,9 @@ class _SmtpDelivery:
         self._send(email, "EvoGym: nueva sesión de administrador",
                    "Se abrió una nueva sesión de administrador y la anterior se cerró. Si no fuiste tú, cambia tu contraseña.")
 
+    def send_test_email(self, email: str):
+        self._send(email, "EvoGym: prueba de correo", "Si lees esto, EvoGym ya puede enviar correos.")
+
 
 def create_app(settings: Settings | None = None, *, recovery_delivery=None) -> FastAPI:
     configuration = settings or get_settings()

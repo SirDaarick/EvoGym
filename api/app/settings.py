@@ -23,6 +23,8 @@ class Settings(BaseSettings):
         validation_alias="EVOGYM_ENV",
     )
     debug: bool = False
+    # Commit the image was built from (docker build argument EVOGYM_VERSION).
+    version: str | None = None
     database_url: SecretStr | None = None
     admin_token_signing_secret: SecretStr | None = None
     admin_session_ttl_seconds: int | None = Field(default=None, ge=60, le=86400)

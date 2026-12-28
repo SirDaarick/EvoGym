@@ -33,6 +33,18 @@ export interface SystemStatus {
   reports_open: number;
   services: { name: string; configured: boolean }[];
 }
+export interface DeveloperAccount {
+  id: string; login: string; is_owner: boolean; is_developer: boolean; active: boolean; locked: boolean;
+  last_login_at: string | null; recovery_email: string; can_recover: boolean;
+}
+export type RecoveryState = 'waiting' | 'used' | 'expired' | 'replaced' | 'failed';
+export type RecoveryResult = 'sent' | 'logged' | 'recent' | 'failed';
+export type EmailTestResult = 'sent' | 'auth' | 'connection' | 'rejected';
+export interface DeveloperAccessData {
+  accounts: DeveloperAccount[];
+  recoveries: { id: string; login: string; created_at: string; state: RecoveryState }[];
+  email_delivery: 'none' | 'operator_log' | 'smtp'; version: string | null; last_backup_at: string | null;
+}
 
 const BASE = '/api/v1/developer';
 
@@ -46,6 +58,11 @@ export const listOwnReports = (request: ApiRequest) =>
 
 export const getSystemStatus = (request: ApiRequest, hours: number) =>
   requestJson<SystemStatus>(request, `${BASE}/status?hours=${hours}`);
+export const getDeveloperAccess = (request: ApiRequest) => requestJson<DeveloperAccessData>(request, `${BASE}/access`);
+export const sendAccountRecovery = (request: ApiRequest, id: string) =>
+  requestJson<{ result: RecoveryResult }>(request, `${BASE}/access/${encodeURIComponent(id)}/recovery`, { method: 'POST' });
+export const sendTestEmail = (request: ApiRequest) =>
+  requestJson<{ result: EmailTestResult; recovery_email: string }>(request, `${BASE}/access/email-test`, { method: 'POST' });
 export const listEvents = (request: ApiRequest, level: EventLevel | '', before?: number) => {
   const query = new URLSearchParams({ ...(level ? { level } : {}), ...(before ? { before: String(before) } : {}) });
   return requestJson<{ events: SystemEventItem[]; next_before: number | null }>(request, `${BASE}/events?${query}`);

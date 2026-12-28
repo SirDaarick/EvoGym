@@ -10,10 +10,11 @@ import { StatTile } from '../../shared/StatTile';
 import { handleTabKeyDown } from '../../shared/tabNavigation';
 import { Badge, Button, EmptyState, FormField, Notice, PageHeader, Panel, TableRegion, type Tone } from '../../shared/ui';
 import { REPORT_STATUS } from '../support/reportStatus';
+import { DeveloperAccess } from './DeveloperAccess';
 import './Developer.css';
 
 const PERIODS = [{ hours: 24, label: '24 horas' }, { hours: 168, label: '7 días' }, { hours: 720, label: '30 días' }];
-const TABS = [['status', 'Estado'], ['errors', 'Errores'], ['reports', 'Reportes'], ['events', 'Registro']] as const;
+const TABS = [['status', 'Estado'], ['errors', 'Errores'], ['reports', 'Reportes'], ['events', 'Registro'], ['access', 'Accesos y entrega']] as const;
 type Tab = typeof TABS[number][0];
 const EVENT_LABELS: Record<string, string> = {
   started: 'El servidor arrancó', stopped: 'El servidor se detuvo', failed: 'Petición con error',
@@ -89,6 +90,7 @@ export function Developer({ request }: { request: ApiRequest }) {
     <div id="developer-panel" role="tabpanel" aria-labelledby={`developer-tab-${tab}`} className="developer-panel">
       {tab === 'reports' ? <Reports request={request} onChanged={load} />
         : tab === 'events' ? <Events request={request} />
+        : tab === 'access' ? <DeveloperAccess request={request} />
           : !data ? !failed && <Panel><p role="status">Cargando el estado del sistema…</p></Panel>
             : tab === 'errors' ? <Errors request={request} items={data.errors} onChanged={load} />
               : <Status data={data} byDay={status.hours > 48} />}

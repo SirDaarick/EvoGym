@@ -141,6 +141,8 @@ def test_smtp_delivery_sends_approval_link_over_starttls(monkeypatch):
     assert sent[0] == ("connect", "smtp.example.test", 587)
     assert sent[1] == ("starttls",) and sent[2] == ("login", "mailer", "pw")
     assert sent[3][1] == "owner@example.test" and "approval_token=abc" in sent[3][2]
+    delivery.send_test_email("dev@example.test")
+    assert sent[-1][:2] == ("send", "dev@example.test")
 
     with pytest.raises(RuntimeError, match="EVOGYM_SMTP_HOST"):
         create_app(Settings(database_url=SecretStr("sqlite+pysqlite:///:memory:"), environment="test",
