@@ -2,13 +2,14 @@ from datetime import timezone
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from pydantic import ValidationError
 from uuid import UUID
 
 from app.api.deps import client_key
 from app.auth import admin_login as service
 from app.auth.admin import AdminLoginPending
+from app.auth.owner import validate_owner_password
 
 router = APIRouter(prefix="/api/v1/auth", tags=["authentication"])
 
@@ -50,7 +51,13 @@ class RecoveryStartBody(BaseModel):
 class RecoveryCompleteBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     token: str = Field(min_length=43, max_length=43)
-    new_password: str = Field(min_length=14, max_length=4096)
+    new_password: str = Field(max_length=4096)
+
+    @field_validator("new_password")
+    @classmethod
+    def _policy(cls, value: str) -> str:
+        validate_owner_password(value)
+        return value
 
 
 def _configured(request: Request):

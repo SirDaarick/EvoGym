@@ -56,7 +56,7 @@ curl -H "X-Origin-Auth: <ORIGIN_SECRET>" https://api.tudominio.com/health/ready
 docker compose -f docker-compose.prod.yml --env-file .env.production run --rm api python -m app.cli.bootstrap_owner --production
 ```
 
-Pide correo de acceso, correo de recuperación (dos veces), la frase `CREAR DUENO` y la contraseña (mínimo 14 caracteres).
+Pide correo de acceso, correo de recuperación (dos veces), la frase `CREAR DUENO` y la contraseña (mínimo 10 caracteres, con 3 de estos: minúsculas, mayúsculas, números y símbolos).
 
 ### Pasar la propiedad a otra persona
 

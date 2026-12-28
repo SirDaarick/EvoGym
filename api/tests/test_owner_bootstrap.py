@@ -1,7 +1,9 @@
 from sqlalchemy import create_engine, select, func
 import pytest
+from pydantic import ValidationError
 
-from app.auth.owner import bootstrap_owner
+from app.api.admin_auth import RecoveryCompleteBody
+from app.auth.owner import bootstrap_owner, validate_owner_password
 from app.auth.passwords import verify_admin_password
 from app.db.base import Base
 from app.db.models import AdminPasswordCredential, OrganizationOwner, RoleGrant, StaffUser
@@ -50,10 +52,20 @@ def test_bootstrap_is_one_time_and_failure_leaves_no_second_identity(tmp_path):
         engine.dispose()
 
 
+def test_administrator_passwords_need_ten_characters_and_three_kinds():
+    validate_owner_password("Synthetic1")
+    RecoveryCompleteBody(token="a" * 43, new_password="Synthetic1")
+    with pytest.raises(ValueError, match="at least 10 characters"):
+        validate_owner_password("Syntheti1")
+    for weak in ("Syntheti1", "synthetic-only", "SYNTHETIC1"):
+        with pytest.raises(ValidationError):
+            RecoveryCompleteBody(token="a" * 43, new_password=weak)
+
+
 def test_bootstrap_requires_migration_slot_and_secure_password(tmp_path):
     engine, factory = _store(tmp_path)
     try:
-        with pytest.raises(ValueError, match="at least 14 characters"):
+        with pytest.raises(ValueError, match="at least 10 characters"):
             bootstrap_owner(factory, "owner@example.test", "recovery@example.test", "weak")
         with factory.begin() as session:
             session.query(OrganizationOwner).delete()

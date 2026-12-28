@@ -162,8 +162,8 @@ def validate_owner_password(password: str) -> None:
     classes = sum(bool(pattern.search(password)) for pattern in (
         re.compile(r"[a-z]"), re.compile(r"[A-Z]"), re.compile(r"[0-9]"), re.compile(r"[^A-Za-z0-9]"),
     ))
-    if len(password) < 14 or classes < 3:
-        raise ValueError("Password must be at least 14 characters and use at least three character classes.")
+    if len(password) < 10 or classes < 3:
+        raise ValueError("Password must be at least 10 characters and use at least three character classes.")
 
 
 def bootstrap_owner(session_factory, login_identifier: str, recovery_email: str, password: str,

@@ -260,7 +260,7 @@ def test_admin_password_recovery_keeps_the_station_working(tmp_path):
             from app.db.models import AdminRecoveryToken
             session.scalar(select(AdminRecoveryToken)).delivery_status = "sent"
         assert gym.client.post("/api/v1/auth/recovery/complete",
-                               json={"token": token, "new_password": "another-synthetic-password"}).status_code == 204
+                               json={"token": token, "new_password": "Another-synthetic-password"}).status_code == 204
         _valid(gym, ana)
         assert _enter(gym, gym.beto_profile, "135791").status_code == 201
 

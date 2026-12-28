@@ -117,17 +117,17 @@ def test_recovery_completion_changes_password_and_revokes_all_owned_sessions_ato
             other_admin = approved_admin_session(client, delivery, "other@example.invalid", "other-admin-password")
             started = client.post("/api/v1/auth/recovery/start", json={"login_identifier": "owner@example.invalid"})
             token = delivery.messages[0][1].split("token=", 1)[1]
-            completed = client.post("/api/v1/auth/recovery/complete", json={"token": token, "new_password": "replacement-password"})
+            completed = client.post("/api/v1/auth/recovery/complete", json={"token": token, "new_password": "Replacement-password"})
             assert started.status_code == 202 and completed.status_code == 204
-            replay = client.post("/api/v1/auth/recovery/complete", json={"token": token, "new_password": "another-password"})
+            replay = client.post("/api/v1/auth/recovery/complete", json={"token": token, "new_password": "Another-password"})
             assert replay.status_code == 400
             assert client.get("/api/v1/admin/sessions", headers={"Authorization": f"Bearer {first_admin.json()['access_token']}"}).status_code == 401
             assert client.get("/api/v1/admin/sessions", headers={"Authorization": f"Bearer {pin_session.token}"}).status_code == 401
             assert client.get("/api/v1/admin/sessions", headers={"Authorization": f"Bearer {other_admin.json()['access_token']}"}).status_code == 200
-            replacement = approved_admin_session(client, delivery, password="replacement-password")
+            replacement = approved_admin_session(client, delivery, password="Replacement-password")
         with factory() as session:
             credential = session.scalar(select(AdminPasswordCredential).where(AdminPasswordCredential.staff_id == target_id))
-            assert verify_admin_password("replacement-password", credential.password_hash)
+            assert verify_admin_password("Replacement-password", credential.password_hash)
             assert session.scalar(select(StaffSession).where(StaffSession.staff_id == target_id, StaffSession.revoked_at.is_(None))) is not None
             assert session.scalar(select(StaffSession).where(StaffSession.staff_id == other_id, StaffSession.revoked_at.is_(None))) is not None
     finally:
@@ -151,7 +151,7 @@ def test_expired_and_unverified_email_recovery_tokens_fail_closed(tmp_path):
                 token_row.created_at = datetime(1999, 1, 1, tzinfo=timezone.utc)
                 token_row.expires_at = datetime(2000, 1, 1, tzinfo=timezone.utc)
                 session.scalar(select(AdminPasswordCredential).where(AdminPasswordCredential.staff_id == staff_id)).recovery_email_verified_at = None
-            response = client.post("/api/v1/auth/recovery/complete", json={"token": token, "new_password": "replacement-value"})
+            response = client.post("/api/v1/auth/recovery/complete", json={"token": token, "new_password": "Replacement-value"})
             assert response.status_code == 400
             assert "replacement" not in response.text
     finally:
