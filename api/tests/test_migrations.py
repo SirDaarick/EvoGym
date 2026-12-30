@@ -17,7 +17,7 @@ import pytest
 
 
 API_DIR = Path(__file__).resolve().parents[1]
-LATEST_REVISION = "0076_trusted_device_attempts"
+LATEST_REVISION = "0077_admin_password_changed"
 
 
 def test_migration_graph_has_one_head_with_distinct_admin_and_staff_revision_ids():

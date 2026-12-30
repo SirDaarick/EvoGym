@@ -39,6 +39,11 @@ Status values used below: **Live**, **Partial** (mixed live/demo), **Demo-only**
 - **Gap:** account-existence policy is unresolved (D-025).
 - **Code:** `features/auth/AdminRecoveryPage.tsx` — `admin_auth.py:134,141`.
 
+### 1.2b Admin password change
+- **Actor:** signed-in admin. **Status:** Live.
+- **Ideal flow:** "Cambiar contraseña" in the side menu asks for the current password and the new one twice. This session stays open; every other session, waiting device approval and recovery link of that account ends. Wrong current passwords count towards the account lockout.
+- **Code:** `features/auth/ChangePasswordModal.tsx` — `api/admin_password.py`, `auth/password_change.py`.
+
 ### 1.3 Reception computer: profile pick + PIN
 - **Actor:** receptionist (an admin authorizes the PC once). **Status:** Live.
 - **Ideal flow:**

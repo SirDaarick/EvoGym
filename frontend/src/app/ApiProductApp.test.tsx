@@ -60,6 +60,17 @@ describe('API product routes', () => {
     });
   });
 
+  it('offers the password change to the Admin and not to employees', async () => {
+    const view = render(<MemoryRouter initialEntries={['/owner/overview']}><ProductRoutes /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole('button', { name: 'Cambiar contraseña' }));
+    expect(await screen.findByLabelText('Contraseña actual')).toBeInTheDocument();
+    view.unmount();
+    access.principal = { kind: 'employee', branch: { branch_id: 'branch-1' }, session: { purpose: 'reception', accessToken: 'session-token' }, identity: { id: 'staff-1', display_name: 'Ana' } };
+    render(<MemoryRouter initialEntries={['/reception/none']}><ProductRoutes /></MemoryRouter>);
+    expect(await screen.findByRole('button', { name: 'Cambiar perfil' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cambiar contraseña' })).not.toBeInTheDocument();
+  });
+
   it('mounts the live owner overview with the authenticated request', async () => {
     admin.request.mockResolvedValue(new Response('{}', { status: 503 }));
     render(<MemoryRouter initialEntries={['/owner/overview']}><ProductRoutes /></MemoryRouter>);

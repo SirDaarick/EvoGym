@@ -63,7 +63,7 @@ if _old_ck:
             "action IN ('admin_password_login_succeeded', 'admin_password_recovered', 'admin_session_revoked', "
             "'admin_device_approval_requested', 'admin_device_approved', 'admin_trusted_device_revoked', "
             "'admin_session_replaced', 'admin_refresh_reuse_detected', "
-            "'admin_totp_enabled', 'admin_totp_disabled', "
+            "'admin_totp_enabled', 'admin_totp_disabled', 'admin_password_changed', "
             "'enrollment_code_issued', 'enrollment_code_revoked', 'device_pairing_code_issued', 'device_paired', 'device_revoked')",
             name="ck_admin_auth_events_action",
         )

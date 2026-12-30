@@ -11,6 +11,7 @@ import { ApiStaffAttendance } from './ApiStaffAttendance';
 import { ApiReceptionHome } from './ApiReceptionHome';
 import { Shifts } from '../features/shifts/Shifts';
 import { Inventory } from '../features/inventory/Inventory';
+import { ChangePasswordModal } from '../features/auth/ChangePasswordModal';
 import { OwnerManagementPage } from '../features/auth/OwnerManagementPage';
 import { ApiStaffManagement } from '../features/owner/StaffManagement';
 import { ReceptionStations } from '../features/owner/staff/ReceptionStations';
@@ -96,6 +97,7 @@ export function ApiProductApp() {
   const navigate = useNavigate();
   const principal = access.principal;
   const [reporting, setReporting] = useState(false);
+  const [changingPassword, setChangingPassword] = useState(false);
   const [offlineKeyOpen, setOfflineKeyOpen] = useState(false);
   const errorRequest = !principal ? null : principal.kind === 'admin' ? admin.request : access.request;
   useEffect(() => errorRequest ? watchBrowserErrors(errorRequest) : undefined, [errorRequest]);
@@ -149,7 +151,9 @@ export function ApiProductApp() {
     }
   }
   const appSidebarItems = [
-    ...(isAdmin ? [] : [{ label: 'Clave sin internet', icon: 'key' as const, onClick: () => setOfflineKeyOpen(true) }]),
+    isAdmin
+      ? { label: 'Cambiar contraseña', icon: 'key' as const, onClick: () => setChangingPassword(true) }
+      : { label: 'Clave sin internet', icon: 'key' as const, onClick: () => setOfflineKeyOpen(true) },
     { label: 'Reportar un problema', icon: 'report' as const, onClick: () => setReporting(true) },
     { label: 'Cambiar perfil', icon: 'switch' as const, onClick: () => void switchProfile() },
     { label: 'Cerrar sesión', icon: 'logout' as const, onClick: () => void signOut() },
@@ -224,6 +228,7 @@ export function ApiProductApp() {
     </> : isAdmin ? undefined : <Button variant="secondary" title="Bloquear la pantalla y pedir el PIN" onClick={access.lock}>Bloquear</Button>}
     sidebarBottomItems={appSidebarItems}
     afterMain={<>{!monitorOnly && pathname !== '/owner/gimi' && <GimiChatWidget key={principal.identity.id} role={role} request={apiRequest} />}
-      {reporting && <ReportProblem request={apiRequest} page={pathname} onClose={() => setReporting(false)} />}<ReceptionLock onLeave={switchProfile} /></>}
+      {reporting && <ReportProblem request={apiRequest} page={pathname} onClose={() => setReporting(false)} />}
+      {isAdmin && changingPassword && <ChangePasswordModal request={apiRequest} onClose={() => setChangingPassword(false)} />}<ReceptionLock onLeave={switchProfile} /></>}
   >{!isAdmin && <OfflineKeySetup key={principal.identity.id} staffId={principal.identity.id} open={offlineKeyOpen} onOpen={() => setOfflineKeyOpen(true)} onClose={() => setOfflineKeyOpen(false)} />}{content}</ApplicationShell></AdminBranchProvider>;
 }

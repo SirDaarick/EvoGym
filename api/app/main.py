@@ -21,6 +21,7 @@ from app.observability.request_id import RequestIdMiddleware
 from app.observability.security import OperationalSecurityLogStore
 from app.db.session import create_session_factory
 from app.api.admin_auth import router as admin_auth_router
+from app.api.admin_password import router as admin_password_router
 from app.api.admin_totp import router as admin_totp_router
 from app.api.staff_credentials import router as staff_credentials_router
 from app.api.reception_auth import router as reception_auth_router
@@ -100,7 +101,7 @@ class _AuthBodyLimitMiddleware:
                        "/api/v1/owner/gimi/knowledge/upload": DOCUMENT_MAX_BYTES}
 
     def _limit(self, path: str) -> int:
-        if path in self._paths or path.startswith(("/api/v1/auth/", "/api/v1/admin/totp/")):
+        if path in self._paths or path.startswith(("/api/v1/auth/", "/api/v1/admin/totp/", "/api/v1/admin/password")):
             return self.maximum
         return self.larger.get(path, self._default)
 
@@ -363,6 +364,7 @@ def create_app(settings: Settings | None = None, *, recovery_delivery=None) -> F
     install_safe_logging(logging.getLogger("evogym.api"))
     application.include_router(build_health_router(readiness_probe))
     application.include_router(admin_auth_router)
+    application.include_router(admin_password_router)
     application.include_router(admin_totp_router)
     application.include_router(staff_credentials_router)
     application.include_router(reception_auth_router)

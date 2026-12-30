@@ -2,10 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { AdminAuthClient, AdminAuthHttpError } from '../../api/adminAuthApi';
 import { Button } from '../../shared/ui';
 import { ProfileEntryLayout } from '../staff/ProfileEntryLayout';
-
-// Same rule as validate_owner_password in the API.
-const MIN_PASSWORD_LENGTH = 10;
-const CHARACTER_KINDS = [/[a-z]/, /[A-Z]/, /[0-9]/, /[^A-Za-z0-9]/];
+import { PASSWORD_RULE, passwordProblem } from './adminPassword';
 
 export function AdminRecoveryPage({ client, token }: {
   client: AdminAuthClient;
@@ -56,11 +53,9 @@ export function AdminRecoveryPage({ client, token }: {
       confirmationRef.current?.focus();
       return;
     }
-    const tooShort = password.length < MIN_PASSWORD_LENGTH;
-    if (tooShort || CHARACTER_KINDS.filter(kind => kind.test(password)).length < 3) {
-      setError(tooShort
-        ? `La contraseña debe tener al menos ${MIN_PASSWORD_LENGTH} caracteres.`
-        : 'Combina al menos 3: minúsculas, mayúsculas, números o símbolos.');
+    const problem = passwordProblem(password);
+    if (problem) {
+      setError(problem);
       setInvalidField('password');
       passwordRef.current?.focus();
       return;
@@ -100,7 +95,7 @@ export function AdminRecoveryPage({ client, token }: {
   const description = token
     ? (done
       ? 'Se cerraron todas tus sesiones. Entra de nuevo con tu contraseña nueva.'
-      : `Usa al menos ${MIN_PASSWORD_LENGTH} caracteres y combina 3 de estos: minúsculas, mayúsculas, números y símbolos. Se cerrarán todas tus sesiones.`)
+      : `${PASSWORD_RULE} Se cerrarán todas tus sesiones.`)
     : (done
       ? 'Si la cuenta existe, te enviamos un correo con los pasos. Revisa también el correo no deseado.'
       : 'Escribe tu correo o usuario. Si la cuenta existe, te enviaremos un correo con los pasos.');
