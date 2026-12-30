@@ -17,7 +17,7 @@ Runners: `api/.venv/Scripts/python.exe -m pytest` from `api/`; `npx vitest run`,
 - **S9** One active employee session per station: a new PIN entry closes the previous one.
 - **S10** Reception locks only with the "Bloquear" button and asks for the PIN. The sale in progress stays on screen and the cash shift is not touched. An idle Admin is signed out after 15 minutes on a station and never elsewhere (2026-12-29).
 - **S11** An unauthorized device shows only the Admin form and the code entry, never profiles.
-- **S12** The previous way (Admin session open on the computer, employees enter by PIN) keeps working until that computer is authorized, so reception is never left out. "Cambiar perfil" from the Admin profile ends that session since 2026-12-24.
+- **S12** The previous way (Admin session open on the computer, employees enter by PIN) keeps working until that computer is authorized, so reception is never left out. "Cambiar perfil" from the Admin profile shows the profile list and keeps that session, except on an authorized device, where it ends (2026-12-29).
 
 ## Tasks
 
@@ -41,5 +41,6 @@ Runners: `api/.venv/Scripts/python.exe -m pytest` from `api/`; `npx vitest run`,
 - 2026-12-12 Independent verifier: S1-S9, S11, S12 pass; one S10 blocker (an unlock during an outage replaced the live session) fixed in 250ffef with `ReceptionOutage.test.tsx` (RED on the old code).
 - 2026-12-12 Full suites on the final code: backend green with disposable Postgres (16 stale or environment failures fixed or rerun green), frontend 948 passed. New web against the previous API also keeps the old way of entering working.
 - 2026-12-29 (user, verbatim) "es que no me agrada nada lo de la inactividad" and "si hazlo asi, para que sea comodo": S10 rewritten. An Admin session due for renewal while offline now waits for the connection. Risk: item 2 (auth).
+- 2026-12-29 (user, verbatim) "lo pongo para cambiar de perfil y me pide usuario y contraseña, pero yo quiero ver los cuadritos de los perfiles para seleccionar uno y entrar con pin": S12 rewritten. Risk: item 2 (auth).
 - 2026-12-12 Pushed to `main` (947c292). Pending: deploy the API to the VPS and authorize the reception PC. Risk: item 2 (auth).
 - 2026-12-18 (user, verbatim) "Sí, las tres": S10 idle time raised to 15 minutes with a "Bloquear" button, phone pairing by QR or link with explicit confirmation, and visible pairing text. An independent verifier found that browser Back removed the lock without a PIN (also before this change); the lock now lives in `ProductAccessProvider`, pinned by `RootApp.test.tsx` (RED first). Frontend 952 passed. Pending: manual checks in `docs/ROADMAP.md` T7.8. Risk: item 2 (auth).

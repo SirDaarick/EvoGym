@@ -100,8 +100,36 @@ describe('RootApp product access boundary', () => {
     await enterAsAdmin();
     expect(await screen.findByRole('heading', { name: 'Resumen del negocio' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Cambiar perfil' }));
-    await waitFor(() => expect(paths.some(path => path.endsWith('/logout'))).toBe(true));
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Admin Evo · Admin' })).not.toBeInTheDocument());
+    expect(await screen.findByRole('button', { name: 'Ana Perez · Personal' })).toBeInTheDocument();
+    expect(paths.some(path => path.endsWith('/logout'))).toBe(false);
+    // Going back to the Admin area still needs the password.
+    fireEvent.click(screen.getByRole('button', { name: 'Admin Evo · Admin' }));
+    expect(screen.getByLabelText('Contraseña')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Resumen del negocio' })).not.toBeInTheDocument();
+  });
+
+  it('signs the Admin out when changing profiles on a reception computer and lists its people', async () => {
+    const adminChoice = { id: adminId, kind: 'admin', display_name: 'Admin Evo', is_owner: false, can_manage_employees: true, branch_profiles: [] };
+    const paths: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const path = new URL(String(input)).pathname;
+      paths.push(path);
+      if (path === '/api/v1/auth/refresh') return response(401);
+      if (path === '/api/v1/auth/logout') return response(204);
+      if (path === '/api/v1/auth/sessions') return response(201, { access_token: 'x'.repeat(43), token_type: 'bearer', expires_at: new Date(Date.now() + 3600000).toISOString() });
+      if (path === '/api/v1/auth/profile-access/context') return response(200, { identities: [identity], device: { kind: 'station', branch_id: id, branch_name: 'Centro' } });
+      if (path === '/api/v1/admin/profile-access/choices') return response(200, { current_identity_id: adminId, identities: [adminChoice, identity] });
+      throw new Error(`Unexpected request: ${path}`);
+    }));
+    render(<MemoryRouter><RootApp /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole('button', { name: 'Entrar como Admin' }));
+    fireEvent.change(screen.getByLabelText('Usuario Admin'), { target: { value: 'admin@example.test' } });
+    fireEvent.change(screen.getByLabelText('Contraseña'), { target: { value: 'synthetic-only' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Iniciar sesión Admin' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Cambiar perfil' }));
+    expect(await screen.findByRole('button', { name: 'Ana Perez · Personal' })).toBeInTheDocument();
+    expect(paths.some(path => path.endsWith('/logout'))).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Admin Evo · Admin' })).not.toBeInTheDocument();
   });
   it('enters a paired employee only after PIN and provides full application operational access', async () => {
     localStorage.clear(); sessionStorage.clear();

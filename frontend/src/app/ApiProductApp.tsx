@@ -132,8 +132,9 @@ export function ApiProductApp() {
     }
   }
   async function switchProfile() {
-    // Whoever uses this computer next must not find the Admin session open.
-    await (isAdmin ? access.exit() : access.leaveProfile());
+    // On a shared device the next person must not find the Admin session open. Elsewhere it stays, because it is
+    // what lists the profiles; entering any of them still needs its PIN or the Admin password.
+    await (isAdmin && access.device ? access.exit() : access.leaveProfile());
     navigate('/profiles');
   }
   async function unlinkDevice() {
