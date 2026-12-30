@@ -77,7 +77,10 @@ export function AdminSessionProvider({ client, children }: AdminSessionProviderP
     if (status !== 'authenticated' || expiresAt === null) return;
     const current = generation.current;
     const delay = Math.max(0, expiresAt - Date.now() - 30_000);
-    timer.current = window.setTimeout(() => {
+    const renew = () => {
+      if (generation.current !== current) return;
+      // A computer that wakes up before its network must not lose the session: nothing is sent until it is back.
+      if (!navigator.onLine) { window.addEventListener('online', renew, { once: true }); return; }
       void client.refresh().then(session => {
         if (generation.current !== current) return;
         setError(null);
@@ -91,8 +94,9 @@ export function AdminSessionProvider({ client, children }: AdminSessionProviderP
         setError(reason instanceof Error ? reason : new Error('Tu sesión terminó. Inicia sesión de nuevo.'));
         setStatus(reason instanceof AdminAuthHttpError && reason.status === 401 ? 'unauthenticated' : 'error');
       });
-    }, delay);
-    return clearTimer;
+    };
+    timer.current = window.setTimeout(renew, delay);
+    return () => { clearTimer(); window.removeEventListener('online', renew); };
   }, [client, clearTimer, expiresAt, status]);
 
   const signIn = useCallback(async (loginIdentifier: string, password: string, category?: AdminSessionCategory) => {

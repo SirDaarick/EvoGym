@@ -15,7 +15,7 @@ Runners: `api/.venv/Scripts/python.exe -m pytest` from `api/`; `npx vitest run`,
 - **S7** Entering as Admin always requires the password, except when reloading the same tab that already entered.
 - **S8** `POST /api/v1/auth/staff/sessions` (PIN without any device check) is removed.
 - **S9** One active employee session per station: a new PIN entry closes the previous one.
-- **S10** Reception locks after 15 minutes without activity, or at once with the "Bloquear" button, and asks for the PIN. The sale in progress stays on screen and the cash shift is not touched. An idle Admin is signed out instead: after 5 minutes on a station, 15 anywhere else (2026-12-24).
+- **S10** Reception locks only with the "Bloquear" button and asks for the PIN. The sale in progress stays on screen and the cash shift is not touched. An idle Admin is signed out after 15 minutes on a station and never elsewhere (2026-12-29).
 - **S11** An unauthorized device shows only the Admin form and the code entry, never profiles.
 - **S12** The previous way (Admin session open on the computer, employees enter by PIN) keeps working until that computer is authorized, so reception is never left out. "Cambiar perfil" from the Admin profile ends that session since 2026-12-24.
 
@@ -40,5 +40,6 @@ Runners: `api/.venv/Scripts/python.exe -m pytest` from `api/`; `npx vitest run`,
 - 2026-12-12 Audit fixes: 48a4cb9 (Gimi replied with model instructions, and "así no" confirmed a draft), df7b4f4 (backup codes unusable after the signing secret changed), dcb6750 (unused login screens, clearer verification and pairing steps).
 - 2026-12-12 Independent verifier: S1-S9, S11, S12 pass; one S10 blocker (an unlock during an outage replaced the live session) fixed in 250ffef with `ReceptionOutage.test.tsx` (RED on the old code).
 - 2026-12-12 Full suites on the final code: backend green with disposable Postgres (16 stale or environment failures fixed or rerun green), frontend 948 passed. New web against the previous API also keeps the old way of entering working.
+- 2026-12-29 (user, verbatim) "es que no me agrada nada lo de la inactividad" and "si hazlo asi, para que sea comodo": S10 rewritten. An Admin session due for renewal while offline now waits for the connection. Risk: item 2 (auth).
 - 2026-12-12 Pushed to `main` (947c292). Pending: deploy the API to the VPS and authorize the reception PC. Risk: item 2 (auth).
 - 2026-12-18 (user, verbatim) "Sí, las tres": S10 idle time raised to 15 minutes with a "Bloquear" button, phone pairing by QR or link with explicit confirmation, and visible pairing text. An independent verifier found that browser Back removed the lock without a PIN (also before this change); the lock now lives in `ProductAccessProvider`, pinned by `RootApp.test.tsx` (RED first). Frontend 952 passed. Pending: manual checks in `docs/ROADMAP.md` T7.8. Risk: item 2 (auth).

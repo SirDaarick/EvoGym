@@ -3,22 +3,25 @@ import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ReceptionLock } from './ReceptionLock';
 
-const { access } = vi.hoisted(() => ({ access: { principal: null as any, device: null as any, enter: vi.fn() } }));
+const { access } = vi.hoisted(() => ({ access: { principal: null as any, device: null as any, lock: () => {}, enter: vi.fn() } }));
 vi.mock('./ProductAccessProvider', () => ({ useProductAccess: () => {
   const [locked, setLocked] = useState(false);
-  return { ...access, locked, lock: () => setLocked(true), enter: async (...args: unknown[]) => { const outcome = await access.enter(...args); setLocked(false); return outcome; } };
+  access.lock = () => setLocked(true);
+  return { ...access, locked, enter: async (...args: unknown[]) => { const outcome = await access.enter(...args); setLocked(false); return outcome; } };
 } }));
 
 const employee = (purpose: string) => ({
   kind: 'employee', identity: { id: 'ana', display_name: 'Ana Perez' }, branch: { profile_id: 'p', branch_id: 'b', branch_name: 'Centro' },
   session: { purpose, accessToken: 'token' },
 });
+const admin = { kind: 'admin', identity: { id: 'admin', display_name: 'Admin' } };
 const MINUTE = 60_000;
 
 function Sale() {
   const [items, setItems] = useState(0);
   return <button type="button" onClick={() => setItems(value => value + 1)}>Venta: {items}</button>;
 }
+const LockButton = () => <button type="button" onClick={() => access.lock()}>Bloquear</button>;
 const pinField = () => screen.queryByLabelText('Ingresa el PIN de seis dígitos para Ana Perez');
 
 describe('reception inactivity lock', () => {
@@ -32,15 +35,15 @@ describe('reception inactivity lock', () => {
   });
   afterEach(() => vi.useRealTimers());
 
-  it('asks for the PIN after fifteen idle minutes and keeps the sale in progress', async () => {
-    render(<><Sale /><ReceptionLock onLeave={onLeave} /></>);
+  it('locks only on request, never by itself, and keeps the sale in progress', async () => {
+    render(<><Sale /><LockButton /><ReceptionLock onLeave={onLeave} /></>);
     const sale = screen.getByRole('button', { name: 'Venta: 0' });
     fireEvent.click(sale);
-    act(() => { vi.advanceTimersByTime(14 * MINUTE); });
+    act(() => { vi.advanceTimersByTime(60 * MINUTE); });
+    vi.setSystemTime(Date.now() + 8 * 60 * MINUTE);
     fireEvent.pointerDown(sale);
-    act(() => { vi.advanceTimersByTime(14 * MINUTE); });
     expect(pinField()).toBeNull();
-    act(() => { vi.advanceTimersByTime(MINUTE + 5_000); });
+    fireEvent.click(screen.getByRole('button', { name: 'Bloquear' }));
     expect(pinField()).not.toBeNull();
 
     access.enter.mockRejectedValueOnce(new Error('denied'));
@@ -55,13 +58,6 @@ describe('reception inactivity lock', () => {
     expect(onLeave).not.toHaveBeenCalled();
   });
 
-  it('locks on the first touch after the computer slept instead of counting it as activity', () => {
-    render(<><Sale /><ReceptionLock onLeave={onLeave} /></>);
-    vi.setSystemTime(Date.now() + 20 * MINUTE);
-    fireEvent.pointerDown(screen.getByRole('button', { name: 'Venta: 0' }));
-    expect(pinField()).not.toBeNull();
-  });
-
   it('never locks an employee phone', () => {
     access.principal = employee('phone');
     access.device = { kind: 'phone' };
@@ -71,18 +67,32 @@ describe('reception inactivity lock', () => {
     expect(onLeave).not.toHaveBeenCalled();
   });
 
-  it('signs out an idle Admin, sooner on a reception computer than on their own', () => {
-    access.principal = { kind: 'admin', identity: { id: 'admin', display_name: 'Admin' } };
-    const { unmount } = render(<ReceptionLock onLeave={onLeave} />);
-    act(() => { vi.advanceTimersByTime(6 * MINUTE); });
-    expect(onLeave).toHaveBeenCalledTimes(1);
-    unmount();
-    onLeave.mockClear();
-    access.device = null;
+  it('signs out an Admin after fifteen idle minutes on a reception computer', () => {
+    access.principal = admin;
     render(<ReceptionLock onLeave={onLeave} />);
     act(() => { vi.advanceTimersByTime(14 * MINUTE); });
+    fireEvent.pointerDown(document.body);
+    act(() => { vi.advanceTimersByTime(14 * MINUTE); });
     expect(onLeave).not.toHaveBeenCalled();
-    act(() => { vi.advanceTimersByTime(2 * MINUTE); });
+    act(() => { vi.advanceTimersByTime(MINUTE + 5_000); });
     expect(onLeave).toHaveBeenCalledTimes(1);
+  });
+
+  it('signs out an Admin on the first touch after the reception computer slept', () => {
+    access.principal = admin;
+    render(<ReceptionLock onLeave={onLeave} />);
+    vi.setSystemTime(Date.now() + 20 * MINUTE);
+    fireEvent.pointerDown(document.body);
+    expect(onLeave).toHaveBeenCalledTimes(1);
+  });
+
+  it('never signs out an idle Admin on their own computer', () => {
+    access.principal = admin;
+    access.device = null;
+    render(<ReceptionLock onLeave={onLeave} />);
+    act(() => { vi.advanceTimersByTime(60 * MINUTE); });
+    vi.setSystemTime(Date.now() + 8 * 60 * MINUTE);
+    fireEvent.pointerDown(document.body);
+    expect(onLeave).not.toHaveBeenCalled();
   });
 });

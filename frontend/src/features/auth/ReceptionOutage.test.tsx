@@ -15,7 +15,7 @@ const API = 'https://api.example.test';
 const identities = [{ id: E, kind: 'employee', display_name: 'Ana Perez', is_owner: false, can_manage_employees: false, branch_profiles: [{ profile_id: P, branch_id: B, branch_name: 'Centro' }] }];
 const json = (status: number, body?: unknown) => new Response(body === undefined ? null : JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
-afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+afterEach(() => { vi.restoreAllMocks(); });
 
 it('keeps the server session when the screen is unlocked during an internet outage', async () => {
   let online = true;
@@ -37,7 +37,6 @@ it('keeps the server session when the screen is unlocked during an internet outa
   }) as unknown as typeof fetch;
   let access!: ReturnType<typeof useProductAccess>;
   function Probe() { access = useProductAccess(); return access.principal ? <ReceptionLock onLeave={access.leaveProfile} /> : null; }
-  vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setInterval', 'clearInterval', 'Date'] });
   render(<MemoryRouter><ProductAccessProvider client={new AdminAuthClient({ apiOrigin: API, fetchImpl })} apiOrigin={API} fetchImpl={fetchImpl}><Probe /></ProductAccessProvider></MemoryRouter>);
   await waitFor(() => expect(access.loading).toBe(false));
   await act(async () => { await access.enter(access.identities[0], access.identities[0].branch_profiles[0], '246810'); });
@@ -46,10 +45,7 @@ it('keeps the server session when the screen is unlocked during an internet outa
 
   const field = () => screen.queryByLabelText(online ? 'Ingresa el PIN de seis dígitos para Ana Perez' : 'Clave sin internet de Ana Perez');
   const lockAndUnlock = async () => {
-    // The idle timer starts again a moment after unlocking, so keep the clock moving until it fires.
-    for (let tries = 0; tries < 5 && !field(); tries++) {
-      await act(async () => { vi.advanceTimersByTime(16 * 60_000); await new Promise(resolve => setTimeout(resolve, 50)); });
-    }
+    act(() => access.lock());
     expect(field()).not.toBeNull();
     if (!online) {
       fireEvent.change(field()!, { target: { value: '246810' } });

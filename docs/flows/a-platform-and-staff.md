@@ -44,7 +44,7 @@ Status values used below: **Live**, **Partial** (mixed live/demo), **Demo-only**
 - **Ideal flow:**
   1. Admin signs in on the PC and presses "Usar esta computadora como recepción" in Personal. That Admin session ends there.
   2. The PC lists only the active employees of that branch; each one picks their profile and enters the PIN.
-  3. After 15 idle minutes, or when the employee presses "Bloquear", the screen asks for the PIN again and keeps the sale in progress. An Admin left open on that PC is signed out after 5.
+  3. When the employee presses "Bloquear", the screen asks for the PIN again and keeps the sale in progress; it never locks by itself. An Admin left open on that PC is signed out after 15 idle minutes, and never on their own computer.
 - **Rules:** the authorization lasts 90 days and every correct PIN renews it; an admin can revoke it at any time. One employee session at a time per PC. 5 failed attempts lock the profile for 5 minutes and raise an admin security alert.
 - **Code:** `features/staff/StaffProfileSelection.tsx`, `features/auth/ReceptionLock.tsx`, `features/owner/staff/ReceptionStations.tsx` — `api/profile_access.py`, `auth/profile_access.py`.
 

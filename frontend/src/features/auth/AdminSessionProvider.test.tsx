@@ -120,6 +120,29 @@ describe('AdminSessionProvider', () => {
     expect(screen.getByTestId('auth-state')).toHaveTextContent('error');
     expect(adminEntry.isMarked()).toBe(false);
   });
+  it('waits for the connection to renew a session that came due while offline', async () => {
+    vi.useFakeTimers({ now: new Date() });
+    adminEntry.mark();
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+    const renewable = (token: string) => new Response(JSON.stringify({ access_token: token, token_type: 'bearer', expires_at: new Date(Date.now() + 60_000).toISOString() }), { status: 200 });
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValueOnce(renewable('access-one'));
+    const client = new AdminAuthClient({ apiOrigin: 'https://gym.example', fetchImpl });
+    render(<AdminSessionProvider client={client}><Consumer /></AdminSessionProvider>);
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    online.mockReturnValue(false);
+    await act(async () => { await vi.advanceTimersByTimeAsync(10 * 60_000); });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('auth-state')).toHaveTextContent(/^authenticated$/);
+
+    online.mockReturnValue(true);
+    fetchImpl.mockResolvedValueOnce(renewable('access-two'));
+    await act(async () => { window.dispatchEvent(new Event('online')); await vi.advanceTimersByTimeAsync(0); });
+    expect(client.getAccessToken()).toBe('access-two');
+    expect(screen.getByTestId('auth-state')).toHaveTextContent(/^authenticated$/);
+    expect(adminEntry.isMarked()).toBe(true);
+    adminEntry.clear();
+  });
+
   it('renews before server expiry and clears the session when renewal is rejected', async () => {
     vi.useFakeTimers({ now: new Date() });
     const expiresAt = new Date(Date.now() + 60_000).toISOString();

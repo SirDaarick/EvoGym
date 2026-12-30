@@ -250,7 +250,7 @@ Este documento centraliza **todas las tareas pendientes, correcciones de segurid
   - [ ] **Entrada con PIN:** un empleado entra con su PIN sin que el Admin esté presente.
   - [ ] **Botón Bloquear:** con productos en la venta, presionar Bloquear y entrar con el PIN. La venta debe seguir ahí.
   - [ ] **Botón Atrás:** con la pantalla bloqueada, presionar Atrás en el navegador. Debe seguir pidiendo el PIN.
-  - [ ] **Bloqueo por inactividad:** dejar la recepción 15 minutos sin usar. Debe pedir el PIN. Si quien quedó dentro es el Admin, su sesión debe cerrarse a los 5 minutos.
+  - [ ] **Inactividad:** dejar la recepción 20 minutos sin usar. No debe pedir el PIN. Si quien quedó dentro es el Admin, su sesión debe cerrarse a los 15 minutos; en su propio equipo no debe cerrarse.
   - [ ] **QR:** en Personal → Vincular Dispositivo → Generar nuevo, escanear el QR con un celular y tocar "Vincular este teléfono". Solo debe aparecer ese empleado.
   - [ ] **WhatsApp:** repetir con el enlace que se envía por WhatsApp. Al vincular otro celular, el anterior debe dejar de funcionar.
   - [ ] **Código usado:** abrir otra vez un enlace ya usado desde un celular sin vincular. Debe rechazarlo y permitir escribir otro código.

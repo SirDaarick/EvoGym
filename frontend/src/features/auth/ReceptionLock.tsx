@@ -7,19 +7,17 @@ import { OfflineKeyEntry } from './OfflineKey';
 import { useProductAccess } from './ProductAccessProvider';
 import './ReceptionLock.css';
 
-// On the shared reception computer an Admin session exposes more, so it closes sooner than a screen locks.
-const ADMIN_ON_STATION_IDLE_MS = 5 * 60_000;
-const IDLE_MS = 15 * 60_000;
+const ADMIN_ON_STATION_IDLE_MS = 15 * 60_000;
 const ACTIVITY = ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart'] as const;
 
-function useIdle(enabled: boolean, idleMs: number, onIdle: () => void) {
+function useIdle(enabled: boolean, onIdle: () => void) {
   const callback = useRef(onIdle);
   useEffect(() => { callback.current = onIdle; });
   useEffect(() => {
     if (!enabled) return;
     let last = Date.now();
     // Timers stop while the computer sleeps, so the elapsed time is checked before any activity counts.
-    const check = () => { if (Date.now() - last >= idleMs) { last = Date.now(); callback.current(); return true; } return false; };
+    const check = () => { if (Date.now() - last >= ADMIN_ON_STATION_IDLE_MS) { last = Date.now(); callback.current(); return true; } return false; };
     const touch = () => { if (!check()) last = Date.now(); };
     const timer = window.setInterval(check, 5_000);
     ACTIVITY.forEach(name => window.addEventListener(name, touch, { capture: true, passive: true }));
@@ -27,12 +25,12 @@ function useIdle(enabled: boolean, idleMs: number, onIdle: () => void) {
       window.clearInterval(timer);
       ACTIVITY.forEach(name => window.removeEventListener(name, touch, { capture: true }));
     };
-  }, [enabled, idleMs]);
+  }, [enabled]);
 }
 
 /**
- * Reception is a shared screen. After fifteen idle minutes, or on request, it asks for the PIN on top of the page,
- * which stays mounted so the sale in progress is kept. An idle Admin is signed out instead, on any computer.
+ * On request ("Bloquear"), reception asks for the PIN on top of the page, which stays mounted so the sale in progress
+ * is kept. Nothing closes by inactivity except an Admin left open on the shared reception computer.
  */
 export function ReceptionLock({ onLeave }: { onLeave: () => Promise<void> }) {
   const access = useProductAccess();
@@ -41,13 +39,8 @@ export function ReceptionLock({ onLeave }: { onLeave: () => Promise<void> }) {
   const [pin, setPin] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const isReception = principal?.kind === 'employee' && principal.session.purpose !== 'phone';
-  const isAdmin = principal?.kind === 'admin';
 
-  useIdle((isReception && !locked) || isAdmin, isAdmin && access.device?.kind === 'station' ? ADMIN_ON_STATION_IDLE_MS : IDLE_MS, () => {
-    if (isAdmin) { void onLeave().catch(() => undefined); return; }
-    access.lock();
-  });
+  useIdle(principal?.kind === 'admin' && access.device?.kind === 'station', () => { void onLeave().catch(() => undefined); });
 
   if (!locked || principal?.kind !== 'employee') return null;
 
