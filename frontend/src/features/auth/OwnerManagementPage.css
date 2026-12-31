@@ -565,6 +565,12 @@
 }
 
 /* Google Authenticator (TOTP) card */
+/* On the entry screen the card sits under a centered heading. */
+.staff-selection-heading .owner-totp-panel {
+  margin-top: 20px;
+  text-align: left;
+}
+
 .owner-totp-setup {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);

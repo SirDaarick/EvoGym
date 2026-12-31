@@ -18,6 +18,7 @@ Runners: `api/.venv/Scripts/python.exe -m pytest` from `api/`; `npx vitest run`,
 - **S10** Reception locks only with the "Bloquear" button and asks for the PIN. The sale in progress stays on screen and the cash shift is not touched. An idle Admin is signed out after 15 minutes on a station and never elsewhere (2026-12-29).
 - **S11** An unauthorized device shows only the Admin form and the code entry, never profiles.
 - **S12** The previous way (Admin session open on the computer, employees enter by PIN) keeps working until that computer is authorized, so reception is never left out. "Cambiar perfil" from the Admin profile shows the profile list and keeps that session, except on an authorized device, where it ends (2026-12-29).
+- **S13** After signing in (and after the device approval on a new device), an Admin without an authenticator sees "Protege tu cuenta" with the QR before the panel. It is mandatory by default. A developer can make it optional in Desarrollador, Accesos y entrega; then "Ahora no" postpones it until the password is typed again (2026-12-30). The screen enforces it, not each API route: whoever holds an approved session could also enroll.
 
 ## Tasks
 
@@ -44,3 +45,4 @@ Runners: `api/.venv/Scripts/python.exe -m pytest` from `api/`; `npx vitest run`,
 - 2026-12-29 (user, verbatim) "lo pongo para cambiar de perfil y me pide usuario y contraseña, pero yo quiero ver los cuadritos de los perfiles para seleccionar uno y entrar con pin": S12 rewritten. Risk: item 2 (auth).
 - 2026-12-12 Pushed to `main` (947c292). Pending: deploy the API to the VPS and authorize the reception PC. Risk: item 2 (auth).
 - 2026-12-18 (user, verbatim) "Sí, las tres": S10 idle time raised to 15 minutes with a "Bloquear" button, phone pairing by QR or link with explicit confirmation, and visible pairing text. An independent verifier found that browser Back removed the lock without a PIN (also before this change); the lock now lives in `ProductAccessProvider`, pinned by `RootApp.test.tsx` (RED first). Frontend 952 passed. Pending: manual checks in `docs/ROADMAP.md` T7.8. Risk: item 2 (auth).
+- 2026-12-30 (user, verbatim) "pero es que no se puede hacer como lo tipico de que al iniciar sesion te pide scanear el qr con el autenticador y asi?", then "Obligatorio" and "pero que en desarrollador pueda cambiarlo a si lo quiero obligatorio, u opcional o asi": S13 added. Migration `0078_admin_access_settings` creates one empty table. Risk: items 1 and 2 (new table, auth).

@@ -1,5 +1,6 @@
 import { Navigate, useLocation } from 'react-router';
 import { StaffProfileSelection } from '../features/staff/StaffProfileSelection';
+import { AdminTotpGate } from '../features/auth/AdminTotpGate';
 import { useProductAccess } from '../features/auth/ProductAccessProvider';
 import { ApiProductApp } from './ApiProductApp';
 
@@ -17,5 +18,6 @@ export function ProductRoutes() {
   }
 
   if (!principal) return <Navigate to="/" replace />;
+  if (principal.kind === 'admin') return <AdminTotpGate key={principal.identity.id}><ApiProductApp /></AdminTotpGate>;
   return <ApiProductApp />;
 }

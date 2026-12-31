@@ -87,7 +87,7 @@ def test_admin_totp_enrollment_login_backup_and_disable_lifecycle(tmp_path):
         # 2. Status starts disabled
         st = client.get("/api/v1/admin/totp/status", headers=headers)
         assert st.status_code == 200
-        assert st.json() == {"enabled": False, "enabled_at": None, "backup_codes_remaining": 0}
+        assert st.json() == {"enabled": False, "enabled_at": None, "backup_codes_remaining": 0, "required": True}
 
         # 3. Start setup -> returns secret + otpauth_uri
         setup = client.post("/api/v1/admin/totp/setup", headers=headers, json={"password": "synthetic-admin-password"})

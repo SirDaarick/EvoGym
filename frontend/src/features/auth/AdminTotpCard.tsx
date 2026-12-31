@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import QRCode from 'qrcode';
 import {
   confirmTotpSetup,
@@ -9,11 +9,18 @@ import {
   type AdminTotpStatus,
 } from '../../api/adminTotpApi';
 import { Badge, Button, Notice, Panel } from '../../shared/ui';
+import './OwnerManagementPage.css';
 
 type Request = (path: string, init?: RequestInit) => Promise<Response>;
 
-export function AdminTotpCard({ request }: { request: Request }) {
-  const [status, setStatus] = useState<AdminTotpStatus | null>(null);
+interface Enrollment { status: AdminTotpStatus; password: string; onDone: () => void }
+
+/** `enrollment` is the setup on entry: only the steps to activate, starting at the QR when the password is known. */
+export function AdminTotpCard({ request, enrollment }: { request: Request; enrollment?: Enrollment }) {
+  const enrolling = enrollment !== undefined;
+  const [status, setStatus] = useState<AdminTotpStatus | null>(enrollment?.status ?? null);
+  const [preparing, setPreparing] = useState(Boolean(enrollment?.password));
+  const started = useRef(false);
   const [unavailable, setUnavailable] = useState(false);
   const [setup, setSetup] = useState<AdminTotpSetup | null>(null);
   const [qrDataUrl, setQrDataUrl] = useState('');
@@ -38,21 +45,15 @@ export function AdminTotpCard({ request }: { request: Request }) {
   }, [request]);
 
   useEffect(() => {
-    void loadStatus();
-  }, [loadStatus]);
+    if (!enrolling) void loadStatus();
+  }, [enrolling, loadStatus]);
 
-  if (unavailable || !status) {
-    return null;
-  }
-
-  async function handleStartSetup(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (busy || !setupPassword) return;
+  const startSetup = useCallback(async (password: string) => {
     setBusy(true);
     setError('');
     setFeedback('');
     try {
-      const next = await startTotpSetup(request, setupPassword);
+      const next = await startTotpSetup(request, password);
       setSetupPassword('');
       const dataUrl = await QRCode.toDataURL(next.otpauth_uri, { width: 220, margin: 4, errorCorrectionLevel: 'M' });
       setSetup(next);
@@ -62,7 +63,24 @@ export function AdminTotpCard({ request }: { request: Request }) {
       setError('No se pudo iniciar la configuración. Verifica tu contraseña e inténtalo de nuevo.');
     } finally {
       setBusy(false);
+      setPreparing(false);
     }
+  }, [request]);
+
+  const knownPassword = enrollment?.password;
+  useEffect(() => {
+    if (!knownPassword || started.current) return;
+    started.current = true;
+    void startSetup(knownPassword);
+  }, [knownPassword, startSetup]);
+
+  if (unavailable || !status) {
+    return null;
+  }
+
+  function handleStartSetup(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!busy && setupPassword) void startSetup(setupPassword);
   }
 
   async function handleConfirmSetup(event: FormEvent<HTMLFormElement>) {
@@ -123,7 +141,7 @@ export function AdminTotpCard({ request }: { request: Request }) {
   return (
     <Panel className="owner-totp-panel">
       <div className="owner-panel-stack">
-        <div className="owner-section-head">
+        {!enrolling && <div className="owner-section-head">
           <div>
             <h2 className="owner-section-title">Autenticador de dos pasos (Google Authenticator)</h2>
             <p className="owner-section-sub">
@@ -133,7 +151,7 @@ export function AdminTotpCard({ request }: { request: Request }) {
           <Badge tone={status.enabled ? 'success' : 'neutral'}>
             {status.enabled ? 'Activo' : 'Sin configurar'}
           </Badge>
-        </div>
+        </div>}
 
         {error && (
           <div role="alert">
@@ -164,7 +182,7 @@ export function AdminTotpCard({ request }: { request: Request }) {
                 >
                   Copiar códigos
                 </Button>
-                <Button variant="primary" type="button" onClick={() => setBackupCodes(null)}>
+                <Button variant="primary" type="button" onClick={() => { setBackupCodes(null); enrollment?.onDone(); }}>
                   Ya guardé mis códigos
                 </Button>
               </div>
@@ -179,8 +197,10 @@ export function AdminTotpCard({ request }: { request: Request }) {
           </div>
         )}
 
-        {!status.enabled && !setup && (
-          <form className="owner-assign-form" onSubmit={(event) => void handleStartSetup(event)}>
+        {preparing && <p role="status">Preparando tu código QR…</p>}
+
+        {!status.enabled && !setup && !preparing && (
+          <form className="owner-assign-form" onSubmit={handleStartSetup}>
             <p className="owner-detail-hint owner-assign-full">
               Compatible con Google Authenticator, Microsoft Authenticator, Authy o 1Password.
             </p>
@@ -246,7 +266,7 @@ export function AdminTotpCard({ request }: { request: Request }) {
                 <Button variant="primary" type="submit" loading={busy} disabled={busy || confirmCode.trim().length < 6}>
                   Confirmar y activar
                 </Button>
-                <Button
+                {!enrolling && <Button
                   variant="secondary"
                   type="button"
                   disabled={busy}
@@ -258,13 +278,13 @@ export function AdminTotpCard({ request }: { request: Request }) {
                   }}
                 >
                   Cancelar
-                </Button>
+                </Button>}
               </div>
             </div>
           </form>
         )}
 
-        {status.enabled && (
+        {status.enabled && !enrolling && (
           <div className="owner-detail-block">
             <div className="owner-detail-row">
               <p className="owner-detail-hint">

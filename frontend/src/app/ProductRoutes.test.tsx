@@ -33,6 +33,7 @@ vi.mock('../features/auth/AdminSessionProvider', () => ({
   useAdminSession: () => adminSession,
   useOptionalAdminSession: () => adminSession.status === 'authenticated' ? adminSession : null,
 }));
+vi.mock('../features/auth/AdminTotpGate', () => ({ AdminTotpGate: ({ children }: { children: React.ReactNode }) => children }));
 vi.mock('../features/members/MemberSearch', () => ({ MemberSearch: () => null }));
 vi.mock('../features/staff/StaffProfileSelection', () => ({ StaffProfileSelection: () => <div>Profile selection</div> }));
 

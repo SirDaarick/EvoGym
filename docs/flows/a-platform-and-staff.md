@@ -44,6 +44,11 @@ Status values used below: **Live**, **Partial** (mixed live/demo), **Demo-only**
 - **Ideal flow:** "Cambiar contraseña" in the side menu asks for the current password and the new one twice. This session stays open; every other session, waiting device approval and recovery link of that account ends. Wrong current passwords count towards the account lockout.
 - **Code:** `features/auth/ChangePasswordModal.tsx` — `api/admin_password.py`, `auth/password_change.py`.
 
+### 1.2c Authenticator setup on entry
+- **Actor:** admin without an authenticator. **Status:** Live.
+- **Ideal flow:** an Admin without an authenticator sees "Protege tu cuenta" with the QR after signing in. The panel opens once the code is confirmed and the backup codes are saved. It is mandatory unless a developer chooses "Opcional" in Desarrollador, Accesos y entrega, which adds "Ahora no". Employees never see it.
+- **Code:** `features/auth/AdminTotpGate.tsx` — `auth/totp_service.py`, `api/developer.py`.
+
 ### 1.3 Reception computer: profile pick + PIN
 - **Actor:** receptionist (an admin authorizes the PC once). **Status:** Live.
 - **Ideal flow:**

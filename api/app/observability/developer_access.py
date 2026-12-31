@@ -10,6 +10,7 @@ from uuid import UUID
 from sqlalchemy import exists, func, select
 
 from app.auth.recovery import start_recovery
+from app.auth.totp_service import is_totp_required
 from app.db.models import AdminAuthEvent, AdminPasswordCredential, AdminRecoveryToken, RoleGrant, StaffUser
 from app.db.models.monitoring import SystemEvent
 from app.errors import HttpStatusError, session_factory
@@ -72,6 +73,7 @@ def access(factory, settings) -> dict:
             "recoveries": [{"id": token.id, "login": login, "created_at": token.created_at, "state": _state(token, now)}
                            for token, login in recoveries],
             "email_delivery": settings.admin_approval_delivery,
+            "totp_required": is_totp_required(session),
             "version": settings.version or None,
             "last_backup_at": session.scalar(select(func.max(SystemEvent.occurred_at))
                                              .where(SystemEvent.kind == BACKUP_EVENT)),

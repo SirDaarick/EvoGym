@@ -60,6 +60,7 @@ describe('RootApp product access boundary', () => {
       if (path === '/api/v1/auth/refresh') return response(200, { access_token: 'x'.repeat(43), token_type: 'bearer', expires_at: new Date(Date.now() + 3600000).toISOString() });
       if (path === '/api/v1/auth/sessions') return response(201, { access_token: 'x'.repeat(43), token_type: 'bearer', expires_at: new Date(Date.now() + 3600000).toISOString() });
       if (path === '/api/v1/auth/profile-access/context') return response(401);
+      if (path === '/api/v1/admin/totp/status') return response(200, { enabled: true, enabled_at: null, backup_codes_remaining: 8, required: true });
       if (path === '/api/v1/admin/profile-access/choices') return response(200, { current_identity_id: adminId, identities: [
         { id: adminId, kind: 'admin', display_name: 'Admin Evo', is_owner: false, can_manage_employees: true, branch_profiles: [] }, identity,
       ] });
@@ -81,6 +82,26 @@ describe('RootApp product access boundary', () => {
     expect(screen.queryByLabelText(/PIN de seis dígitos para Admin/)).not.toBeInTheDocument();
   });
 
+  it('hands the password typed at sign-in to the authenticator setup and keeps the panel closed', async () => {
+    let setupBody: unknown;
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = new URL(String(input)).pathname;
+      if (path === '/api/v1/auth/refresh') return response(200, { access_token: 'x'.repeat(43), token_type: 'bearer', expires_at: new Date(Date.now() + 3600000).toISOString() });
+      if (path === '/api/v1/auth/sessions') return response(201, { access_token: 'x'.repeat(43), token_type: 'bearer', expires_at: new Date(Date.now() + 3600000).toISOString() });
+      if (path === '/api/v1/auth/profile-access/context') return response(401);
+      if (path === '/api/v1/admin/totp/status') return response(200, { enabled: false, enabled_at: null, backup_codes_remaining: 0, required: true });
+      if (path === '/api/v1/admin/totp/setup') { setupBody = JSON.parse(String(init?.body)); return response(403); }
+      if (path === '/api/v1/admin/profile-access/choices') return response(200, { current_identity_id: adminId, identities: [
+        { id: adminId, kind: 'admin', display_name: 'Admin Evo', is_owner: true, can_manage_employees: true, branch_profiles: [] }] });
+      throw new Error(`Unexpected request: ${path}`);
+    }));
+    render(<MemoryRouter><RootApp /></MemoryRouter>);
+    await enterAsAdmin();
+    expect(await screen.findByRole('heading', { name: 'Protege tu cuenta' })).toBeInTheDocument();
+    await waitFor(() => expect(setupBody).toEqual({ password: 'synthetic-only' }));
+    expect(screen.queryByTestId('application-shell')).not.toBeInTheDocument();
+  });
+
   it('preserves authenticated Admin choice cards when changing profiles without logout', async () => {
     const adminChoice = { id: adminId, kind: 'admin', display_name: 'Admin Evo', is_owner: false, can_manage_employees: true, branch_profiles: [] };
     const paths: string[] = [];
@@ -91,6 +112,7 @@ describe('RootApp product access boundary', () => {
       if (path === '/api/v1/auth/logout') return response(204);
       if (path === '/api/v1/auth/sessions') return response(201, { access_token: 'x'.repeat(43), token_type: 'bearer', expires_at: new Date(Date.now() + 3600000).toISOString() });
       if (path === '/api/v1/auth/profile-access/context') return response(401);
+      if (path === '/api/v1/admin/totp/status') return response(200, { enabled: true, enabled_at: null, backup_codes_remaining: 8, required: true });
       if (path === '/api/v1/admin/profile-access/choices') return response(200, { current_identity_id: adminId, identities: [adminChoice, identity] });
       throw new Error(`Unexpected request: ${path}`);
     }));
@@ -118,6 +140,7 @@ describe('RootApp product access boundary', () => {
       if (path === '/api/v1/auth/logout') return response(204);
       if (path === '/api/v1/auth/sessions') return response(201, { access_token: 'x'.repeat(43), token_type: 'bearer', expires_at: new Date(Date.now() + 3600000).toISOString() });
       if (path === '/api/v1/auth/profile-access/context') return response(200, { identities: [identity], device: { kind: 'station', branch_id: id, branch_name: 'Centro' } });
+      if (path === '/api/v1/admin/totp/status') return response(200, { enabled: true, enabled_at: null, backup_codes_remaining: 8, required: true });
       if (path === '/api/v1/admin/profile-access/choices') return response(200, { current_identity_id: adminId, identities: [adminChoice, identity] });
       throw new Error(`Unexpected request: ${path}`);
     }));

@@ -44,6 +44,7 @@ export interface DeveloperAccessData {
   accounts: DeveloperAccount[];
   recoveries: { id: string; login: string; created_at: string; state: RecoveryState }[];
   email_delivery: 'none' | 'operator_log' | 'smtp'; version: string | null; last_backup_at: string | null;
+  totp_required?: boolean;
 }
 
 const BASE = '/api/v1/developer';
@@ -59,6 +60,8 @@ export const listOwnReports = (request: ApiRequest) =>
 export const getSystemStatus = (request: ApiRequest, hours: number) =>
   requestJson<SystemStatus>(request, `${BASE}/status?hours=${hours}`);
 export const getDeveloperAccess = (request: ApiRequest) => requestJson<DeveloperAccessData>(request, `${BASE}/access`);
+export const setTotpRequired = (request: ApiRequest, required: boolean) =>
+  requestJson<void>(request, `${BASE}/access`, { method: 'PATCH', body: { totp_required: required } });
 export const sendAccountRecovery = (request: ApiRequest, id: string) =>
   requestJson<{ result: RecoveryResult }>(request, `${BASE}/access/${encodeURIComponent(id)}/recovery`, { method: 'POST' });
 export const sendTestEmail = (request: ApiRequest) =>

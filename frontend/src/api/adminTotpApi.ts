@@ -1,5 +1,7 @@
 export interface AdminTotpStatus {
   enabled: boolean;
+  /** Whether the setup on entry can be postponed; a server that predates the rule does not send it. */
+  required?: boolean;
   enabled_at: string | null;
   backup_codes_remaining: number;
 }

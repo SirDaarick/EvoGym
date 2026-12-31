@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  getDeveloperAccess, sendAccountRecovery, sendTestEmail,
+  getDeveloperAccess, sendAccountRecovery, sendTestEmail, setTotpRequired,
   type DeveloperAccessData, type DeveloperAccount, type EmailTestResult, type RecoveryResult, type RecoveryState,
 } from '../../api/developerApi';
 import type { ApiRequest } from '../../api/http';
@@ -53,6 +53,14 @@ export function DeveloperAccess({ request }: { request: ApiRequest }) {
     void run(account.id, async () => recoveryMessage((await sendAccountRecovery(request, account.id)).result, account));
   }
 
+  function chooseTotp(required: boolean) {
+    if (!required && !window.confirm('Las cuentas de administrador sin autenticador podrán entrar tocando "Ahora no". ¿Continuar?')) return;
+    void run('totp', async () => {
+      await setTotpRequired(request, required);
+      return { tone: 'success', text: required ? 'El autenticador ahora es obligatorio para entrar al panel.' : 'El autenticador ahora es opcional: se puede posponer con "Ahora no".' };
+    });
+  }
+
   const failure = failed && <div role="alert"><Notice tone="error">{failed}</Notice></div>;
   if (!data) return failure || <Panel><p role="status">Cargando los accesos…</p></Panel>;
   const backupLate = data.last_backup_at !== null && Date.now() - Date.parse(data.last_backup_at) > BACKUP_LATE_MS;
@@ -90,6 +98,16 @@ export function DeveloperAccess({ request }: { request: ApiRequest }) {
           : <p className="developer-note">{data.email_delivery === 'operator_log'
             ? 'Mientras no haya proveedor de correo, los enlaces quedan en el registro del servidor.'
             : 'Sin correo no se pueden enviar enlaces de recuperación.'}</p>}</Panel>
+      {data.totp_required !== undefined && <Panel className="developer-span-4"><h2>Autenticador al entrar</h2>
+        <div className="field"><label htmlFor="developer-totp-rule">Para las cuentas de administrador</label>
+          <select id="developer-totp-rule" value={data.totp_required ? 'required' : 'optional'} disabled={busy !== ''}
+            onChange={event => chooseTotp(event.target.value === 'required')}>
+            <option value="required">Obligatorio</option>
+            <option value="optional">Opcional</option>
+          </select></div>
+        <p className="developer-note">{data.totp_required
+          ? 'Quien no lo tenga debe activarlo antes de ver el panel.'
+          : 'Se ofrece en cada ingreso, con la opción "Ahora no".'} Quien ya lo activó no nota el cambio.</p></Panel>}
       <Panel className="developer-span-8"><h2>Últimas recuperaciones de contraseña</h2>
         {data.recoveries.length === 0 ? <p className="chart-empty">Nadie ha pedido recuperar su contraseña.</p>
           : <ul className="developer-facts">{data.recoveries.map(item => <li key={item.id}>

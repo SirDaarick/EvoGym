@@ -19,7 +19,9 @@ from app.auth.totp import (
     hash_backup_code,
     verify_totp_code,
 )
-from app.db.models import AdminAuthEvent, AdminLoginApproval, AdminPasswordCredential, AdminTotpBackupCode, RoleGrant, StaffUser
+from app.db.models import (
+    AdminAccessSettings, AdminAuthEvent, AdminLoginApproval, AdminPasswordCredential, AdminTotpBackupCode, RoleGrant, StaffUser,
+)
 from app.errors import HttpStatusError
 
 
@@ -56,6 +58,17 @@ def _record_failed_attempt(credential: AdminPasswordCredential, now, lockout_att
         credential.locked_until = now + timedelta(seconds=lockout_seconds)
 
 
+def is_totp_required(session: Session) -> bool:
+    """The panel asks for the setup on entry. Mandatory until a developer decides otherwise."""
+    required = session.scalar(select(AdminAccessSettings.totp_required))
+    return True if required is None else required
+
+
+def set_totp_required(factory: sessionmaker[Session], staff_id: UUID, required: bool) -> None:
+    with factory.begin() as session:
+        session.merge(AdminAccessSettings(id=1, totp_required=required, updated_by=staff_id, updated_at=utc_now()))
+
+
 def get_totp_status(factory: sessionmaker[Session], staff_id: UUID) -> dict:
     with factory.begin() as session:
         credential = session.scalar(
@@ -78,6 +91,7 @@ def get_totp_status(factory: sessionmaker[Session], staff_id: UUID) -> dict:
             if credential.totp_enabled_at is not None
             else None,
             "backup_codes_remaining": int(remaining),
+            "required": is_totp_required(session),
         }
 
 

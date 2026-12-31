@@ -3,7 +3,7 @@ from sqlalchemy import CheckConstraint
 from app.db.models.authorization import Branch, RoleGrant
 from app.db.models.role_bundle import OrganizationOwner, RoleBundle, RoleBundlePermission, RoleBundleAssignment
 from app.db.models.audit import AuditEvent
-from app.db.models.admin import AdminAuthEvent, AdminPasswordCredential, AdminTotpBackupCode
+from app.db.models.admin import AdminAccessSettings, AdminAuthEvent, AdminPasswordCredential, AdminTotpBackupCode
 from app.db.models.admin_devices import AdminLoginApproval, AdminTrustedDevice
 from app.db.models.recovery import AdminRecoveryToken
 from app.db.models.sessions import StaffSession
@@ -72,6 +72,7 @@ if _old_ck:
 __all__ = [
     "AdminAuthEvent",
     "AdminPasswordCredential",
+    "AdminAccessSettings",
     "AdminTotpBackupCode",
     "AdminLoginApproval",
     "AdminRecoveryToken",

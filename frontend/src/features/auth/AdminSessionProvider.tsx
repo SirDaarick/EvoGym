@@ -20,6 +20,8 @@ export interface AdminSessionContextValue {
   verifyTotpApproval: (code: string) => Promise<void>;
   cancelPendingApproval: () => void;
   logout: () => Promise<void>;
+  /** Password typed in this page, handed over once so the authenticator setup does not ask for it again. */
+  takeSignInPassword: () => string;
   request: (path: string, init?: RequestInit) => Promise<Response>;
 }
 
@@ -37,6 +39,7 @@ export function AdminSessionProvider({ client, children }: AdminSessionProviderP
   const [error, setError] = useState<Error | null>(null);
   const generation = useRef(0);
   const timer = useRef<number | null>(null);
+  const signInPassword = useRef('');
 
   const clearTimer = useCallback(() => {
     if (timer.current !== null) window.clearTimeout(timer.current);
@@ -99,9 +102,16 @@ export function AdminSessionProvider({ client, children }: AdminSessionProviderP
     return () => { clearTimer(); window.removeEventListener('online', renew); };
   }, [client, clearTimer, expiresAt, status]);
 
+  const takeSignInPassword = useCallback(() => {
+    const password = signInPassword.current;
+    signInPassword.current = '';
+    return password;
+  }, []);
+
   const signIn = useCallback(async (loginIdentifier: string, password: string, category?: AdminSessionCategory) => {
     const current = ++generation.current;
     const hadSession = status === 'authenticated';
+    signInPassword.current = '';
     clearTimer();
     setStatus('restoring');
     setApproval(null);
@@ -110,6 +120,7 @@ export function AdminSessionProvider({ client, children }: AdminSessionProviderP
     try {
       const result = await client.login(loginIdentifier, password, category);
       if (generation.current !== current) return;
+      signInPassword.current = password;
       if (result.kind === 'pending') {
         setApproval(result);
         setStatus('pendingapproval');
@@ -175,6 +186,7 @@ export function AdminSessionProvider({ client, children }: AdminSessionProviderP
 
   const clearLocalSession = useCallback(() => {
     generation.current += 1;
+    signInPassword.current = '';
     adminEntry.clear();
     clearTimer();
     client.clear();
@@ -186,6 +198,7 @@ export function AdminSessionProvider({ client, children }: AdminSessionProviderP
 
   const logout = useCallback(async () => {
     const current = ++generation.current;
+    signInPassword.current = '';
     adminEntry.clear();
     clearTimer();
     client.clear();
@@ -220,9 +233,9 @@ export function AdminSessionProvider({ client, children }: AdminSessionProviderP
   }, [client, clearLocalSession]);
   const value = useMemo(() => ({
     status, approval, expiresAt, error, signIn, pollApproval, verifyTotpApproval,
-    cancelPendingApproval: clearLocalSession, logout, request,
+    cancelPendingApproval: clearLocalSession, logout, request, takeSignInPassword,
   }),
-    [status, approval, expiresAt, error, signIn, pollApproval, verifyTotpApproval, clearLocalSession, logout, request]);
+    [status, approval, expiresAt, error, signIn, pollApproval, verifyTotpApproval, clearLocalSession, logout, request, takeSignInPassword]);
 
   return <AdminSessionContext.Provider value={value}>{children}</AdminSessionContext.Provider>;
 }

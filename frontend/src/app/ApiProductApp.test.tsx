@@ -19,6 +19,7 @@ const { access, admin } = vi.hoisted(() => ({
 
 vi.mock('../features/auth/ProductAccessProvider', () => ({ useProductAccess: () => access }));
 vi.mock('../features/auth/AdminSessionProvider', () => ({ useAdminSession: () => admin }));
+vi.mock('../features/auth/AdminTotpGate', () => ({ AdminTotpGate: ({ children }: { children: React.ReactNode }) => children }));
 vi.mock('../features/attendance/AttendanceCalendar', () => ({ AttendanceCalendar: () => <div>Attendance calendar</div> }));
 vi.mock('../features/owner/OwnerMemberAnalytics', () => ({ OwnerMemberAnalytics: () => null }));
 

@@ -14,7 +14,7 @@ const ACCESS: DeveloperAccessData = {
       last_login_at: ago(60), recovery_email: 'x***@example.invalid', can_recover: false },
   ],
   recoveries: [{ id: 't1', login: 'duena@example.invalid', created_at: ago(5), state: 'waiting' }],
-  email_delivery: 'smtp', version: 'abc1234', last_backup_at: ago(30),
+  email_delivery: 'smtp', version: 'abc1234', last_backup_at: ago(30), totp_required: true,
 };
 
 function server(overrides: Partial<DeveloperAccessData> = {}, answer: () => Response = () => json({ result: 'sent' })) {
@@ -98,6 +98,29 @@ describe('Developer access and delivery', () => {
     fireEvent.click(button);
     expect(await screen.findByRole('alert')).toHaveTextContent('Demasiados intentos');
     await waitFor(() => expect(button).toBeEnabled());
+  });
+
+  it('changes whether the authenticator is mandatory, asking first when it is relaxed', async () => {
+    let required = true;
+    const request = vi.fn(async (_path: string, init?: RequestInit) => {
+      if (init?.method !== 'PATCH') return json({ ...ACCESS, totp_required: required });
+      required = JSON.parse(String(init.body)).totp_required;
+      return new Response(null, { status: 204 });
+    });
+    render(<DeveloperAccess request={request} />);
+    const rule = await screen.findByLabelText('Para las cuentas de administrador');
+    expect(rule).toHaveValue('required');
+    vi.mocked(window.confirm).mockReturnValueOnce(false);
+    fireEvent.change(rule, { target: { value: 'optional' } });
+    expect(required).toBe(true);
+    expect(rule).toHaveValue('required');
+    fireEvent.change(rule, { target: { value: 'optional' } });
+    expect(await screen.findByText(/ahora es opcional/)).toBeInTheDocument();
+    await waitFor(() => expect(rule).toHaveValue('optional'));
+    fireEvent.change(rule, { target: { value: 'required' } });
+    expect(await screen.findByText(/ahora es obligatorio/)).toBeInTheDocument();
+    expect(required).toBe(true);
+    expect(window.confirm).toHaveBeenCalledTimes(2);
   });
 
   it('says when the information could not be loaded', async () => {

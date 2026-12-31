@@ -12,7 +12,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 
 from app.db.base import Base
-from app.db.models import Branch, StaffUser, StaffCredential, RoleGrant, StaffRosterProfile, CashRegister, Plan, PlanVersion, Member, AdminPasswordCredential, Product, StockInitialization
+from app.db.models import AdminAccessSettings, Branch, StaffUser, StaffCredential, RoleGrant, StaffRosterProfile, CashRegister, Plan, PlanVersion, Member, AdminPasswordCredential, Product, StockInitialization
 from app.auth.hashing import hash_pin
 from app.auth.passwords import hash_admin_password
 from app.auth.devices import issue_device_pairing_code
@@ -62,7 +62,9 @@ with factory.begin() as session:
         recovery_email="admin@evogym.com", recovery_email_verified_at=datetime.now(timezone.utc),
         is_owner=True
     )
-    session.add_all([grant, cred, profile, admin_grant, admin_cred])
+    # Local work does not need a phone at hand; production keeps the mandatory default.
+    access_rule = AdminAccessSettings(id=1, totp_required=False, updated_by=admin_id, updated_at=datetime.now(timezone.utc))
+    session.add_all([grant, cred, profile, admin_grant, admin_cred, access_rule])
     session.flush()
 
     # 3. Seed Cash Register

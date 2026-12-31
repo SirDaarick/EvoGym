@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from app.api.deps import AdminDep, FinancePrincipal, RawFactoryDep, _principal
+from app.auth.totp_service import set_totp_required
 from app.errors import HttpStatusError
 from app.observability import developer as service, developer_access
 from app.observability.monitor import monitor
@@ -46,6 +47,11 @@ class ReportUpdateBody(BaseModel):
     reply: _text(1, 1000) | None = None
 
 
+class AccessUpdateBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    totp_required: bool
+
+
 class ErrorUpdateBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     resolved: bool
@@ -78,6 +84,11 @@ def status(request: Request, factory: RawFactoryDep, hours: int = Query(24, ge=1
 @router.get("/access", dependencies=[DeveloperOnly])
 def access(request: Request, factory: RawFactoryDep):
     return developer_access.access(factory, request.app.state.settings)
+
+
+@router.patch("/access", status_code=204, dependencies=[DeveloperOnly])
+def update_access(body: AccessUpdateBody, factory: RawFactoryDep, principal: AdminDep):
+    set_totp_required(factory, principal.staff_id, body.totp_required)
 
 
 def _limit_messages(request: Request, principal: AdminDep) -> None:

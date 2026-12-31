@@ -110,6 +110,7 @@ EXPECTED_DATABASE_TABLES = {
     "security_events",
     "admin_password_credentials",
     "admin_recovery_tokens",
+    "admin_access_settings",
     "admin_auth_events",
     "admin_trusted_devices",
     "admin_login_approvals",

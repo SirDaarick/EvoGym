@@ -7,7 +7,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.api.admin_auth import _bounded_body, _rate_limit
+from app.api.admin_auth import _bounded_body, _configured, _rate_limit
 from app.api.profile_access import _admin_principal
 from app.auth import totp_service as service
 from app.auth.admin_login import _acquire
@@ -45,7 +45,7 @@ def totp_status(
     request: Request,
     response: Response,
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
-    configured=Depends(_rate_limit),
+    configured=Depends(_configured),  # Read on every entry: it must not spend the sign-in attempts.
 ):
     _settings, factory = configured
     admin_id, _ = _admin_principal(request, credentials)

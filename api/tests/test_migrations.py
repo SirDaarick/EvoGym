@@ -17,7 +17,7 @@ import pytest
 
 
 API_DIR = Path(__file__).resolve().parents[1]
-LATEST_REVISION = "0077_admin_password_changed"
+LATEST_REVISION = "0078_admin_access_settings"
 
 
 def test_migration_graph_has_one_head_with_distinct_admin_and_staff_revision_ids():
@@ -378,7 +378,7 @@ def test_fresh_and_repeated_upgrade_create_only_staff_auth_tables(tmp_path, monk
                 "member_check_in_visits",
                 "class_sample_entitlements", "class_sample_check_ins",
                     "documents", "request_stats", "system_samples", "ai_usage", "error_groups",
-                    "system_events", "problem_reports",
+                    "system_events", "problem_reports", "admin_access_settings",
             }
             assert connection.execute(text("select version_num from alembic_version")).scalar_one() == LATEST_REVISION
             checkin_triggers = {

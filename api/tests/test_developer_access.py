@@ -169,3 +169,28 @@ def test_last_backup_is_shown_and_does_not_fill_the_event_log(make_gym):
     assert datetime.fromisoformat(gym.access()["last_backup_at"]).replace(tzinfo=timezone.utc) == now - timedelta(hours=1)
     events = gym.client.get("/api/v1/developer/events", headers=gym.headers).json()["events"]
     assert "backup" not in {row["kind"] for row in events}
+
+
+def test_a_developer_chooses_whether_the_authenticator_is_mandatory(make_gym):
+    gym = make_gym(SmtpDelivery(), **SMTP)
+    owner = approved_admin_headers(gym.client, gym.delivery, login=OWNER)
+
+    def required():
+        return gym.client.get("/api/v1/admin/totp/status", headers=owner).json()["required"]
+
+    assert (gym.access()["totp_required"], required()) == (True, True)  # nobody has chosen yet
+    for value in (False, True):
+        response = gym.client.patch(BASE, headers=gym.headers, json={"totp_required": value})
+        assert response.status_code == 204, response.text
+        assert (gym.access()["totp_required"], required()) == (value, value)
+
+
+def test_only_a_developer_changes_the_authenticator_rule(make_gym):
+    gym = make_gym(SmtpDelivery(), **SMTP)
+    _, token = _seed_receptionist(gym.factory, _seed_branch(gym.factory))
+    owner = approved_admin_headers(gym.client, gym.delivery, login=OWNER)
+    for headers, status in ((owner, 403), ({"Authorization": f"Bearer {token}"}, 401), ({}, 401)):
+        assert gym.client.patch(BASE, headers=headers, json={"totp_required": False}).status_code == status
+    for body in ({}, {"totp_required": None}, {"totp_required": False, "other": 1}):
+        assert gym.client.patch(BASE, headers=gym.headers, json=body).status_code == 422
+    assert gym.access()["totp_required"] is True
